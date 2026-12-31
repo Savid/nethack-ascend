@@ -469,6 +469,10 @@ where
         first.get_or_insert(g.clock.now());
         let landed = best_of(g, tried..tried + n, why, leg.clone(), &bare, &mut best, &mut ends).await;
         (g.state.course.bare).clone_from(&bare.lock().unwrap_or_else(PoisonError::into_inner));
+        if awaits(g, why, &best, &ends).is_some_and(|left| left.is_zero()) {
+            tried += n;
+            break;
+        }
         if landed {
             (began, tried) = (g.clock.now(), tried + n);
             if matches!(&best, Some(Ok((ran, _))) if ran.settles()) {
@@ -552,6 +556,20 @@ impl Ends {
 /// The copy to play with what it played, or why there is none.
 type Best = Option<Result<(Ran, Vec<Step>), Halt>>;
 
+/// How much longer better copies are waited for in the temple's level and on the way across a level, where the hero goes a stretch as the best of them and
+/// none has come through: a slow set there got no better for half of its time. Of 180 that took two seconds or more 2 had one that came through, both
+/// within a second and a half of the start, and at the most 18 found a better one later than this. For stairs up it is no rule: of 50 that came
+/// through 16 did so later than three seconds, most with none but the dead before them.
+fn awaits(g: &Game, why: &str, best: &Best, ends: &Ends) -> Option<Duration> {
+    const LEGS: [&str; 2] = ["sanctum", "a crossing"];
+    const LIVES: Duration = Duration::from_secs(3);
+    const DIES: Duration = Duration::from_secs(2);
+    let (ran, _) = best.as_ref()?.as_ref().ok()?;
+    let due = g.state.ruleset.finds_gear && LEGS.contains(&why) && !ran.through;
+    let most = if ran.died { DIES } else { LIVES };
+    due.then(|| (ends.bettered + most).saturating_sub(g.clock.now()))
+}
+
 /// Plays `leg` in the copies of these numbers, and puts the best of them in `best` if it is better than what is there.
 /// Says whether any landed.
 async fn best_of<F>(
@@ -622,9 +640,12 @@ where
     });
     // One that never answers held a small set for 45 s.
     let mut set = set.within(longest(&g.state) + GRACE);
-    let (mut landed, mut through) = (false, 0);
+    let (mut landed, mut through, mut came) = (false, 0, false);
     let mut patience = None;
     loop {
+        if !came {
+            patience = awaits(g, why, best, ends).map(|left| g.clock.sleep(left));
+        }
         let next = match &mut patience {
             None => set.next().await,
             Some(end) => match select(set.next(), end).await {
@@ -667,7 +688,8 @@ where
         if cheap && ran.fit || ran.worth >= ASCENDED || through >= ENOUGH {
             break;
         }
-        if cheap && patience.is_none() {
+        if cheap && !came {
+            came = true;
             patience = Some(g.clock.sleep(PATIENCE));
         }
     }
