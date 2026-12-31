@@ -14,13 +14,14 @@ use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map, toward};
-use crate::map::route::{Reach, Way, shut_off};
+use crate::map::route::{Reach, Way, route, shut_off};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, drink_letter, take_out};
 use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, loot, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::push::{advance, at_thief, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
@@ -426,6 +427,10 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
             continue;
         }
         if regain(g, t.idle).await? || t.index % 2 == 1 && flee::scare(g, &mut blown).await? {
+            continue;
+        }
+        // The others strike.
+        if g.copy && g.state.ruleset.finds_gear && !asked && t.index % 2 == 1 && clear_way(g, t).await? {
             continue;
         }
         by_stairs(g, t).await?;
@@ -932,6 +937,61 @@ async fn slay(c: &mut Game) -> Result<(), Halt> {
     if slain { Ok(()) } else { Err(Stop::Hurt.into()) }
 }
 
+/// The charges of a wand of teleportation that are for who stands in the way of a hero with the Amulet, and take it nowhere itself.
+const SENDS: u32 = 4;
+
+/// Whether that wand takes the hero itself over a level: with more charges than those, or where nothing else leads to the stairs.
+pub fn hops_by_wand(s: &State) -> bool {
+    let charges = s.pack.charges(Kind::WAN_TELEPORTATION);
+    let keeps = s.ruleset.finds_gear && s.pack.relics().amulet && open(s, s.hero.form);
+    charges > if keeps { SENDS } else { 0 }
+}
+
+/// Sends who stands on the next square of the way up off by the wand of teleportation, where no way leads round it. Nobody resists that but a priest in
+/// its temple, it works on levels where the hero itself teleports nowhere, and it takes some of those behind along (`teleport.c` `u_teleport_mon`,
+/// `zap.c` `bhit`). An empty wand is as good on the Astral Plane as ever. Says whether it zapped.
+async fn clear_way(g: &mut Game, t: &Trail) -> Result<bool, Halt> {
+    /// The steps that a way round is worth.
+    const ROUND: usize = 6;
+    let s = &g.state;
+    let climbs = s.pack.relics().amulet && !s.in_branch(Branch::Planes);
+    let able = climbs && s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
+    let to = way_up(s, t.index).or_else(|| s.brink(side, 1));
+    let (Some(wand), Some(level), Some(to)) = (wand.filter(|_| able), s.level(), to) else {
+        return Ok(false);
+    };
+    let plain = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let Some(path) = toward(level, s.hero.at, to, &plain) else {
+        return Ok(false);
+    };
+    let Some(&(dir, next)) = path.first() else {
+        return Ok(false);
+    };
+    // Those that come back beside whoever has the Amulet, or the Book.
+    let returns = |m: &Monster| {
+        let priest = m.is(&[Species::HIGH_CLERIC, Species::ALIGNED_CLERIC]);
+        let seeks = |k: Species| k.wards() || k.info().class == "LICH" && k.info().level > 16;
+        priest || m.species.is_some_and(seeks)
+    };
+    if s.monster_at(next).is_none_or(|m| !m.hostile() || returns(m)) {
+        return Ok(false);
+    }
+    let held: Vec<Square> = s.view.monsters.iter().map(|m| m.at).filter(|q| *q != to).collect();
+    let round = route(level, s.hero.at, to, &Way { avoid: &held, ..plain });
+    if round.is_some_and(|r| r.len() <= path.len() + ROUND) {
+        return Ok(false);
+    }
+    match g.keys(format!("z{wand}{}", dir.key())).await {
+        Err(Halt::Refused(_)) => Ok(false),
+        zapped => zapped.map(|()| true),
+    }
+}
+
 /// Across the level by the wand of teleportation, and from where it lands to the stairs: the copy that is played is one that came down beside
 /// them. Where nothing is about, most walk. Says whether it zapped.
 async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
@@ -939,7 +999,7 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
     const FAR: u32 = 12;
     let s = &g.state;
     let far = way_up(s, t.index).is_some_and(|up| left(s, up) > FAR || !open(s, s.hero.form));
-    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0).filter(|_| hops_by_wand(s));
     // No way but this leads to some stairs.
     let shut = !open(s, s.hero.form);
     let due = shut || s.pressed(2) || s.hero.below(60);

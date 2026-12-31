@@ -14,15 +14,17 @@ use nethack::geom::{Branch, COLS, Place, Square};
 use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
+use nethack::legs::climb;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
 use nethack::no_wishscum::ready::Part;
 use nethack::no_wishscum::{brawl, live, loot};
 use nethack::play::{Game, Halt};
-use nethack::proto::Request;
-use nethack::proto::reply::{Monster, Mood};
+use nethack::proto::reply::{Monster, Mood, Status};
+use nethack::proto::{Request, Row};
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::scout::Trail;
 use nethack::state::{Bless, Deed, Form, Item, State, Worn};
 use nethack::text::Load;
 use serde_json::{Value, json};
@@ -1428,6 +1430,95 @@ fn a_leap_with_the_bell_leaves_the_weapon_behind_before_the_helm() {
         let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
         assert_eq!(asked["keys"].as_str(), Some(first), "{bell}");
     }
+}
+
+/// A hero in Gehennom with a jackal beside it in a passage, and with these things, lettered from `a`. Wands have four charges.
+fn barred(things: &[Kind], foe: &str) -> (Arc<Fake>, State) {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let land: Vec<_> = (10..20u8).map(|x| json!([Square::new(x, 8).cell(), FLOOR])).collect();
+    let hero = json!({"x": 12, "y": 8, "dn": 1, "dl": 9, "dep": 35});
+    let row = json!({"t": 1, "whole": 1, "land": land, "hero": hero}).to_string();
+    s.take(Row::read(format!(r#"{{"k":"view",{}"#, &row[1..]).as_bytes()).expect("a row"));
+    (s.hero.hp, s.hero.hp_max) = (16, 16);
+    s.view.status = Some(Status::default());
+    s.view.monsters.push(Monster {
+        species: Species::named(foe),
+        name: foe.to_owned(),
+        glyph: 'd',
+        at: Square::new(13, 8),
+        mood: Mood::Hostile,
+        still: false,
+    });
+    for (n, kind) in (0u8..).zip(things) {
+        s.pack.items.push(Item {
+            id: 10 + u32::from(n),
+            letter: Some(char::from(b'a' + n)),
+            kind: *kind,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 4,
+            eroded: 0,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Default::default(),
+            name: "a thing".to_owned(),
+            contents: Vec::new(),
+        });
+    }
+    (machine, s)
+}
+
+/// Heroes stood in passages before one foe with a wand of teleportation in the pack, which they zapped at themselves alone. Every other copy that walks
+/// up sends off who stands on the next square, but not a priest, and strikes without the wand.
+#[test]
+fn a_copy_that_walks_up_with_the_amulet_sends_off_who_bars_the_way() {
+    let (wand, amulet) = (Kind::WAN_TELEPORTATION, Kind::AMULET_OF_YENDOR);
+    for (index, things, foe, zaps) in [
+        (3, vec![wand, amulet], "jackal", true),
+        (2, vec![wand, amulet], "jackal", false),
+        (3, vec![wand, amulet], "aligned cleric", false),
+        (3, vec![Kind::WAN_NOTHING, amulet], "jackal", false),
+    ] {
+        let (machine, s) = barred(&things, foe);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        g.copy = true;
+        let mut t = Trail::of(&g, index);
+        let _ = block_on(climb::to_top(&mut g, &mut t));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(
+            first["keys"].as_str() == Some("zal"),
+            zaps,
+            "copy {index} with {things:?} before a {foe}"
+        );
+    }
+}
+
+/// With the Amulet its last four charges are for those, but where no way leads to the stairs.
+#[test]
+fn the_last_charges_of_teleportation_take_no_hero_over_a_level() {
+    let (_, mut s) = barred(&[Kind::WAN_TELEPORTATION], "jackal");
+    assert!(climb::hops_by_wand(&s), "without the Amulet");
+    s.pack.items.push(Item {
+        id: 20,
+        letter: Some('b'),
+        kind: Kind::AMULET_OF_YENDOR,
+        ..s.pack.items[0].clone()
+    });
+    assert!(!climb::hops_by_wand(&s));
+    s.pack.items[0].spe = 5;
+    assert!(climb::hops_by_wand(&s));
 }
 
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.
