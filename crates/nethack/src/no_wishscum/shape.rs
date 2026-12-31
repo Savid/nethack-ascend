@@ -1149,19 +1149,10 @@ async fn turn_to_wings(g: &mut Game) -> Result<bool, Halt> {
     turn(g, Form::Vampire).await
 }
 
-/// Leaves another body for its own where it is calm, and rests. Says whether it did.
+/// Leaves another body for its own where it is calm, and rests there in copies. Says whether it did. To rest on in the game itself cost a Samurai 72 of 95 HP,
+/// as a crowd came.
 async fn revert(g: &mut Game) -> Result<bool, Halt> {
-    const PART: i32 = 80;
-    if g.copy || !g.state.reverts() || !leaves(g, true).await? {
-        return Ok(false);
-    }
-    match mend(g, PART).await {
-        Err(Halt::Stopped(_)) => {}
-        done => done?,
-    }
-    let h = &g.state.hero;
-    tracing::info!(hp = h.hp, hp_max = h.hp_max, turn = h.turn, foes = %g.state.about(), "rested in its own body");
-    Ok(true)
+    Ok(!g.copy && g.state.reverts() && leaves(g, true).await?)
 }
 
 /// Makes a man of its own kind of one in another body, by a charge: what it wears stays on, and it has its own HP again, hurt as they were (`polyself.c`
@@ -1187,7 +1178,7 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
     /// other body (`allmain.c` `regen_hp`).
-    const FIT: i32 = 60;
+    const FIT: i32 = 70;
     const TURNS: i64 = 400;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;

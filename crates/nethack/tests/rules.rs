@@ -4634,7 +4634,9 @@ fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
     own.hero.at = Square::new(58, 11);
     assert!(!own.may_revert(), "over the water");
     own.hero.at = Square::new(10, 11);
-    assert!(own.reverts() && !own.ferries());
+    assert!(!own.reverts(), "there is water behind the hidden door too");
+    own.hero.at = Square::new(6, 11);
+    assert!(own.reverts(), "beside the stairs");
 }
 
 /// It is itself again once it is calm, while a charge is left for the next time.
