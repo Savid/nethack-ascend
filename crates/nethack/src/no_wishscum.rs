@@ -186,6 +186,9 @@ pub struct Notes {
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,
+    /// How long it has tried to come to the stairs down after the ritual, or into the temple, since that last brought it nearer, and how near it came.
+    #[serde(default)]
+    pub strove: Option<(Duration, u8)>,
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,

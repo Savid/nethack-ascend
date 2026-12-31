@@ -997,6 +997,34 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
 }
 
+/// Tries for the stairs or the temple that bring it no nearer end a life after the ritual, and no others do.
+#[test]
+fn a_life_ends_where_nothing_brings_it_nearer_to_the_amulet() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.deeds.insert(Deed::Invoked);
+    let to = Square::new(40, 10);
+    let ends = |s: &State| s.past_saving().is_some_and(|why| why.contains("brings it nearer"));
+    let tries = |s: &mut State, x: u8, n: u32| {
+        s.hero.at = Square::new(x, 10);
+        (0..n).for_each(|_| s.strove(Duration::from_secs(5), to, false));
+    };
+    tries(&mut s, 30, 4);
+    assert!(!ends(&s));
+    // Nearer than ever, and then back and forth.
+    tries(&mut s, 35, 3);
+    tries(&mut s, 20, 1);
+    assert!(!ends(&s));
+    let mut came = s.clone();
+    tries(&mut s, 35, 1);
+    assert!(ends(&s));
+    came.strove(Duration::from_secs(5), to, true);
+    tries(&mut came, 38, 4);
+    assert!(!ends(&came));
+}
+
 /// What failed for a hero with no more for it than before is asked again after some lives.
 #[test]
 fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {

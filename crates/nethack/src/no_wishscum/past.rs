@@ -227,6 +227,22 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// Takes note of a try to come to `to` between the ritual and the Amulet, and whether it `came` to the stairs or into the temple: what counts is the
+    /// time since the last that brought it nearer than any before.
+    pub fn strove(&mut self, took: Duration, to: Square, came: bool) {
+        let off = to.dist(self.hero.at);
+        let (before, near) = self.found.strove.unwrap_or((Duration::ZERO, u8::MAX));
+        self.found.strove = if came {
+            None
+        } else if off < near {
+            Some((Duration::ZERO, off))
+        } else {
+            Some((before + took, near))
+        };
+    }
+}
+
+impl State {
     /// Whether it has one more body at most, which is a vampire's then: that has all its HP again whenever it wants them.
     pub fn lasts(&self) -> bool {
         self.remakes() < 3 && !self.charges()
@@ -296,7 +312,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             .and_then(Level::up)
             .filter(|_| s.found.sorties.leads && s.burrows());
         if let Some(up) = up.filter(|_| !s.legs.sanctum.entered && !s.view.engulfed) {
+            let began = g.clock.now();
             let went = sanctum::settle(g, up).await;
+            g.state
+                .strove(g.clock.now().saturating_sub(began), up, matches!(went, Ok(true)));
             tracing::info!(?went, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "back to the stairs");
             return match went {
                 Err(Halt::Stopped(_)) => {
@@ -344,11 +363,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             if there && scribe::calm(g).await? {
                 return Ok(true);
             }
+            let began = g.clock.now();
             let went = match there {
                 false => sanctum::settle(g, nest).await,
                 true if g.state.hero.below(80) => g.play(Request::search(20)).await.map(|()| false),
                 true => sanctum::dash(g).await,
             };
+            let came = there && matches!(went, Ok(true));
+            g.state.strove(g.clock.now().saturating_sub(began), nest, came);
             tracing::info!(there, ?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, ?nest, foes = %g.state.about(), text = %g.state.progress().summary, "in the rock by the temple");
             match went {
                 Ok(false) if there && g.state.hero.turn == turn => {
@@ -397,12 +419,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // What stands about it there is no reason to stay: a Knight fought on 40 squares from them till she was dead, in 16 games of 16.
     let goes = s.burrows() || s.hero.form.is_some() && !s.hero.below(30) && s.pressed(4);
     if let Some(to) = stairs.filter(|_| above && shown && !on && goes) {
-        let turn = s.hero.turn;
+        let (turn, began) = (s.hero.turn, g.clock.now());
         let went = if s.burrows() {
             sanctum::settle(g, to).await
         } else {
             sanctum::hurry(g, to).await
         };
+        g.state
+            .strove(g.clock.now().saturating_sub(began), to, matches!(went, Ok(true)));
         tracing::info!(?went, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, ?to, foes = %g.state.about(), text = %g.state.progress().summary, "back to the stairs down");
         match went {
             Err(Halt::Stopped(_)) if g.state.hero.turn == turn => {}

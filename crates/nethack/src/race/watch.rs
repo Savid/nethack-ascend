@@ -492,7 +492,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         .bottom(Branch::Gehennom)
         .and_then(|p| after.dungeon.level(p));
     let visited = above && !slain && sanctum.is_some_and(|l| l.known().next().is_some());
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || visited || poor || mobbed || bare;
+    // Nor from where nothing brings it nearer to the Amulet: the Rogue had kept that place 26 times.
+    let shut = seeks && after.found.strove.is_some_and(|(took, _)| !took.is_zero());
+    let beset =
+        after.ruleset.finds_gear && below && !after.pack.relics().amulet || visited || poor || mobbed || bare || shut;
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
@@ -880,6 +883,13 @@ impl State {
         let there = self.found.balked == BALKED && sanctum::inside(self);
         if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
             return Some("every copy of its way to the Amulet dies".to_owned());
+        }
+        // A Rogue three squares from the stairs that the ritual opened had 34 such tries in 178 seconds, and a Barbarian in the rock above the temple
+        // 12 in 78, where nothing killed them and no copy came through. Of all that came there in the end none had taken longer than 18 s.
+        const STROVE: Duration = Duration::from_secs(20);
+        let strove = self.found.strove.is_some_and(|(took, _)| took >= STROVE);
+        if self.ruleset.finds_gear && self.invoked() && !self.pack.relics().amulet && strove {
+            return Some("nothing brings it nearer to the Amulet".to_owned());
         }
         // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
         let bitten = h.lycanthrope && !self.pack.relics().amulet;
