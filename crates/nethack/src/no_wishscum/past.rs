@@ -723,6 +723,31 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Reads in the game's own journal (`#chronicle`, which takes no turn) whether Medusa is dead, for one that covers its eyes from Medusa: blind it is told "You kill
+/// it!" and no name. A Barbarian zapped six death rays at what he felt beside her stairs, and stayed blindfolded for her for 200 s, with her dead.
+async fn reads_journal(g: &mut Game) -> Result<(), Halt> {
+    const AGAIN: i64 = 20;
+    let s = &g.state;
+    let turn = s.hero.turn;
+    let lately = s.found.looked_up.is_some_and(|t| t <= turn && turn < t + AGAIN);
+    let covered = s.folded().is_some() && s.minds_medusa() && climb::by_medusa(s);
+    if g.copy || !covered || lately || s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed {
+        return Ok(());
+    }
+    g.state.found.looked_up = Some(turn);
+    g.keys(r"#chronicle\r").await?;
+    let view = &g.state.view;
+    // Its last lines are told as messages.
+    let mut lines = view.messages.iter().flat_map(|m| m.lines()).chain(view.text.lines());
+    let dead = lines.any(|l| l.contains("killed Medusa"));
+    g.keys(r"\e").await?;
+    if dead {
+        g.state.slain(Species::MEDUSA);
+        tracing::info!(text = %g.state.progress().summary, "Medusa is dead, as the journal says");
+    }
+    Ok(())
+}
+
 /// Covers its eyes on the stairs that lead up to Medusa, where nothing else keeps it from her gaze, and bares them once she is behind it. Says whether it
 /// did either.
 async fn veils(g: &mut Game) -> Result<bool, Halt> {
@@ -801,9 +826,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::emerge(g).await? {
         return Ok(true);
     }
+    reads_journal(g).await?;
     // Before its eyes are covered, and after that too: a Barbarian stood blindfolded beside her for 46 s with six charges.
     if let Some(ray) = g.state.slays_medusa().filter(|_| !g.state.view.engulfed) {
         g.keys(ray).await?;
+        g.state.found.looked_up = None;
+        reads_journal(g).await?;
         tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
         return Ok(true);
     }
