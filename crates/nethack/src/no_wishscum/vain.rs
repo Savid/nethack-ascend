@@ -7,9 +7,19 @@ use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
 use crate::state::State;
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stale {
+    /// The last look for a way on that found none, which the lives after it need not repeat.
+    look: Option<Look>,
+    /// The part of the level that it goes to through the rock to look for the stairs up.
+    pub aim: Option<(Place, Square)>,
+    /// The sets of copies that no copy came through, in this life or the ones before it.
+    duds: Vec<Dud>,
+}
+
 /// The last look of its copies about a level for a way on that found none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Look {
+struct Look {
     place: Place,
     /// Whether it was for a way up.
     up: bool,
@@ -22,7 +32,7 @@ pub struct Look {
 
 /// A kind of set that no copy came through on a level, and what the hero had for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Dud {
+struct Dud {
     what: String,
     place: Place,
     had: [u32; 5],
@@ -43,7 +53,7 @@ impl State {
         let same = |l: &&mut Look| {
             (l.place, l.up) == (place, up) && l.at.dist(at) <= NEAR && seen < l.seen + NEW && l.spared < SPARED
         };
-        let Some(look) = self.found.look.as_mut().filter(same) else {
+        let Some(look) = self.found.stale.look.as_mut().filter(same) else {
             return false;
         };
         look.spared += 1;
@@ -52,7 +62,7 @@ impl State {
 
     /// Notes that they did.
     pub fn looks_in_vain(&mut self, up: bool) {
-        self.found.look = Some(Look {
+        self.found.stale.look = Some(Look {
             place: self.hero.place,
             up,
             at: self.hero.at,
@@ -80,15 +90,15 @@ impl State {
         let less = |d: &Dud| has.iter().zip(&d.had).all(|(now, then)| now <= then);
         let on = |d: &&Dud| d.what == what && d.place == self.hero.place;
         let now = Some(self.hero.turn);
-        let mut here = self.found.duds.iter().filter(on);
+        let mut here = self.found.stale.duds.iter().filter(on);
         here.any(|d| less(d) && (d.rests > 0 || d.failed == now))
     }
 
     /// Notes that no copy of such sets came through.
     pub fn notes_dud(&mut self, what: &str) {
         let (place, turn, had) = (self.hero.place, self.hero.turn, self.means_held());
-        self.found.duds.retain(|d| d.what != what || d.place != place);
-        self.found.duds.push(Dud {
+        self.found.stale.duds.retain(|d| d.what != what || d.place != place);
+        self.found.stale.duds.push(Dud {
             what: what.to_owned(),
             place,
             had,
@@ -101,7 +111,7 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         /// The lives that go without such a set, after which one tries it again.
         const RESTS: u8 = 4;
-        self.found.look.clone_from(&line.found.look);
+        self.found.stale.look.clone_from(&line.found.stale.look);
         let next = |d: &Dud| Dud {
             rests: if d.failed.is_some() {
                 RESTS
@@ -111,6 +121,6 @@ impl State {
             failed: None,
             ..d.clone()
         };
-        self.found.duds = line.found.duds.iter().map(next).filter(|d| d.rests > 0).collect();
+        self.found.stale.duds = line.found.stale.duds.iter().map(next).filter(|d| d.rests > 0).collect();
     }
 }
