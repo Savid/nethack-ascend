@@ -4803,6 +4803,24 @@ fn a_cursed_pick_axe_is_pried_out_of_the_hand_for_a_weapon() {
     assert!(!own.sticks());
 }
 
+/// A Barbarian stood on a level of Gehennom for 426 s with nothing to dig with and three wands of polymorph.
+#[test]
+fn a_hero_of_its_own_body_goes_through_rock_as_a_xorn() {
+    let calm = |ruleset| {
+        let mut s = changer(ruleset);
+        s.view.monsters.clear();
+        s
+    };
+    let mut own = calm(&NO_WISHSCUM_OWN);
+    assert!(own.tunnels() && !calm(&NO_WISHSCUM).tunnels());
+    own.found.ferried = Some((own.hero.place, own.hero.turn));
+    assert!(!own.tunnels(), "it has tried");
+    own.hero.form = Some(Form::Xorn);
+    assert!(!own.reverts(), "the rock lies before it yet");
+    own.hero.place.level += 1;
+    assert!(own.reverts());
+}
+
 /// A Healer in his own body went down without the Bell, as his Quest is all islands. He crosses that water in another one.
 #[test]
 fn a_healer_of_its_own_body_goes_on_his_quest() {

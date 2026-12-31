@@ -2117,7 +2117,13 @@ impl State {
             // With its eyes covered it gets by Medusa on the way up. Heroes with a full pack threw that out first, and were stone 122 times.
             Class::Tool if matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL) && !i.cursed() && self.passes_medusa() => 0,
             // What it crosses her sea by, moves by and is whole again by.
-            Class::Ring if climbs && matches!(i.kind, Kind::RIN_LEVITATION | Kind::RIN_FREE_ACTION) && !twin => 0,
+            Class::Ring
+                if (climbs || self.ruleset.own_body)
+                    && matches!(i.kind, Kind::RIN_LEVITATION | Kind::RIN_FREE_ACTION)
+                    && !twin =>
+            {
+                0
+            }
             Class::Scroll
                 if climbs && matches!(i.kind, Kind::SCR_REMOVE_CURSE | Kind::SCR_TELEPORTATION) && !i.cursed() =>
             {
@@ -2507,7 +2513,8 @@ fn unwields(s: &State, i: &Item) -> bool {
 /// a Wizard hers with 48 of gold.
 pub fn burden(s: &State, most: u32) -> Option<(&Item, u32)> {
     let over = s.pack.weight().saturating_sub(most);
-    let digs = s.pack.relics().book || s.pack.charges(Kind::WAN_DIGGING) > 0;
+    // In its own body it digs its way to the end, and keeps the pick with the Book too while no wand does that.
+    let digs = s.pack.relics().book && !s.ruleset.own_body || s.pack.charges(Kind::WAN_DIGGING) > 0;
     let goes = |i: &&Item| match i.kind {
         Kind::GOLD_PIECE => i.count >= 2 * TOLL,
         k if k.digs() => digs && !i.on() && !i.cursed(),

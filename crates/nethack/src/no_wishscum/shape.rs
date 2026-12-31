@@ -1081,12 +1081,27 @@ impl State {
         shown && own && calm && self.bears_change() && self.parted_by()
     }
 
+    /// Whether it goes through the rock of a level that it finds no way down from, with nothing to dig with: as a xorn, cloak and suit in the pack, and a charge
+    /// for the way back. A Barbarian in full health stood on one for 426 s, his last pick-axe gone and three wands of polymorph in the pack.
+    pub fn tunnels(&self) -> bool {
+        const AGAIN: i64 = 200;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges();
+        let recent = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + AGAIN;
+        let tried = self.found.ferried.is_some_and(recent);
+        shown && own && spare && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
+    }
+
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
     /// and on firm ground.
     pub fn may_revert(&self) -> bool {
         const AGAIN: i64 = 100;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
+        // Out of the rock it is behind it.
+        let solid = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire))
+            || self.hero.form == Some(Form::Xorn) && !solid;
         // The Quest's nemesis takes some.
         let least = if self.saves_charges() { KEPT } else { 1 };
         let spare = self.pack.charges(Kind::WAN_POLYMORPH) > least || self.charges();
@@ -1198,6 +1213,19 @@ async fn ferry(g: &mut Game) -> Result<bool, Halt> {
     let went = freely(g, move |g| Box::pin(turn_for(g, body))).await?;
     tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "another body for a crossing");
     Ok(went)
+}
+
+/// Becomes a xorn before rock that it has nothing to dig with ([`State::tunnels`]). Says whether it did.
+pub fn through_rock(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(async move {
+        if g.copy || !g.state.tunnels() {
+            return Ok(false);
+        }
+        g.state.found.ferried = Some((g.state.hero.place, g.state.hero.turn));
+        let went = freely(g, |g| Box::pin(turn_for(g, Form::Xorn))).await?;
+        tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a xorn for the rock");
+        Ok(went)
+    })
 }
 
 async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
