@@ -43,12 +43,17 @@ impl State {
     /// Whether it goes on in its own body and changes shape only in an emergency, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
     /// wand of polymorph is a tool then, for old scrolls and idle things.
     pub fn stays(&self) -> bool {
-        self.ruleset.own_body && !self.found.lets && !self.seeks_amulet()
+        self.minds_body() && !self.seeks_amulet()
+    }
+
+    /// The same, and on the way to the Amulet too, where it takes a fresh body before the one that it is in or its own gives out.
+    fn minds_body(&self) -> bool {
+        self.ruleset.own_body && !self.found.lets
     }
 
     /// Whether it is on its way from the ritual to the Amulet, which a hero of its own body goes in whatever body brings it there. In the Sanctum an
-    /// arch-lich alone teleports (`teleport.c` `noteleport_level`), and of 54,464 copies that went down there 6 lifted the Amulet, all of them among the
-    /// 22,285 that had teleported. A Valkyrie with three scrolls for that and five charges stood above it in her own body for 35 lives.
+    /// arch-lich alone teleports (`teleport.c` `noteleport_level`), and of 18 heroes the five that had the Amulet were such with something to do it by, out
+    /// of eight. A Valkyrie with three scrolls for that and five charges stood above it in her own body for 35 lives.
     fn seeks_amulet(&self) -> bool {
         let there = |p: Option<Place>| p == Some(self.hero.place);
         self.invoked()
@@ -1023,7 +1028,7 @@ impl State {
             heals.contains(&i.kind) && !i.cursed()
         };
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        let own = self.stays() && self.hero.form.is_none() && !self.hero.polymorphed;
+        let own = self.minds_body() && self.hero.form.is_none() && !self.hero.polymorphed;
         let deaf = self.in_gehennom() || self.hero.turn < self.found.begged + ASKED;
         let weak = self.hero.below(LOW) || self.hero.below(HALF) && self.risk() >= HARD;
         let beaten = self.pressed(1) && weak && self.pack.sum(drinks) == 0;
@@ -1048,7 +1053,7 @@ impl State {
         let thin = 100 * hp < 40 * most;
         let tried = self.found.unsaved.is_some_and(|t| (t..t + 3).contains(&self.hero.turn));
         let means = self.shifter().is_some() && self.has_say() && !tried;
-        self.stays() && shown && borrowed && thin && means && self.pressed(1) && self.hero.below(LOW)
+        self.minds_body() && shown && borrowed && thin && means && self.pressed(1) && self.hero.below(LOW)
     }
 
     /// Whether it wears the scales or the mail of a dragon: without the ring that says into what every zap makes that dragon of it, and all else that it

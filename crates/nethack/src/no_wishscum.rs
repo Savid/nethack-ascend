@@ -43,7 +43,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Artifact, Bless, Item, Prop, State};
+use crate::state::{Alignment, Artifact, Bless, Item, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -840,7 +840,8 @@ pub fn wish(s: &State) -> Option<Wish> {
 
 impl State {
     /// The blade that a hero of its own body wishes for: Grayswandir, or Frost Brand once that slipped away. None for who fights with a named one, or with
-    /// bare hands. The first burns one that is not lawful, 1 time in 4 that it takes it up (`artifact.c` `touch_artifact`), which costs some of its HP.
+    /// bare hands. The first is for the lawful alone: it burns all others 1 time in 4 that they take it up, for some 10 HP (`artifact.c`
+    /// `touch_artifact`), and a Valkyrie died of that with the Amulet in her pack. The other burns nobody.
     pub fn blade_lacked(&self) -> Option<Wish> {
         const BLADES: [Wish; 2] = [
             Wish::artifact(Artifact::Grayswandir, Kind::SILVER_SABER),
@@ -851,7 +852,8 @@ impl State {
         let left = |w: &Wish| {
             w.artifact.is_some_and(|a| !self.wishes.vain.contains(&a)) && loot::blade(self.hero.role, w.kind) > 0
         };
-        BLADES.into_iter().find(left).filter(|_| !has)
+        let burns = |w: &Wish| w.artifact == Some(Artifact::Grayswandir) && self.hero.alignment != Alignment::Lawful;
+        BLADES.into_iter().filter(|w| !burns(w)).find(left).filter(|_| !has)
     }
 
     /// Takes in that a wish for a blade came to nothing: the game refuses one now and then where it holds others already (`objnam.c` `readobjnam`).

@@ -5230,7 +5230,8 @@ fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
     s.dungeon = Arc::new(dungeon);
     assert!(s.stays() && !s.chooses(), "before the ritual");
     s.hero.deeds.insert(Deed::Invoked);
-    assert!(!s.stays() && s.chooses() && s.remakes() > 0 && !s.perishes());
+    assert!(!s.stays() && s.chooses() && s.remakes() > 0);
+    assert!(s.perishes(), "a fresh body before its own gives out");
     let mut higher = s.clone();
     higher.hero.place.level -= 1;
     assert!(higher.stays(), "on another level");
@@ -5534,6 +5535,10 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     s.view.messages = vec!["For a moment, you feel something in your hands, but it disappears!".to_owned()];
     s.hears_slip();
     assert_eq!(asks(&s), Some(Kind::LONG_SWORD));
+    s.wishes.vain.clear();
+    s.hero.alignment = Alignment::Neutral;
+    assert_eq!(asks(&s), Some(Kind::LONG_SWORD), "the saber burns who isn't lawful");
+    s.hero.alignment = Alignment::Lawful;
     s.pack.items.truncate(4);
     s.hero.role = Role::Monk;
     assert_eq!(

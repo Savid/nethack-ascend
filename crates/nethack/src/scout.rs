@@ -76,6 +76,8 @@ pub struct Trail {
     first: bool,
     /// Whether nothing but the whole way is played: no moment of it is marked.
     pub whole: bool,
+    /// Whether it goes on whatever is left of its HP: of many that go down first one has to come through.
+    pub rash: bool,
 }
 
 type Shared = Arc<Mutex<Bare>>;
@@ -137,6 +139,7 @@ impl Trail {
             bare,
             first: false,
             whole: false,
+            rash: false,
         }
     }
 
@@ -174,7 +177,7 @@ impl Trail {
             };
             self.marks.push((turn, ran));
             // Where a hero of its own body has to take another one it goes on from there, and not from what is left of it some steps later.
-            if g.copy && g.state.perishes() && !self.before.perishes() {
+            if g.copy && !self.rash && g.state.perishes() && !self.before.perishes() {
                 return Err(Stop::Hurt.into());
             }
         }

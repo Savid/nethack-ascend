@@ -787,6 +787,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 // Once for the high priest's death, and once more for what he leaves.
                 for _ in 0..2 {
                     let mut t = Trail::of(c, i);
+                    // 499 of 768 of a Wizard's gave up there with 4 HP in 10 left.
+                    t.rash = true;
                     match to_amulet(c, &mut t).await {
                         // A scroll read in a daze stops it as well: a Knight's copy came to a new level that way, was taken to have the Amulet, and he
                         // read himself out of Gehennom by it, with nothing left to come back by.
