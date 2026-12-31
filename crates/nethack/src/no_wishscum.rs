@@ -321,6 +321,9 @@ pub struct Notes {
     /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
     #[serde(default)]
     pub strayed: u32,
+    /// How many wishes a djinni out of a potion granted it: a win tells of them.
+    #[serde(default)]
+    pub granted: u32,
     /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
     #[serde(default)]
     pub led: u32,

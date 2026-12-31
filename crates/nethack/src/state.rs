@@ -559,6 +559,7 @@ impl State {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
                 Said::Djinni => self.wishes.djinn += 1,
+                Said::DjinniWish => self.found.granted += 1,
                 // The square under the hero is not drawn, so that no look tells.
                 Said::PipesBroke => {
                     let (place, at) = (self.hero.place, self.hero.at);

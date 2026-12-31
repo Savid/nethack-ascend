@@ -909,6 +909,46 @@ fn a_wish_of_a_wand_she_did_not_know_is_declined() {
     }
 }
 
+/// A Priest drank a cursed potion of gain level to rise, a djinni came out of it, and the Escape behind the letter had the game pick a crossbow for his
+/// wish. She answers it with what she has most need of, and that of a fountain with nothing.
+#[test]
+fn a_djinni_s_wish_is_answered() {
+    for (said, own) in [
+        ("I am in your debt.  I will grant one wish!", true),
+        ("Grateful for his release, he grants you a wish!", false),
+        ("You sit on the opulent throne.  You may wish for an object.", false),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.messages = vec![said.to_owned()];
+        s.view.prompt = Some("For what do you wish?".to_owned());
+        let words = s.next_wish().map_or("nothing".to_owned(), |w| w.to_string());
+        assert_eq!(words != "nothing", own, "{said}");
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys(r"s\e"));
+        let world = machine.world.lock().expect("the world");
+        let sent = world
+            .asked
+            .iter()
+            .map(|r| serde_json::from_str::<Value>(r).expect("a request"));
+        let [answer, wait] = &sent.collect::<Vec<_>>()[..] else {
+            panic!("{:?}", world.asked);
+        };
+        assert_eq!(answer["keys"], format!(r"{words}\r"));
+        // The Escape stops before the next one.
+        let guard = wait["guard"].as_array().expect("a guard");
+        assert!(guard.iter().any(|t| t == "For what do you wish"), "{wait}");
+    }
+}
+
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.
 #[test]
 fn the_game_says_which_conducts_are_kept() {

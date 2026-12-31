@@ -213,6 +213,8 @@ pub enum Said {
     Wish,
     /// A djinni came out of a potion or a lamp.
     Djinni,
+    /// It gave one.
+    DjinniWish,
     /// It gave no wish.
     DjinniNoWish,
     /// A throne vanished, or a fountain dried up.
@@ -303,6 +305,7 @@ const WORDS: &[(&str, Said)] = &[
     ("grants you a wish", Said::Wish),
     ("a djinni emerges", Said::Djinni),
     ("a djinni rises", Said::Djinni),
+    ("I will grant one wish", Said::DjinniWish),
     ("It is about time", Said::DjinniNoWish),
     ("You freed me", Said::DjinniNoWish),
     ("disturbed me", Said::DjinniNoWish),

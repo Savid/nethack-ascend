@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::geom::{Branch, Place};
 use crate::guard::{self, Refusal};
 use crate::legs::planes;
-use crate::legs::stock::asked;
+use crate::legs::stock::{ASKS as WISHES, asked};
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
 use crate::no_wishscum::jump;
@@ -153,6 +153,12 @@ impl Game {
             let request = Request::answer(PRICE, format!(r"{price}\r")).json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
+        // Whatever else is typed there names a thing, and an Escape has the game pick one. No copy gets this far: it fishes.
+        if let Some(words) = self.state.wish_words().filter(|_| !r.answers()) {
+            tracing::info!(words, copy = self.copy, said = ?self.state.view.messages, text = %self.state.progress().summary, "a wish that came of itself");
+            let request = Request::answer(WISHES, format!(r"{words}\r")).json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         // To whoever has the Amulet the game shows the level every 30 turns or so, and waits with a cursor for what it likes to look at (`detect.c`
         // `do_vicinity_map`). Steps moved that cursor to the stairs, a Rogue took it for himself 44 times, and no save was made meanwhile.
         if self.state.browses() && !r.answers() {
@@ -167,6 +173,9 @@ impl Game {
         // a quarter of what fell off them fell so. The next request answers it instead.
         if let Some(asks) = self.state.may_ask() {
             r.stops_before(asks);
+        }
+        if self.state.ruleset.finds_gear {
+            r.stops_before(WISHES);
         }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
