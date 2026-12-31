@@ -114,6 +114,9 @@ pub struct Notes {
     /// What it looked for in vain on all levels that may have it: no map rules one of them out from then on.
     #[serde(default)]
     pub missed: Vec<String>,
+    /// The levels on which it was a cockatrice for who strikes it, or had copies try, where one try is all.
+    #[serde(default)]
+    pub stoned: Vec<Place>,
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
