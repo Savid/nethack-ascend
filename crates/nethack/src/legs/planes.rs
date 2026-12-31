@@ -348,7 +348,10 @@ pub async fn feels(g: &mut Game) -> Result<bool, Halt> {
     let able = !s.view.engulfed && s.view.prompt.is_none();
     // Cursed it stays on, which is no loss but to one that has another to put on later.
     let other = |k: Kind| s.pack.holds(k);
-    let better = s.pack.wearing(Kind::AMULET_OF_LIFE_SAVING)
+    // One that finds its gear takes off what saves its life for it, where that is no danger and no curse holds it.
+    let neck = s.pack.find(|i| i.on() && i.kind.class() == Class::Amulet);
+    let held = neck.is_some_and(Item::cursed) || s.hero.below(50) && s.pressed(3);
+    let better = s.pack.wearing(Kind::AMULET_OF_LIFE_SAVING) && (held || !s.ruleset.finds_gear)
         || s.pack.find(|i| i.kind == REAL).is_some_and(Item::cursed)
             && (other(Kind::AMULET_OF_LIFE_SAVING) || other(Kind::AMULET_OF_MAGICAL_BREATHING));
     if !due || !able || better || !s.pack.holds(REAL) || s.pack.wearing(REAL) {

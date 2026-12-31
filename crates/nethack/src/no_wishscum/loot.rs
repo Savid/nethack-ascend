@@ -864,7 +864,9 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         }
     });
     let keys = s.hampered().or(shield).map(|l| format!(r"T{l}\e")).or(keys);
-    let Some(keys) = keys else { return Ok(false) };
+    let Some(keys) = keys else {
+        return saves(g).await;
+    };
     const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
     if !g.copy
@@ -1051,6 +1053,39 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(put, from = ac, ac = g.state.hero.ac, had = hp, hp = g.state.hero.hp, turns = g.state.hero.turn - turn, ?form, text = %g.state.progress().summary, "its armor");
     Ok(put)
+}
+
+impl State {
+    /// The amulet that it knows to save its life, where it has none on. None on Dlvl 1 and the Planes with the Amulet of Yendor, whose warmth leads to the
+    /// portals there and which goes on the same neck ([`feels`](crate::legs::planes::feels)).
+    pub fn lifeline(&self) -> Option<&Item> {
+        let neck = |i: &Item| i.on() && i.kind.class() == Class::Amulet;
+        let feels = self.pack.relics().amulet && (self.in_branch(Branch::Planes) || self.depth() <= 1);
+        if feels || self.pack.items.iter().any(neck) {
+            return None;
+        }
+        let known = |i: &Item| i.kind == Kind::AMULET_OF_LIFE_SAVING && !i.cursed() && !i.name.contains("unpaid");
+        self.pack.find(|i| known(i) && !self.found.unfit.contains(&i.id))
+    }
+}
+
+/// Puts that amulet on, in any body that has hands. A Tourist carried one, whose look the game had told him, all the way up from the Sanctum to Medusa,
+/// and died there 33 times with it in his pack. Says whether a turn went by.
+pub async fn saves(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !s.pressed(1) && s.hero.form.is_none_or(Form::hands);
+    let Some((id, l)) = s.lifeline().filter(|_| able).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    g.keys(format!(r"P{l}\e")).await?;
+    let on = g.state.pack.letter(l).is_some_and(Item::on);
+    if !on {
+        g.state.found.unfit.insert(id);
+    }
+    tracing::info!(copy = g.copy, on, said = ?g.state.view.messages, text = %g.state.progress().summary, "an amulet that saves its life");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
