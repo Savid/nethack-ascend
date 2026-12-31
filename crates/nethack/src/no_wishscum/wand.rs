@@ -2,7 +2,7 @@
 //! that is wrested.
 
 use super::live::shifted;
-use super::{ink, jump, loot, scribe, shape};
+use super::{brawl, ink, jump, loot, scribe, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::guard::Refusal;
@@ -11,6 +11,7 @@ use crate::machine::Step;
 use crate::moves::{mend, pick_up, steady};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::state::State;
 use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
@@ -129,6 +130,19 @@ async fn another(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// So much bad Luck no die makes up for.
+const LOST: i8 = -5;
+
+impl State {
+    /// Whether it wins the fight or gets out of it before it zaps for a wish: its Luck is bad by the one point that is over in some hundred turns, and
+    /// somebody who can come to it leaves it no rest for them.
+    pub fn fights_first(&self) -> bool {
+        let comes = self.view.engulfed || self.foes_in(3).any(|m| !self.spare(m)) && self.met(3);
+        let rests = self.view.prompt.is_none() && self.hero.hunger < Hunger::Weak;
+        self.luck() == -1 && self.luck_mends().is_some() && comes && rests
+    }
+}
+
 /// What its Luck does to the next wish.
 enum Luck {
     Serves,
@@ -143,8 +157,18 @@ enum Luck {
 /// had Luck below 0, six of them by one point.
 async fn unlucky(g: &mut Game) -> Result<Luck, Halt> {
     const REST: i64 = 40;
-    /// So much bad Luck no die makes up for.
-    const LOST: i8 = -5;
+    // A Tourist zapped with 68 of 103 HP and three about him, in life after life from one save, and more than half of those lost the wish.
+    if g.state.fights_first() {
+        let turn = g.state.hero.turn;
+        match Box::pin(brawl::out(g)).await {
+            // Where every copy of the fight is lost the wish is all that may help.
+            Err(Halt::Stopped(_)) => return Ok(Luck::Serves),
+            fought => fought?,
+        }
+        let passed = g.state.hero.turn > turn;
+        tracing::info!(passed, foes = %g.state.about(), text = %g.state.progress().summary, "a fight before the wish, for its Luck");
+        return Ok(if passed { Luck::Waits } else { Luck::Serves });
+    }
     let s = &g.state;
     let luck = s.luck();
     let bars = luck <= LOST;
