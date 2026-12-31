@@ -30,7 +30,7 @@ use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
+use nethack::text::{Conditions, Hunger, Load};
 use proptest::prelude::*;
 
 fn item(kind: Kind, count: u32, bless: Bless) -> Item {
@@ -784,6 +784,27 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.ruleset = &NO_WISHSCUM;
         assert!(s.scrawl(3).is_none() && s.fidgets());
     }
+    // Nor does the game let one write that carries too much, or strike, and at the last it takes no step.
+    s.hero.conditions = Conditions(0);
+    s.hero.form = Some(Form::Tengu);
+    for (load, writes, walks) in [
+        (Load::Strained, true, true),
+        (Load::Overtaxed, false, true),
+        (Load::Overloaded, false, false),
+    ] {
+        s.hero.load = load;
+        assert_eq!(
+            (s.scrawl(3).is_some(), !s.steps().is_empty()),
+            (writes, walks),
+            "{load:?}"
+        );
+    }
+    assert_ne!(s.fidget(4), s.fidget(5), "it searches");
+    // What tells the copies of a life that begins again apart fits into a request.
+    (s.hero.load, s.hero.turn) = (Load::Free, 100);
+    s.course.dice = 63;
+    let long = s.scrawl(13 * 63 + 40).expect("it can write");
+    assert!(long.len() < 256, "{} keys", long.len());
 }
 
 /// Monsters curse what a hero holds untold. The game tells of it as the hero begins to write, and from then on copies write nothing over a pile.
