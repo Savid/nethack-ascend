@@ -191,9 +191,11 @@ impl State {
         self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
     }
 
-    /// Whether the one good scroll of charging that it has left waits for the Plane of Earth. Of 6 heroes that came there with a charge 5 stood on the
-    /// Astral Plane, and of 18 with none 4. Till then it spends the charges that are in its wand and wears the ring. It reads the scroll sooner only where
-    /// it has no other body and would be lost: ill, on Medusa's level, shut in, or where three lives in a row ended.
+    /// Whether the one good scroll of charging that it has left waits for the way out, as the ring gives it its other bodies. Of 6 heroes that came to the
+    /// Plane of Earth with a charge 5 stood on the Astral Plane, and of 18 with none 4. It is read at the Castle ([`climb::soaked_there`]), and what the wand
+    /// holds then is for the Planes ([`State::keeps_for_planes`]). It is read sooner with an empty wand where three lives in a row ended, ring or none:
+    /// of the lives that began on a level half came a level higher at the first, and one in 14 after the third. So it is by one that has no other body and is
+    /// ill or shut in.
     pub fn keeps_scroll(&self) -> bool {
         const SHUT_IN: u8 = 3;
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_branch(Branch::Planes);
@@ -202,8 +204,8 @@ impl State {
         }
         let bored = |(p, _, _, n): (Place, Square, i64, u8)| p == self.hero.place && n >= SHUT_IN;
         let shut_in = self.found.bored.is_some_and(bored);
-        let lost = self.hero.is(ILL) || climb::by_medusa(self) || shut_in || climb::kills(self);
-        self.alters() || !lost
+        let lost = !self.alters() && (self.hero.is(ILL) || shut_in);
+        !lost && !climb::soaked_there(self) && !(self.shifter().is_none() && climb::kills(self))
     }
 
     /// A scroll that charges a wand and is not [kept](State::keeps_scroll), or the card that does.
@@ -296,9 +298,24 @@ impl State {
     /// Whether its last charge is for Orcus, as it has no potion to come over his town by: copies slay him from the stairs below as a dragon or a cockatrice.
     /// A Samurai spent four between Dlvl 47 and 43 and never left the stairs of the town in 18 lives. Only with the ring, which gives it its other bodies.
     pub fn keeps_for_town(&self) -> bool {
+        if self.keeps_for_planes() {
+            return true;
+        }
         let lacks = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 && !self.charges();
         let last = self.pack.charges(Kind::WAN_POLYMORPH) == 1 && self.morphs();
         self.pack.relics().amulet && lacks && last && climb::beneath_orcus(self) && !climb::in_town(self)
+    }
+
+    /// Whether its last charges are for the Planes: out of Gehennom the ring gives it its bodies, or it goes on in its own. Of 49 climbs that came to Earth 16
+    /// of 21 with a body in hand stood on the Astral Plane within six minutes, and four of 28 with none; and the levels above the Castle went by no
+    /// faster with charges in the wand than without. Medusa's sea takes wings, and the stairs below her a body of stone.
+    pub fn keeps_for_planes(&self) -> bool {
+        /// What those that came to the Astral Plane spent on the way over the others.
+        const BODIES: u32 = 3;
+        let climbs = self.pack.relics().amulet && self.in_branch(Branch::Doom) && self.depth() > 1;
+        let hers = climb::by_medusa(self) || climb::stares(self);
+        let few = (1..=BODIES).contains(&self.pack.charges(Kind::WAN_POLYMORPH));
+        climbs && few && !hers && self.morphs()
     }
 
     /// Whether a zap or the ring may make that of it here. Inside of the rock a xorn becomes nothing else with the Amulet, but a tengu, whose copies are at
@@ -3007,7 +3024,7 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
 /// the Bell looked for the stairs of four levels for as long as the Quest had taken her.
 pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     const FEW: i16 = 1;
-    /// The charges that it has left on Earth, or fewer, as it reads the scroll that it kept for the Planes.
+    /// The charges that it has left, or fewer, as it reads the scroll that it kept for the Planes.
     const EARTHLY: i16 = 3;
     let s = &g.state;
     let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
@@ -3023,7 +3040,12 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let valley = s.dungeon.special("valley") == Some(s.hero.place);
     // Nobody comes past Orcus without a charge.
     let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley && !climb::beneath_orcus(s);
-    if climbs && s.fills() == 1 && !s.writes(Kind::SCR_CHARGING) && climb::open(s, Some(Form::Vampire)) {
+    if climbs
+        && !climb::kills(s)
+        && s.fills() == 1
+        && !s.writes(Kind::SCR_CHARGING)
+        && climb::open(s, Some(Form::Vampire))
+    {
         return Ok(());
     }
     if let Some(pen) = s
@@ -3035,6 +3057,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
     // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
+        // Copies read it, and none is played whose wand bursts.
+        true if climb::soaked_there(s) => EARTHLY,
         true if s.depth() == planes::EARTH && s.wand_refills() <= 3 => EARTHLY,
         true if s.depth() <= 1 => FEW,
         true if valley => 1,

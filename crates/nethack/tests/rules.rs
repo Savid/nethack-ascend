@@ -2833,7 +2833,7 @@ fn the_last_charge_is_for_orcus_where_no_potion_is_left() {
     assert!(!s.keeps_for_town(), "without the ring");
 }
 
-/// The last good scroll of charging waits for the Plane of Earth, but not where a hero with no other body would be lost.
+/// The last good scroll of charging waits for the Castle, whose moat washes it blank, but not with an empty wand where three lives ended.
 #[test]
 fn the_last_scroll_of_charging_is_for_the_planes() {
     let mut s = hall(19);
@@ -2855,21 +2855,55 @@ fn the_last_scroll_of_charging_is_for_the_planes() {
     assert_eq!(s.charger(), Some('c'), "on the Planes");
     s.hero.place = climbs;
 
-    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
     let line = s.clone();
-    assert!(s.keeps_scroll(), "without a body, but not lost yet");
     for _ in 0..3 {
         assert!(s.keeps_scroll());
         s.holds_on(&line);
     }
-    assert_eq!(s.charger(), Some('c'), "after three lives");
-    s.pack
-        .items
-        .iter_mut()
-        .for_each(|i| i.spe = i16::from(i.kind == Kind::WAN_POLYMORPH));
+    assert_eq!(s.charger(), Some('c'), "after three lives, ring or none");
+    let charge = |s: &mut State, n| {
+        s.pack
+            .items
+            .iter_mut()
+            .filter(|i| i.kind == Kind::WAN_POLYMORPH)
+            .for_each(|i| i.spe = n)
+    };
+    charge(&mut s, 1);
     assert!(s.keeps_scroll(), "a charge is left");
+
+    let mut known = serde_json::to_value(&*dungeon(12, 0)).expect("the dungeon");
+    known["met"][0]["special"] = "castle".into();
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    s.hero.place = Place::new(Branch::Gehennom, 12);
+    assert!(climb::soaked_there(&s));
+    assert_eq!(s.charger(), Some('c'), "before the moat, with a charge left");
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
-    assert!(!s.keeps_scroll(), "on the way down");
+    assert!(!s.keeps_scroll() && !climb::soaked_there(&s), "on the way down");
+}
+
+/// Out of Gehennom the last three charges are for the Planes, but not without the ring.
+#[test]
+fn the_last_charges_are_for_the_planes() {
+    let mut s = hall(19);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 3;
+    s.pack.items.push(wand);
+    assert!(!s.keeps_for_planes(), "in Gehennom");
+    for (branch, level, keeps) in [
+        (Branch::Doom, 12, true),
+        (Branch::Doom, 1, false),
+        (Branch::Planes, 1, false),
+    ] {
+        s.hero.place = Place::new(branch, level);
+        assert_eq!(s.keeps_for_planes(), keeps, "{branch:?} {level}");
+    }
+    s.hero.place = Place::new(Branch::Doom, 12);
+    assert!(s.keeps_for_town(), "nor for a cockatrice, and the ring is asked first");
+    s.pack.items.last_mut().expect("the wand").spe = 4;
+    assert!(!s.keeps_for_planes(), "with one to spare");
+    s.pack.items.last_mut().expect("the wand").spe = 3;
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    assert!(!s.keeps_for_planes(), "without the ring");
 }
 
 /// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
