@@ -3125,3 +3125,28 @@ fn stairs_that_something_lies_on_are_where_the_map_of_the_level_has_them() {
     s.take(view(7, &more));
     assert_eq!(knows(&s), None);
 }
+
+/// A Monk tried to go up 24 times where a monster had put him beside the stairs, as nothing told him that there are none.
+#[test]
+fn stairs_that_the_game_denies_are_struck_off() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let (at, real) = (Square::new(30, 10), Square::new(31, 10));
+    let mut s = State::default();
+    let ways = [at, real].map(|q| format!(r#"{{"i":{},"up":1}}"#, q.cell()));
+    let land = [at, real].map(|q| format!("[{},{FLOOR}]", q.cell()));
+    let seen = format!(
+        r#""whole":1,"hero":{hero},"land":[{}],"ways":[{}]"#,
+        land.join(","),
+        ways.join(",")
+    );
+    s.take(view(5, &seen));
+    let ups = |s: &State| s.level().map(|l| l.ups()).unwrap_or_default();
+    let here = (s.hero.place, at);
+    s.view.messages = vec!["You climb up the stairs.".to_owned()];
+    assert!(!s.finds_none(here) && ups(&s).len() == 2);
+    s.view.messages = vec!["You can't go up here.".to_owned()];
+    // It was put elsewhere since.
+    assert!(!s.finds_none((s.hero.place, real)) && ups(&s).len() == 2);
+    assert!(s.finds_none(here));
+    assert_eq!(ups(&s), [real]);
+}
