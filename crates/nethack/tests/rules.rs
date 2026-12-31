@@ -4521,6 +4521,14 @@ fn a_hero_teleports_out_of_a_crowd_on_the_hard_levels_of_its_quest() {
         );
         s.hero.role = role;
         s.take(view(5, &seen));
+        if role == Role::Rogue {
+            // A level gets its name once the rows of an answer are in.
+            s.read(Answer {
+                outcome: Outcome::Done,
+                view: View::default(),
+                rows: Vec::new(),
+            });
+        }
         s.reached.extend([Goal::Xl, Goal::Wand]);
         s.legs.quest.admitted = true;
         if level == 6 {
