@@ -690,7 +690,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 for _ in 0..2 {
                     let mut t = Trail::of(c, i);
                     match to_amulet(c, &mut t).await {
-                        Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => return Ok(c.brink.take()),
+                        // A scroll read in a daze stops it as well: a Knight's copy came to a new level that way, was taken to have the Amulet, and he
+                        // read himself out of Gehennom by it, with nothing left to come back by.
+                        Err(Halt::Refused(Refusal::Fishes)) if c.lifts => return Ok(c.brink.take()),
                         went => went?,
                     }
                 }
@@ -756,7 +758,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 let mut t = Trail::of(c, i);
                 match to_amulet(c, &mut t).await {
                     // It lifts the Amulet, which is the game's own to do: sets of copies in which a hundred did so were taken for lost.
-                    Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => Ok(c.brink.take()),
+                    Err(Halt::Refused(Refusal::Fishes)) if c.lifts => Ok(c.brink.take()),
                     went => went.map(|()| None),
                 }
             })
