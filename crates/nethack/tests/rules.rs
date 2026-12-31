@@ -997,6 +997,32 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
 }
 
+/// In the Valley a life with the Amulet ends after two tries in a row that brought it no nearer to the stairs up, and on no other level.
+#[test]
+fn two_vain_tries_in_the_valley_end_a_life() {
+    let mut s = hall(19);
+    let from = |x| Square::new(x, 8);
+    let ends = |s: &State| s.past_saving().is_some_and(|why| why.contains("the Valley"));
+    let tries = |s: &mut State, way: &[(u8, u8)]| {
+        s.found.tries = None;
+        for (x, to) in way {
+            s.hero.at = from(*to);
+            s.tried((s.hero.place, from(*x)));
+        }
+        ends(s)
+    };
+    let vain = [(10, 10), (10, 9)];
+    assert!(!tries(&mut s, &vain), "another level");
+    let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    known["met"][0]["special"] = "valley".into();
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    assert!(tries(&mut s, &vain));
+    assert!(!tries(&mut s, &[(10, 10), (10, 14), (14, 14)]), "nearer in between");
+    assert!(tries(&mut s, &[(10, 14), (14, 10), (10, 13)]), "back and forth");
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!tries(&mut s, &vain), "on its way down");
+}
+
 /// What failed for a hero with no more for it than before is asked again after some lives.
 #[test]
 fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {

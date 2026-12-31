@@ -227,6 +227,25 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// Takes note of a try for the stairs up of the Valley with the Amulet, made `from` there: whether it came nearer to them than before.
+    pub fn tried(&mut self, from: (Place, Square)) {
+        let off = |s: &State, at: Square| s.level()?.ups().iter().map(|up| up.dist(at)).min();
+        let here = climb::in_valley(self) && from.0 == self.hero.place;
+        let (Some(was), Some(now)) = (off(self, from.1).filter(|_| here), off(self, self.hero.at)) else {
+            self.found.tries = None;
+            return;
+        };
+        let (near, vain) = self.found.tries.unwrap_or((was, 0));
+        let near = near.min(was);
+        self.found.tries = Some(if now < near {
+            (now, 0)
+        } else {
+            (near, vain.saturating_add(1))
+        });
+    }
+}
+
+impl State {
     /// Whether it has one more body at most, which is a vampire's then: that has all its HP again whenever it wants them.
     pub fn lasts(&self) -> bool {
         self.remakes() < 3 && !self.charges()
@@ -1113,6 +1132,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
     let went = climb::rise(g).await;
+    g.state.tried(from);
     // The copy that got the furthest may stand before a question, and with that open no save is made.
     let (asked, said) = (g.state.view.prompt.clone(), g.state.view.messages.clone());
     if !matches!(went, Err(Halt::Over(_))) {
