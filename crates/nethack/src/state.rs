@@ -439,6 +439,16 @@ impl State {
         self.hero.favor.pass(turn, amulet, self.fated());
     }
 
+    /// Whether the game shows her the level around her and waits with a cursor there, or did in its last step.
+    pub fn browses(&self) -> bool {
+        self.view.prompt.is_none()
+            && self
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("You sense your surroundings"))
+    }
+
     /// The gold a demon lord asks for, or all there is where his words were missed. It is always a part of what the hero
     /// carries (`minion.c` `demon_talk`).
     pub fn demanded(&self) -> Option<u32> {
