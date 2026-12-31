@@ -1342,6 +1342,18 @@ fn a_way_out_of_vlads_tower_that_came_to_nothing_hems_a_hero_in_on_that_level() 
     assert!(!s.hemmed());
 }
 
+/// A hero sold his wands to a keeper who was not there: they lay on the floor behind him.
+#[test]
+fn a_hero_knows_a_shop_without_a_keeper_by_what_the_game_says() {
+    let says = |text: &str| {
+        let mut s = State::default();
+        s.view.messages = vec![text.to_owned()];
+        s.keeperless()
+    };
+    assert!(says("There appears to be no shopkeeper here to receive your payment."));
+    assert!(!says("You do not owe Asidonhopo anything."));
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]
