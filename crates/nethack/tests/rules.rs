@@ -2714,6 +2714,17 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(form(&mut s, Form::Vampire, 58), "on wings");
     assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
     assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
+    // What has wings and doesn't fly is in a wall, whatever its map says of the square.
+    let grounded = |s: &mut State, conditions| {
+        s.hero.at = Square::new(62, 11);
+        s.hero.conditions = conditions;
+        s.view.status = Some(Status::default());
+        let is = climb::entombed(s);
+        (s.view.status, s.hero.conditions) = (None, Conditions::default());
+        is
+    };
+    assert!(grounded(&mut s, Conditions::default()));
+    assert!(!grounded(&mut s, Conditions::FLYING) && !grounded(&mut s, Conditions::HELD));
     // It turns back for nothing that fell off it on the shore.
     s.hero.at = Square::new(58, 11);
     s.found.shed = Some((s.hero.place, Square::new(62, 11), vec!["+2 helmet".to_owned()]));
