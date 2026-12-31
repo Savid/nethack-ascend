@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::orcus::Errand;
 use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
 use crate::state::State;
@@ -39,6 +40,9 @@ pub struct Stale {
     /// The stacks of scrolls of remove curse that copies read and found sound, and when something had last cursed its pack then.
     #[serde(default)]
     pub sworn: (Option<i64>, Vec<u32>),
+    /// How far it is with Orcus before the Amulet.
+    #[serde(default)]
+    pub errand: Errand,
     /// The sets of copies that no copy came through, in this life or the ones before it.
     duds: Vec<Dud>,
 }
@@ -209,6 +213,7 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         self.holds_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
+        self.found.stale.errand = Errand::passes(line, self);
         let next = |d: &Dud| Dud {
             rests: match d.failed {
                 _ if d.once || d.what == DOWN_FIRST && d.rests == 0 => 0,

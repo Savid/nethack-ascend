@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
+use super::{brawl, castle, flee, jump, loot, orcus, quest, scribe, shape, sortie, tower, trek};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -86,6 +86,9 @@ impl State {
         let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
         // The wish of Vlad's throne comes once: lines that had it went back to a save before it, and fought for it again.
         let done = done + if self.found.throned.is_some() { 100 } else { 0 };
+        // Nor is he slain again for the levels that it went up to him.
+        let slew = self.pack.relics().book && self.killed(Species::ORCUS).is_some();
+        let done = done + if slew { 100 } else { 0 };
         done + match self.errand() {
             // On the way back each level nearer the portal is a gain, and to be out of it one more.
             _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
@@ -152,12 +155,16 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     mend(g, 80).await?;
+    if g.state.pack.relics().book && climb::towns(&g.state).contains(&g.state.hero.place.level) {
+        climb::spots_town(&mut g.state);
+    }
     let went = match () {
         // Whoever has no way back up to the Quest goes on down without its Bell.
         _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
             castle::fall(g).await
         }
         _ if past && g.state.wants_candles() => tower::candles(g).await,
+        _ if past && g.state.goes_for_orcus() => Box::pin(orcus::first(g)).await,
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {
@@ -752,6 +759,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    orcus::lifted(&mut g.state);
     g.state.unwedges();
     let s = &g.state;
     // It has read where the Castle's trap doors are: an Archeologist who looked for the stairs up there as a xorn fell back to the Valley ten times.
