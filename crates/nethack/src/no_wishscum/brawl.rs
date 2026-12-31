@@ -223,7 +223,7 @@ impl State {
         let wands = i64::from(self.wands().min(WANDS));
         // Of 49 heroes 17 lost lives to hunger before the Castle's wand, most with nothing to eat in their packs. One kill in thirty of those that
         // take things up leaves food that keeps (`mon.c` `xkilled`), and copies passed it over for a potion.
-        let fed = 200 * i64::from(self.meal_here().is_some());
+        let fed = 200 * i64::from(self.has_food()) + 90 * i64::from(self.rations() > 0);
         // A zap makes the ring that chooses a body of any other.
         let rest = fed + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
         4 * self.wares() + 100 * wands + 200 * i64::from(self.teleports()) + rest
@@ -253,10 +253,12 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        // At the Castle, on its Quest and in the bodies that it goes there in a sheet for its armor is all that it stops for.
+        // At the Castle, on its Quest and in the bodies that it goes there in a sheet for its armor is all that it stops for, and a ration for the
+        // Valley where it has none.
+        let hungers = self.gears_up() && self.rations() == 0;
         let due = match own && early && !self.at_castle() {
             true => silent || self.takes_paper() || self.seeks(),
-            false => (early || self.in_branch(Branch::Quest)) && self.wants_sheets(),
+            false => (early || self.in_branch(Branch::Quest)) && (self.wants_sheets() || hungers),
         };
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;

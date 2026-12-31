@@ -2719,7 +2719,7 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) ->
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
-    let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
+    let starves = s.hero.hunger >= Hunger::Weak && !s.has_food();
     let spare = !s.has_say() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     // The ring of polymorph keeps it an arch-lich that nothing there ends: a Ranger with the Castle's wand waited before the leader for 24,000 turns, and
     // grew one level by what came by. The zap ends any body and makes a new hero all the same (`polyself.c` `polyself`).

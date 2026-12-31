@@ -1578,6 +1578,22 @@ fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
     );
 }
 
+/// Two in three heroes came to the Valley with nothing to eat, and had eaten all that they had as soon as they were hungry.
+#[test]
+fn the_last_ration_is_kept_for_the_valley() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(item(Kind::FOOD_RATION, 2, Bless::Uncursed));
+    let next = |s: &State| s.meal_here().map(|i| i.kind);
+    assert_eq!((next(&s), s.parts(&s.pack.items[0])), (Some(Kind::FOOD_RATION), 1));
+    s.pack.items[0].count = 1;
+    assert_eq!((next(&s), s.parts(&s.pack.items[0]), s.has_food()), (None, 0, true));
+    s.reached.insert(Goal::Valley);
+    assert_eq!(next(&s), Some(Kind::FOOD_RATION), "what it was kept for");
+}
+
 /// Copies of a way into the Castle that came out rusty counted as much as whole ones, and the armor was worn through at the wand.
 #[test]
 fn armor_that_rusts_at_the_castle_counts_against_a_copy() {

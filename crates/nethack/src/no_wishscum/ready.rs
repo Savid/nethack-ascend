@@ -189,6 +189,6 @@ impl State {
     /// Whether it can go for long where there is little to eat: it has a meal, or ate not long ago.
     pub fn provided(&self) -> bool {
         const SOON: i64 = 500;
-        self.meal_here().is_some() || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON
+        self.has_food() || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON
     }
 }

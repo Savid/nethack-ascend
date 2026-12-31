@@ -56,6 +56,12 @@ pub const PLAYS: [Kind; 8] = [
     Kind::BUGLE,
 ];
 
+/// Whether it is food that keeps, is light and lasts for some hundred turns. Soldiers carry two of these kinds.
+fn ration(kind: Kind) -> bool {
+    const RATIONS: [&str; 5] = ["lembas wafer", "cram ration", "food ration", "K-ration", "C-ration"];
+    RATIONS.contains(&kind.info().name)
+}
+
 /// Whether it is one of the soldiers that may have a bugle.
 pub fn officer(species: Species) -> bool {
     [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN].contains(&species)
@@ -243,7 +249,7 @@ impl State {
         let bare = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak]
             .iter()
             .any(|s| self.lacks_piece(*s));
-        bare || self.gears_up() && self.larder() < MEALS
+        bare || self.gears_up() && (self.larder() < MEALS || self.rations() == 0)
     }
 
     /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
@@ -313,6 +319,7 @@ impl State {
             Class::Food => {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
                 match self.larder() {
+                    _ if light && self.rations() == 0 && ration(kind) && self.hero.load <= Load::Burdened => 50,
                     // Whoever has little to eat takes a ration however much it carries: most that starved went under a burden.
                     ..MEALS if light && self.hero.load <= Load::Burdened => 50,
                     _ if light && self.hero.load == Load::Free => 10,
@@ -361,13 +368,37 @@ impl State {
 
     /// Whether it is hungry with nothing to eat in its pack.
     pub fn starves(&self) -> bool {
-        self.hero.hunger >= Hunger::Hungry && self.meal_here().is_none()
+        self.hero.hunger >= Hunger::Hungry && !self.has_food()
     }
 
-    /// What it eats next of what it carries: what spoils or feeds little goes first.
+    /// What it eats next of what it carries: what spoils or feeds little goes first, and its last ration not at all before the Valley.
     pub fn meal_here(&self) -> Option<&Item> {
-        let food = self.pack.items.iter().filter(|i| self.sound(i));
+        let food = self.pack.items.iter().filter(|i| self.sound(i) && self.parts(i) > 0);
         food.min_by_key(|i| i.kind.info().weight)
+    }
+
+    /// Whether it carries anything to eat, its last ration too.
+    pub fn has_food(&self) -> bool {
+        self.pack.items.iter().any(|i| self.sound(i))
+    }
+
+    /// How many rations it carries.
+    pub fn rations(&self) -> u32 {
+        self.pack.sum(|i| ration(i.kind) && self.sound(i))
+    }
+
+    /// How many of these it lays down or eats at ease: all but the last ration, which comes along to the Valley. Of 12 heroes that came there 8 had
+    /// none. Most of what the 12 no longer had they ate, as soon as they were hungry.
+    pub fn parts(&self, i: &Item) -> u32 {
+        let below = self.reached.contains(&Goal::Valley) || self.in_gehennom();
+        let last = ration(i.kind) && self.sound(i) && i.count == self.rations();
+        i.count - u32::from(self.ruleset.finds_gear && !below && last)
+    }
+
+    /// The last ration, where it is all that there is to eat.
+    fn last_ration(&self) -> Option<&Item> {
+        let none = self.meal_here().is_none();
+        self.pack.items.iter().find(|i| none && self.sound(i))
     }
 
     /// Whether it is food of its own that has not spoiled.
@@ -1895,7 +1926,7 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .items
         .iter()
-        .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i));
+        .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i) && s.parts(i) == i.count);
     // Each stack of scrolls has one letter, whatever its size.
     let small = |i: &Item| match i.kind.class() {
         Class::Scroll => -i64::from(i.count),
@@ -1951,7 +1982,7 @@ impl State {
                 Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
                 // An unknown one may save its life.
                 Class::Amulet => i.kind.is_unknown(),
-                Class::Food => meals >= i.count + MEALS,
+                Class::Food => meals >= i.count + MEALS && self.parts(i) == i.count,
                 _ => false,
             };
             free && !mine && spare && !self.laid_by(i) && i.letter.is_some() && i.weight() >= LEAST
@@ -2076,7 +2107,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let laid_by = s.laid_by(i);
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by && s.parts(i) > 0;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack
@@ -2114,7 +2145,8 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         .iter()
         .filter(useless)
         .max_by_key(|i| (!turns(i), i.weight()));
-    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, s.parts(i).min(i.count - if meals(i) { 2 } else { 0 }))))
+    else {
         return Ok(false);
     };
     let turn = s.hero.turn;
@@ -2227,7 +2259,13 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let gold = i.kind.class() == Class::Coin;
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
-            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
+            let needed = i.kind.digs() && digs < 2
+                || i.candle()
+                || food(i) && meals < 2
+                || s.parts(i) == 0
+                || pen
+                || gold
+                || tune;
             // Nor is a smoky potion let go of (`guard.rs` `parts_with`): each copy of a Tourist that was to leap ended at his, and he walked down through
             // Gehennom with six scrolls for it.
             let line = kept(s, i) || i.smoky();
@@ -2251,7 +2289,7 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             continue;
         }
         let had = s.pack.weight();
-        let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
+        let but_one = |i: &Item| s.parts(i).min(i.count - u32::from(food(i) && i.count == meals));
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
@@ -2554,7 +2592,8 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
     let Some(heard) = heard else {
         g.state.found.begged = turn;
-        return Ok(hungry && super::shape::renew(g).await?);
+        // Its last ration goes before a charge does.
+        return Ok(hungry && !g.state.has_food() && super::shape::renew(g).await?);
     };
     g.replay(heard.log).await?;
     if hungry {
@@ -2582,7 +2621,12 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     if !hungry {
         return Ok(false);
     }
-    let meal = g.state.meal_here();
+    // Weak, with nothing left but the ration that it keeps for the Valley, it asks its god first.
+    if starves && !g.copy && g.state.last_ration().is_some() && beg(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    let meal = s.meal_here().or_else(|| s.last_ration().filter(|_| starves));
     let Some(l) = meal.and_then(|i| i.letter) else {
         return Ok(false);
     };
@@ -2600,7 +2644,8 @@ pub async fn bite(c: &mut Game) -> Result<bool, Halt> {
     if s.hero.hunger < Hunger::Weak || s.hero.polymorphed || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
-    let meals = s.pack.items.iter().filter(|i| s.sound(i));
+    let faint = s.hero.hunger >= Hunger::Fainting;
+    let meals = s.pack.items.iter().filter(|i| s.sound(i) && (faint || s.parts(i) > 0));
     let best = meals.max_by_key(|i| Some(i.kind.info().weight).filter(|w| *w < LONG));
     let Some(l) = best.and_then(|i| i.letter) else {
         return Ok(false);
