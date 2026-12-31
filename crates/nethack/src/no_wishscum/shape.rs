@@ -596,7 +596,11 @@ pub async fn aside(c: &mut Game, form: Form) -> Result<(), Halt> {
     let down = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
     let free = |q: Square| s.bare(q) && s.monster_at(q).is_none();
     let next = s.hero.at.around().find(|(_, q)| free(*q));
-    match next.filter(|_| down && !form.hands() && !s.light().is_empty()) {
+    let falls = match form.hands() {
+        true => !form.dresses() && s.pack.armor(Slot::Cloak).is_some(),
+        false => !s.light().is_empty(),
+    };
+    match next.filter(|_| down && falls) {
         Some((dir, _)) => c.keys(dir.key()).await,
         None => Ok(()),
     }
@@ -1661,7 +1665,7 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
     // the altar in every game.
     let had = holds(&c.state);
-    let light = !c.state.light().is_empty() || c.state.pack.armor(Slot::Cloak).is_some();
+    let light = !c.state.light().is_empty();
     let changed = change(c, form, kops).await?;
     // A cockatrice can lift none of it.
     if light && changed && !form.hands() && form != Form::Cockatrice {

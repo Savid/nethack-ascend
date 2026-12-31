@@ -965,9 +965,9 @@ pub async fn saves(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
-/// Whether it is armor for a part that a lich, a xorn, a titan and a tengu have alike, light enough to go up in: what is on there stays on through
-/// their changes (`polyself.c` `break_armor`), where a suit and a cloak burst. A helmet keeps
-/// tentacles off its brain whatever its AC.
+/// Whether it is armor that it goes up in, light and never burst by a change of body: what is on its head, hands and feet and its shield stays on a lich, a
+/// xorn, a titan and a tengu (`polyself.c` `break_armor`). A cloak falls off the last three whole, and a xorn and a titan may put it on again (`do_wear.c`
+/// `canwearobj`). A helmet keeps tentacles off its brain whatever its AC.
 pub fn lasts(i: &Item) -> bool {
     clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm))
 }
@@ -981,7 +981,7 @@ pub fn light(s: &State) -> i64 {
 pub fn clings(i: &Item) -> bool {
     const LIGHT: u32 = 50;
     let slot = i.slot();
-    let part = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield]
+    let part = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak]
         .iter()
         .any(|p| slot == Some(*p));
     part && i.kind.class() == Class::Armor && i.weight() <= LIGHT && !hampers(i)
@@ -1010,8 +1010,10 @@ impl State {
                 Slot::Suit,
                 Slot::Cloak,
             ]
-        } else {
+        } else if h.form == Some(Form::Tengu) {
             &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield]
+        } else {
+            &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield, Slot::Cloak]
         };
         let bars = |slot: Slot| match slot {
             Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial(),
@@ -2079,11 +2081,10 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         !held && !used
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
-    // The light armor that stays on through its changes goes last, and its cloak: the hero went up through Gehennom with nothing on but two rings.
-    let cloak = |i: &Item| i.slot() == Some(Slot::Cloak) && i.ac() > 0;
+    // The light armor that lasts through its changes goes last: the hero went up through Gehennom with nothing on but two rings.
     spares.sort_by_key(|i| {
         (
-            lasts(i) || i.wards() || cloak(i),
+            lasts(i) || i.wards(),
             i.kind.class() == Class::Wand,
             std::cmp::Reverse(i.weight()),
         )

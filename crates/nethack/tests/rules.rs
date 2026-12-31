@@ -3126,7 +3126,7 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         ),
         on(Kind::SPEED_BOOTS, "a fireproof +2 pair of speed boots (being worn)"),
         on(Kind::SHIELD_OF_REFLECTION, "a +0 shield of reflection (being worn)"),
-        // It bursts with the next xorn.
+        // It falls off whole for the next xorn.
         on(Kind::CLOAK_OF_PROTECTION, "a +0 cloak of protection (being worn)"),
         // In the pack no spell takes it.
         Item {
@@ -3134,7 +3134,7 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
             ..rusty()
         },
     ];
-    assert_eq!((s.frail(), s.tempers()), (1, true));
+    assert_eq!((s.frail(), s.tempers()), (2, true));
     // A scroll that confuses does nothing to a man in his own body.
     s.hero.form = None;
     assert!(!s.tempers());

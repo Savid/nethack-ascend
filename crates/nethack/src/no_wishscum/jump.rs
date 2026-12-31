@@ -734,6 +734,10 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
         }
+        // Its cloak fell off so small a body, and it does not come back here.
+        if !c.state.pressed(1) {
+            shape::regain(c).await?;
+        }
     }
     // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
     while c.state.hero.load >= if climbs { Load::Stressed } else { Load::Overtaxed } {

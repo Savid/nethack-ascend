@@ -808,6 +808,53 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
     }
 }
 
+/// The game lets a xorn and a titan put a cloak on, which fell off them as they became so, and no body as small as a tengu.
+#[test]
+fn a_cloak_goes_on_again_in_a_large_body() {
+    let cloak = Item {
+        id: 1,
+        letter: Some('c'),
+        kind: Kind::CLOAK_OF_PROTECTION,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: "a +0 cloak of protection".to_owned(),
+        contents: Vec::new(),
+    };
+    for (form, puts) in [
+        (Form::Xorn, true),
+        (Form::Titan, true),
+        (Form::Lich, true),
+        (Form::Tengu, false),
+        (Form::Worm, false),
+    ] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: Some(asked.clone()),
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form, s.hero.turn) = (16, 16, Some(form), 1);
+        s.view.status = Some(Default::default());
+        s.pack.items = vec![cloak.clone()];
+        let mut g = Game::new(machine, Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::don(&mut g));
+        let asked = asked.lock().expect("the list");
+        assert_eq!(asked.iter().any(|r| r.contains("Wc")), puts, "{form:?}");
+    }
+}
+
 /// A helmet turns seven in eight of a mind flayer's tentacles whatever rust left of it, and goes on in every body with hands.
 #[test]
 fn a_bare_head_gets_the_helmet_in_the_pack() {
