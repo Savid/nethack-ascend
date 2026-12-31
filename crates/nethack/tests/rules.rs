@@ -4218,6 +4218,7 @@ fn changer(ruleset: &'static Ruleset) -> State {
     s.hero.place = Place::new(Branch::Gehennom, 5);
     s.hero.at = Square::new(20, 8);
     (s.hero.hp, s.hero.hp_max) = (100, 100);
+    s.hero.turn = 9000;
     s.view.status = Some(Status::default());
     s.pack.items = vec![
         Item {
@@ -4285,14 +4286,16 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
 #[test]
 fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     let asks = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
-    let charging = || item(Kind::SCR_CHARGING, 1, Bless::Uncursed);
     let mut s = State {
         ruleset: &NO_WISHSCUM_OWN,
         ..State::default()
     };
     s.reached.insert(Goal::Wand);
     s.reached.insert(Goal::Bell);
-    s.pack.items = vec![charging()];
+    s.pack.items = vec![Item {
+        letter: Some('s'),
+        ..item(Kind::SCR_CHARGING, 1, Bless::Uncursed)
+    }];
     let mut asked = Vec::new();
     for _ in 0..3 {
         let kind = asks(&s).expect("a wish");
