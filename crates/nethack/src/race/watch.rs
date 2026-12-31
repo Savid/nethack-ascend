@@ -673,7 +673,8 @@ impl State {
         hale && heard
             && !self.submerged()
             && !(self.fords() && drowns(self.underfoot()))
-            && self.found.flights < DRIVEN_OFF / 3
+            // Up there a lower save has that very level to come over again: a Rogue went back ten levels and more three times for having fled twice.
+            && (climbs || self.found.flights < DRIVEN_OFF / 3)
             && !(self.ruleset.finds_gear
                 && (self.stranded() || self.behind_moat() && !self.reached.contains(&Goal::Wand) || self.moated_in()))
             && !self.drained()
