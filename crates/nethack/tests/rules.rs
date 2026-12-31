@@ -4722,20 +4722,28 @@ fn a_healer_of_its_own_body_goes_on_his_quest() {
 /// Through Earth it goes as a xorn, and over Air on wings that its armor stays on under.
 #[test]
 fn a_hero_of_its_own_body_changes_for_the_planes() {
-    let on = |level, form| {
+    let on = |level: u8, depth: i16, form| {
         let mut s = changer(&NO_WISHSCUM_OWN);
+        let hero = format!(r#"{{"x":20,"y":8,"dn":7,"dl":{level},"dep":{depth}}}"#);
+        let row = view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[[{},19]]"#, Square::new(20, 8).cell()),
+        );
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![row],
+        });
+        assert_eq!((s.hero.place.branch, s.depth()), (Branch::Planes, depth));
+        s.view.status = Some(Status::default());
+        s.pack.items = changer(&NO_WISHSCUM_OWN).pack.items;
         s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
-        s.hero.place = Place::new(Branch::Planes, level);
         s.hero.form = form;
         s.ferries()
     };
-    let at = |depth: i16| {
-        let d = State::default();
-        (1..=5).find(|l| d.dungeon.depth(Place::new(Branch::Planes, *l)) == depth)
-    };
-    let (earth, air) = (at(-1).expect("Earth"), at(-2).expect("Air"));
-    assert!(on(earth, None) && !on(earth, Some(Form::Xorn)));
-    assert!(on(air, Some(Form::Xorn)) && !on(air, Some(Form::Vampire)));
+    assert!(on(5, -1, None) && !on(5, -1, Some(Form::Xorn)));
+    assert!(on(4, -2, Some(Form::Xorn)) && !on(4, -2, Some(Form::Vampire)));
+    assert!(!on(2, -4, None) && !on(1, -5, None), "there it goes as itself");
 }
 
 /// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.
