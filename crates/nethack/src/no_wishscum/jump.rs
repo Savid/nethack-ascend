@@ -243,15 +243,16 @@ impl State {
         self.carries_free() * 3 / 2
     }
 
-    /// What a tengu carries at no cost.
+    /// What a tengu carries at no cost. Of a strength of 18 and some hundredths it counts the 18 alone, and in gauntlets of power it has 25
+    /// (`hack.c` `weight_cap`, `attrib.c` `acurrstr`).
     fn carries_free(&self) -> u32 {
         let ability = |name: &str| {
             let (_, rest) = self.view.text.split_once(name)?;
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<u32>().ok()
         };
-        let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
-        whole.min(1000) * 300 / 1450
+        let whole = 25 * (ability("St:").unwrap_or(16).min(25) + ability("Co:").unwrap_or(14)) + 50;
+        (whole * 300 / 1450).min(1000)
     }
 
     /// The scroll of the pair that it lacks and can write.
