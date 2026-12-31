@@ -655,8 +655,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let last = s.dungeon.vibrating() == Some(s.hero.place);
     let done = s.pack.relics().candelabrum && s.pack.relics().book && s.reached.contains(&Goal::Bell);
-    if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
-        return Ok(());
+    if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() {
+        // What fell off it here is on another level then.
+        if !s.pressed(3) && Box::pin(shape::fetch(g)).await? || jump::leap(g, DEEPEST).await? {
+            return Ok(());
+        }
     }
     let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
         || g.state.invoked() && !g.state.pack.relics().amulet;

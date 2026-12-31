@@ -1715,6 +1715,47 @@ fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {
     assert_eq!((s.depth(), past::gathers(&s)), (-1, true), "on Earth");
 }
 
+/// A Caveman took up the helm and the boots of +3 that fell off her as a worm, and laid them down again to be light enough for her next leap.
+#[test]
+fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.form, s.hero.at) = (Some(Form::Worm), Square::new(20, 5));
+    for (kind, spe) in [
+        (Kind::SHIELD_OF_REFLECTION, 0),
+        (Kind::HELMET, 3),
+        (Kind::IRON_SHOES, 3),
+        (Kind::WAN_STRIKING, 4),
+    ] {
+        s.pack.items.push(Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        });
+    }
+    let down = |s: &State| {
+        let most = s.pack.weight() - 1;
+        nethack::no_wishscum::loot::first_down(s, most, |_| true).map(|i| i.kind)
+    };
+    assert_eq!(down(&s), Some(Kind::WAN_STRIKING));
+    s.pack.items.pop();
+    assert_eq!(down(&s), Some(Kind::SHIELD_OF_REFLECTION), "the least of its armor");
+    s.view.monsters = vec![Monster {
+        species: Species::named("goblin"),
+        name: "goblin".to_owned(),
+        glyph: 'o',
+        at: Square::new(21, 5),
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    assert_eq!(
+        down(&s),
+        Some(Kind::IRON_SHOES),
+        "the heaviest at once with somebody beside it"
+    );
+}
+
 /// A lich cursed a Priest's candles when all of his paper had gone into armor.
 #[test]
 fn armor_leaves_two_sheets_for_what_frees_a_relic() {
