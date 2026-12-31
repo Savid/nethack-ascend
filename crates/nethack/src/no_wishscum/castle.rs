@@ -641,6 +641,9 @@ const BOUT: i64 = 3;
 const HELD: usize = 12;
 /// What a point of armor that a copy found on the bank and put on is worth, or one that rust took, where one killed is worth 25.
 const ARMOR: i64 = 40;
+/// What a scroll that its bodies and leaps hang on counts that the moat washed blank: whoever stands beside the bridge stands beside the water, and a
+/// blow of something huge knocks it in, with all that it carries.
+const WASHED: i64 = 50;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
@@ -1024,6 +1027,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 - hurt
                 - s.risk()
                 - s.robbed_of(from)
+                - WASHED * i64::from(s.soaked(from))
                 - 12 * (10 - turns).max(0)
                 - turns / 20
                 - if s.starves() { 200 } else { 0 }
