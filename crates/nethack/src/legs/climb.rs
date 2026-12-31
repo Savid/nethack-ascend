@@ -23,7 +23,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, Prop, State};
 use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
@@ -376,6 +376,9 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
+            continue;
+        }
+        if g.copy && g.state.ruleset.finds_gear && !asked && t.index % 4 == 1 && banish(g).await? {
             continue;
         }
         if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {
@@ -872,6 +875,21 @@ async fn slay(c: &mut Game) -> Result<(), Halt> {
         .iter()
         .any(|k| LORDS.contains(&k.species) && k.turn >= begun);
     if slain { Ok(()) } else { Err(Stop::Hurt.into()) }
+}
+
+/// Sends the shade beside it away by the wand of teleportation. None resists that, and it goes where a lord of demons keeps the hero itself from
+/// teleporting (`teleport.c` `u_teleport_mon`). Says whether it zapped.
+async fn banish(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shade = s.foes_in(1).find(|m| m.is(&[Species::SHADE]));
+    let dir = shade.and_then(|m| s.hero.at.toward(m.at));
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let able = !s.has(Prop::FreeAction) && s.hero.form.is_none_or(Form::hands);
+    let Some((wand, dir)) = wand.zip(dir).filter(|_| able) else {
+        return Ok(false);
+    };
+    g.keys(format!("z{wand}{}", dir.key())).await?;
+    Ok(true)
 }
 
 /// Across the level by the wand of teleportation, and from where it lands to the stairs: the copy that is played is one that came down beside

@@ -238,7 +238,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     let on = || toward(level, at, to, &Way { avoid: &held, ..cross }).or_else(|| toward(level, at, to, &cross));
     // An elemental flies round whatever way is open sooner than it gets past anything.
     let unsolid = s.hero.form == Some(Form::Air);
-    // Nor does a blow clear the way of a shade. Of 768 sets on the way up beside one 639 ended on the same square, nine in ten of them beside it still.
+    // Nor does a blow clear the way of a shade. Of 817 sets on the way up beside one 639 ended on the same square, nine in ten of them beside it still.
     let vain = |way: &[(Dir, Square)]| way.first().is_some_and(|(_, q)| s.misses(*q));
     let path = match (straight.or_else(digs).or_else(on), round) {
         (Some(a), Some(b)) if idle > 1 || unsolid || b.len() <= a.len() + ROUND || vain(&a) => b,
