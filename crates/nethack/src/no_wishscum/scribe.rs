@@ -594,16 +594,16 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
-    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
-    let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges();
-    if let Some(l) = wand.filter(|_| sinks && spare) {
+    if let Some(l) = wand.filter(|_| sinks && s.spares_fill()) {
         return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
     // them took minutes.
     let kept = u32::from(if leap { paper < 2 } else { bodies < 3 });
-    let refills = s.fills() > kept && (leap || paper > 1);
+    // With less than that to write on it is no better than another wand.
+    let pays = paper > 2 || paper > 0 && s.spares_fill();
+    let refills = s.fills() > kept && (leap || paper > 1) && pays;
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         return shape::ink(g, l).await.map(|()| true);
     }
@@ -666,7 +666,7 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     let paper: Is = match s.surplus() {
         _ if s.pile() > s.reserve() => Item::sound,
         Some((is, _)) => is,
-        None if s.fills() > 1 => Item::charges,
+        None if s.spares_fill() => Item::charges,
         None => return Ok(false),
     };
     if !able || s.found.charted >= VAIN && !s.afresh() {

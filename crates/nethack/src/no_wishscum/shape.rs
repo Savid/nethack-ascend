@@ -2916,8 +2916,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // Without the scroll that frees a relic there is no ritual, and all but one of these are the paper for it.
     let cursed = s.jinxed() && !s.frees() && !s.invoked();
     let spare = s.fills() > 1 && !s.pressed(3) && !cursed;
-    // With a pick-axe it takes the third scroll: two are for bodies.
-    let bores = !digs && spare || s.lacks_bore() && spare && s.fills() > 2;
+    let bores = (!digs || s.lacks_bore()) && spare && s.spares_fill();
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
@@ -2935,6 +2934,19 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl State {
+    /// Whether a scroll of charging may go for something else than its bodies: into another wand, or as paper for another scroll. Two are left for the
+    /// wand of polymorph after that, and one on the last two levels before the ritual. Where the second went into a wand that digs or teleports heroes
+    /// did the way from the ritual to the Amulet no faster, and had 9 bodies for the climb on the average, and 21 where fewer of them did.
+    pub fn spares_fill(&self) -> bool {
+        let left = match self.dungeon.vibrating() {
+            _ if self.pack.relics().amulet => 1,
+            _ if self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_none() => 0,
+            Some(last) if self.in_gehennom() && self.hero.place.level + 1 >= last.level => 1,
+            _ => 2,
+        };
+        self.fills() > left
+    }
+
     /// The empty wand of teleportation that a scroll goes on once it has the Book. An arch-lich zaps itself with that in the Sanctum, where nobody else
     /// teleports, and comes to the temple (`teleport.c` `noteleport_level`). 19 heroes of 91 had five charges or more at the ritual, and the Amulet 5
     /// seconds after it in the middle; 54 had none, and took 50, and 376 on the average. A wand keeps its charges where fire, water and curses take the scrolls: a Wizard with
@@ -2942,11 +2954,7 @@ impl State {
     fn fledges(&self) -> Option<char> {
         const HOPS: Kind = Kind::WAN_TELEPORTATION;
         let relics = self.pack.relics();
-        let there = self.invoked() || self.dungeon.vibrating() == Some(self.hero.place);
-        // The last scroll is for its bodies till it stands above the Sanctum with two of them left: with none or one 16 heroes took 307 seconds from there,
-        // and with more than two no less than with two.
-        let spare = self.fills() > 1 || there && self.pack.charges(Kind::WAN_POLYMORPH) > 1;
-        let due = relics.book && !relics.amulet && self.has_say() && self.fills_wands() && spare;
+        let due = relics.book && !relics.amulet && self.has_say() && self.fills_wands() && self.spares_fill();
         let few = if self.fills() > 1 { 2 } else { 0 };
         self.takes_charge(HOPS, few)
             .filter(|_| due && self.pack.charges(HOPS) <= few as u32)
