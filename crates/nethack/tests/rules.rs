@@ -1685,6 +1685,14 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
     bell.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
     assert_eq!((bell.lacks_leap(), bell.leap_sheets()), (None, 0));
+    // Of two sheets one is for what confuses.
+    bell.pack.items = vec![item(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed)];
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
+    // Whoever forgot a spell needs none of that.
+    bell.pack.items = vec![item(Kind::SCR_TELEPORTATION, 4, Bless::Uncursed)];
+    assert_eq!(bell.leaps_held(), 0);
+    (bell.hero.role, bell.hero.turn) = (Role::Priest, 21_000);
+    assert_eq!(bell.leaps_held(), 4);
     s.reached.insert(Goal::Valley);
     s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
     assert_eq!(s.leap_sheets(), 4, "one more of those, and three that confuse");
@@ -1696,6 +1704,34 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 1);
     s.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
+}
+
+/// Monks wished for gray dragon scale mail, in which their blows miss, and never put it on.
+#[test]
+fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::PICK_AXE, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed),
+    ];
+    for (role, kind) in [
+        (Role::Samurai, Kind::GRAY_DRAGON_SCALE_MAIL),
+        (Role::Monk, Kind::CLOAK_OF_MAGIC_RESISTANCE),
+    ] {
+        s.hero.role = role;
+        assert_eq!(nethack::no_wishscum::wish(&s).map(|w| w.kind), Some(kind), "{role:?}");
+    }
 }
 
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.

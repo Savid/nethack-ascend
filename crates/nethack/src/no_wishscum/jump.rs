@@ -146,12 +146,17 @@ impl State {
     }
 
     /// How many leaps it holds: a scroll of teleportation that is cursed is one, and so is a plain one with one of confuse monster. The Orb is as
-    /// good as any number of them.
+    /// good as any number of them. Whoever forgot a spell leaps by a plain one alone: a Priest with four of them fought in the Valley for two minutes.
     pub fn leaps_held(&self) -> u32 {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
         let orb = self.pack.find(Item::leaps).map_or(0, |_| 2);
-        orb + cursed + plain.min(self.pack.count(Kind::SCR_CONFUSE_MONSTER))
+        let dazes = if self.forgets() {
+            plain
+        } else {
+            self.pack.count(Kind::SCR_CONFUSE_MONSTER)
+        };
+        orb + cursed + plain.min(dazes)
     }
 
     /// Whether it keeps the leap that it has for the way down from the Book, which goes past two floors that no pick opens and all the mazes

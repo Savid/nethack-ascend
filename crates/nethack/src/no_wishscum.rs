@@ -643,6 +643,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         return None;
     }
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
+    const COAT: Wish = Wish::blessed(Kind::CLOAK_OF_MAGIC_RESISTANCE);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
@@ -744,7 +745,10 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
-        _ if !s.has(Prop::MagicResistance) && !s.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE) => ARMOR,
+        _ if !s.has(Prop::MagicResistance) && !s.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE) => {
+            // Eight Monks of 86 carried that mail and had it on in no save.
+            if s.martial() { COAT } else { ARMOR }
+        }
         _ if !s.candled() => CANDLES,
         _ => LIFE,
     })

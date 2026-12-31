@@ -205,12 +205,22 @@ impl State {
         }
         let lacks = self.lacks_way();
         if let Some(kind) = PAIR.iter().rev().find(|k| stacks.len() == 1 && lacks.contains(k)) {
+            // The last sheet is for the other of the two.
+            let both = PAIR.iter().all(|k| lacks.contains(k));
+            let n = if both { n.min(stacks[0] - 1) } else { n };
             return Some((*kind, n, if *kind == Kind::SCR_TELEPORTATION { 2 * n } else { n }));
         }
         // The way up to the Quest, out of it and down again takes three.
         let need = if self.lacks_bell() { 5 } else { 3 };
         let short = self.sets_out() && n >= FLOCK && self.pack.count(Kind::SCR_TELEPORTATION) < need;
-        short.then_some((Kind::SCR_TELEPORTATION, n, n))
+        // They leap for nobody who has nothing that confuses: a Barbarian made three of his three sheets, twice, and walked for 300 s.
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
+        let dazes = cursed || self.forgets() || self.pack.holds(DAZE);
+        short.then_some(if dazes {
+            (Kind::SCR_TELEPORTATION, n, n)
+        } else {
+            (DAZE, 1, n)
+        })
     }
 
     /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
@@ -323,7 +333,9 @@ impl State {
         match self.leap_lacks() {
             (0, 0) => None,
             (plain, daze) if daze > plain || plain == 0 => Some((DAZE, daze - plain.min(daze - 1))),
-            (plain, _) => Some((Kind::SCR_TELEPORTATION, plain)),
+            (plain, 0) => Some((Kind::SCR_TELEPORTATION, plain)),
+            // It leaves the sheets for what goes with them.
+            (plain, _) => Some((Kind::SCR_TELEPORTATION, plain.min(self.pile().div_ceil(2)).max(1))),
         }
     }
 
