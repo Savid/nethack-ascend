@@ -289,9 +289,10 @@ impl State {
         self.ruleset.finds_gear && !self.homeward() && !self.reached.contains(&Goal::Bell) && gone
     }
 
-    /// Whether it has met its nemesis and still has to come by the Bell.
+    /// Whether it has met its nemesis and still has to come by the Bell. Once he fell he roams no more: whoever dies by the Bell that lies there may have
+    /// it yet, and would have to slay him again.
     pub fn hunts_bell(&self) -> bool {
-        let met = self.sighting(self.hero.role.info().nemesis).is_some();
+        let met = self.sighting(self.hero.role.info().nemesis).is_some() && self.bell_spot().is_none();
         self.ruleset.finds_gear && met && !self.homeward() && !self.reached.contains(&Goal::Bell)
     }
 

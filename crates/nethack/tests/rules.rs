@@ -5409,6 +5409,14 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
         s
     };
     assert!(!on(1, false, 7).hunts_bell() && on(1, true, 0).hunts_bell());
+    // One who fell roams no more, and the Bell lies where he did.
+    let mut slain = on(1, true, 0);
+    slain.kills.push(Kill {
+        species: role.info().nemesis,
+        turn: 1,
+        at: slain.spot(),
+    });
+    assert!(!slain.hunts_bell() && slain.may_miss_bell());
     let point = |s: State| Point {
         game: GameId(1),
         key: String::new(),
