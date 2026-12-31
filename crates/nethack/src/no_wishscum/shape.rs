@@ -841,8 +841,14 @@ impl State {
     fn quickener(&self) -> Option<char> {
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let shown = !self.view.engulfed && self.view.prompt.is_none();
+        let slow = !self.pack.wearing(Kind::SPEED_BOOTS);
         let wand = self.pack.find(|i| i.quickens() && !i.name.contains("unpaid"));
-        wand.filter(|_| hands && shown).and_then(|i| i.letter)
+        wand.filter(|_| hands && shown && slow).and_then(|i| i.letter)
+    }
+
+    /// Whether it is a charged wand of speed monster that is kept for its own speed: with speed boots it is a wand like any other.
+    pub fn hastens_by(&self, i: &Item) -> bool {
+        i.quickens() && !self.pack.holds(Kind::SPEED_BOOTS)
     }
 
     /// Whether a zap of that wand pays with the Amulet, before it sets out over a level. In each turn it moves then for two thirds of a man's speed more,
@@ -852,11 +858,10 @@ impl State {
         /// Less than the way over a level takes a fast one: what is left counts on.
         const LEFT: i64 = 25;
         let holds = self.ruleset.finds_gear && self.pack.relics().amulet;
-        let shod = self.pack.wearing(Kind::SPEED_BOOTS);
         let leaves = self.level().is_some_and(|l| l.ups().contains(&self.hero.at));
         let beset = self.pressed(1) && self.hero.below(40);
         let due = self.found.hasted < self.hero.turn + LEFT;
-        holds && due && !shod && !leaves && !beset && self.quickener().is_some()
+        holds && due && !leaves && !beset && self.quickener().is_some()
     }
 }
 

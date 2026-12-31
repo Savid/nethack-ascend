@@ -2222,7 +2222,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
-        Kind::WAN_SPEED_MONSTER => i.quickens(),
+        Kind::WAN_SPEED_MONSTER => s.hastens_by(i),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
@@ -2351,8 +2351,8 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
     let any =
         |i: &Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid");
     // The one that makes it fast on the way up goes for this only where no other is left.
-    let others = s.pack.items.iter().any(|i| any(i) && !i.quickens());
-    let old = letters(&|i| any(i) && !(others && i.quickens()));
+    let others = s.pack.items.iter().any(|i| any(i) && !s.hastens_by(i));
+    let old = letters(&|i| any(i) && !(others && s.hastens_by(i)));
     let bound: Vec<Kind> = (RELICS.into_iter())
         .filter(|k| *k != Kind::BELL_OF_OPENING && s.pack.find(|i| i.kind == *k && i.cursed()).is_some())
         .collect();
@@ -2504,7 +2504,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     // Where no old one has a charge, another empty one is no better than what it holds.
     let full = s.pack.items.iter().any(|i| {
-        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !i.quickens())
+        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !s.hastens_by(i))
     });
     let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
     if able && !bare && !steps && due && temple && s.found.wings < TRIES {
@@ -2521,8 +2521,8 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
     // The one that makes it fast goes for the leap into the temple alone, where no other has a charge.
-    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !i.quickens());
-    let old = |i: &&Item| old(i) && !(i.quickens() && (others || !temple));
+    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !s.hastens_by(i));
+    let old = |i: &&Item| old(i) && !(s.hastens_by(i) && (others || !temple));
     let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
         .filter(|i| !steps || Some(i.id) == fullest)
@@ -2605,6 +2605,7 @@ impl State {
             // Its copies zapped it and learned nothing (`loot::names_wands`), which no good one lets them do.
             k if k.is_unknown() => self.found.tried.contains(&i.id),
             Kind::WAN_MAKE_INVISIBLE => self.found.veiled || self.hero.invisible,
+            Kind::WAN_SPEED_MONSTER => !self.hastens_by(i),
             k => IDLE.contains(&k.info().name) || twin(i),
         };
         let all = self.pack.items.iter().filter(full).filter(idle);
@@ -3041,6 +3042,9 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
     };
     let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let holds = |s: &State, kinds: &[Kind]| kinds.iter().any(|k| s.pack.charges(*k) > 0);
+    // Speed boots do for good what a wand of speed monster does for some 62 turns a charge.
+    let shod = c.state.pack.holds(Kind::SPEED_BOOTS);
+    let hasty = holds(&c.state, &[Kind::WAN_SPEED_MONSTER]);
     let (digs, hops, lulls) = (
         holds(&c.state, &[Kind::WAN_DIGGING]),
         holds(&c.state, &[Kind::WAN_TELEPORTATION]),
@@ -3063,9 +3067,12 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
         if kind.is_none() && !c.state.hero.is(Conditions::BLIND) {
             c.keys(format!("z{l}")).await?;
             if c.answer("In what direction", ".").await? {
+                let speeds = says(c, "suddenly moving") || says(c, "get new energy");
                 // The Castle bars it, and says so.
                 let hops = warped(c, (place, at)).await?;
-                kind = known(c).or(hops.then_some(Kind::WAN_TELEPORTATION));
+                let kinds = [(speeds, Kind::WAN_SPEED_MONSTER), (hops, Kind::WAN_TELEPORTATION)];
+                let told = kinds.into_iter().find(|(is, _)| *is).map(|(_, k)| k);
+                kind = known(c).or(told);
                 used += 1;
             }
             settle(c).await?;
@@ -3074,6 +3081,8 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
         let (each, first) = match kind {
             Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { 60 }),
             Some(Kind::WAN_TELEPORTATION) => (10, if hops { 0 } else { 60 }),
+            // It is worth the first digging wand and more.
+            Some(Kind::WAN_SPEED_MONSTER) if !shod => (10, if hasty { 0 } else { 100 }),
             Some(Kind::WAN_SLEEP | Kind::WAN_DEATH) => (6, if lulls { 0 } else { 30 }),
             Some(Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_LIGHTNING) => (2, 0),
             _ => continue,
