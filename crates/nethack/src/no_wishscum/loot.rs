@@ -1706,10 +1706,11 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
-            && s.pack
-                .items
-                .iter()
-                .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
+            && (crushed && s.pack.charges(Kind::WAN_DIGGING) > 0
+                || s.pack
+                    .items
+                    .iter()
+                    .any(|o| o.kind.digs() && o.id != i.id && !o.cursed()));
         // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
         let vain = s.found.unfit.contains(&i.id)
             || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
