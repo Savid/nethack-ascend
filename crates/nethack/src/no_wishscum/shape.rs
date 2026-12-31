@@ -652,7 +652,8 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     };
     let held = loot::light;
     let has = |n: &String| s.pack.items.iter().any(|i| plain(&i.name) == n.as_str());
-    if s.hero.place != place || names.iter().all(has) {
+    // It may come back to that level.
+    if s.hero.place == place && names.iter().all(has) {
         g.state.found.shed = None;
         return Ok(false);
     }
