@@ -269,6 +269,8 @@ pub enum Said {
     Were(bool),
     /// The candles of a cursed Candelabrum went out as they were lit.
     Flickered,
+    /// It fumbles (`timeout.c` `slip_or_trip`, `dig.c` `dig`), for its gloves, its boots or ice.
+    Fumbled,
     /// The ritual failed for something that is cursed.
     Amiss,
     /// It failed with the candles lit, for the Bell.
@@ -285,6 +287,14 @@ const WORDS: &[(&str, Said)] = &[
     ("from the heat!", Said::Shattered),
     ("a shattering noise", Said::Shattered),
     ("for a moment, then die", Said::Flickered),
+    // Over its own feet, or over what lies there.
+    ("You trip over ", Said::Fumbled),
+    ("You slip and nearly fall", Said::Fumbled),
+    ("You slip on a banana peel", Said::Fumbled),
+    ("You flounder.", Said::Fumbled),
+    ("You stumble.", Said::Fumbled),
+    ("You make a lot of noise", Said::Fumbled),
+    ("You fumble and drop ", Said::Fumbled),
     ("something is amiss", Said::Amiss),
     ("one of your relics is cursed", Said::Jinxed),
     ("runes appear scrambled", Said::Scrambled),

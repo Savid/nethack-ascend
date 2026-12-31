@@ -509,6 +509,9 @@ impl State {
         // The Amulet and its imitations look the same, but the game says when the hero takes the one.
         let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
         let old = std::mem::replace(&mut self.pack, new);
+        let wore = |i: &Item| old.items.iter().any(|o| o.id == i.id && o.on());
+        let dons = |i: &Item| i.on() && matches!(i.slot(), Some(Slot::Gloves | Slot::Boots)) && !wore(i);
+        self.found.donned = self.pack.find(dons).map(|i| i.id).or(self.found.donned);
         self.learn_looks();
         let gone = |i: &Item| self.pack.all().all(|n| n.id != i.id);
         self.laid.retain(|(_, i)| gone(i));
@@ -568,6 +571,7 @@ impl State {
                 }
                 Said::CursesLifted => self.uncursed(),
                 Said::Amiss => self.hero.cursed_turn = Some(turn),
+                Said::Fumbled => self.fumbles(),
                 Said::Flickered => self.pack.learn(|i| {
                     if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
                         i.bless = Bless::Cursed;
@@ -747,6 +751,31 @@ impl State {
                 _ => {}
             }
         }
+    }
+
+    /// Knows by its stumbles what the gloves or the boots are that it wears, of two that it does not know those that it put on last. Where there is ice that may
+    /// be what it slips on. An Archeologist wore gauntlets of fumbling from the first box on Dlvl 2 for 600 s, and his pick-axe fell from his hands as he dug.
+    fn fumbles(&mut self) {
+        const KINDS: [Kind; 2] = [Kind::GAUNTLETS_OF_FUMBLING, Kind::FUMBLE_BOOTS];
+        let icy = self.level().is_some_and(|l| l.squares(Terrain::Ice).next().is_some());
+        let known = |i: &Item| i.on() && KINDS.contains(&i.kind);
+        if icy || self.pack.items.iter().any(known) {
+            return;
+        }
+        let may = |i: &Item| {
+            let hidden = i.on() && i.kind.is_unknown() && i.kind.class() == Class::Armor;
+            KINDS.into_iter().find(|k| hidden && k.may_look(&i.look))
+        };
+        let worn = self.pack.items.iter().filter_map(|i| Some((i.id, may(i)?)));
+        let Some((id, kind)) = worn.max_by_key(|(id, _)| Some(*id) == self.found.donned) else {
+            return;
+        };
+        self.pack.learn(|i| {
+            if i.id == id {
+                i.kind = kind;
+            }
+        });
+        self.learn_looks();
     }
 
     /// Whether the kill of a hostile one of a kind mends the hero's alignment.
