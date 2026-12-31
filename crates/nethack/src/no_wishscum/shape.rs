@@ -1228,9 +1228,12 @@ impl State {
         self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
     }
 
-    /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that.
+    /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that. The one that chooses asks it
+    /// too when somebody else changes the hero: a genetic engineer touched a Knight and a Monk, an Escape among their keys answered, and as a lizard or a
+    /// naga they dropped helm, gloves and boots.
     pub fn may_ask(&self) -> Option<&'static str> {
-        let worn = self.ruleset.finds_gear && self.found.waits == 0 && self.pack.wearing(Kind::RIN_POLYMORPH);
+        let rings = [Kind::RIN_POLYMORPH, Kind::RIN_POLYMORPH_CONTROL];
+        let worn = self.ruleset.finds_gear && self.found.waits == 0 && rings.iter().any(|r| self.pack.wearing(*r));
         worn.then_some(BECOMES)
     }
 
