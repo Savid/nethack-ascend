@@ -1018,8 +1018,9 @@ pub fn lasts(i: &Item) -> bool {
     clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm) || mighty(i))
 }
 
+/// What is worth more than its points: those gauntlets, and the cloak that keeps magic off.
 fn mighty(i: &Item) -> bool {
-    i.kind == Kind::GAUNTLETS_OF_POWER
+    matches!(i.kind, Kind::GAUNTLETS_OF_POWER | Kind::CLOAK_OF_MAGIC_RESISTANCE)
 }
 
 /// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three: without them it carries far less.

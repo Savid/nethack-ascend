@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::live::shifted;
 use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
@@ -22,7 +22,7 @@ use crate::map::{Terrain, TrapKind};
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Bless, Form, Item, Prop, State, Worn};
 use crate::text::Conditions;
 
 /// The fewest scrolls that are worth a charge.
@@ -900,6 +900,9 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     const MOST: i16 = 5;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
+    if Box::pin(coat(g)).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     let armed = s.reached.contains(&Goal::Wand);
     // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
@@ -2443,6 +2446,179 @@ impl State {
         let all = self.pack.items.iter().filter(full).filter(idle);
         all.filter_map(|i| i.letter).collect()
     }
+}
+
+impl State {
+    /// The magic cloak that it has on, where a zap may make the one that keeps magic off of it, and nothing it has on or carries does that. Of a plain one it
+    /// becomes that next to never: a zap keeps magic armor magic (`zap.c` `poly_obj`).
+    pub fn coat(&self) -> Option<&Item> {
+        const MAGIC: [&str; 6] = [
+            "elven cloak",
+            "robe",
+            "alchemy smock",
+            "cloak of protection",
+            "cloak of invisibility",
+            "cloak of displacement",
+        ];
+        const FADED: [&str; 2] = ["faded pall", "apron"];
+        let coat = self.pack.armor(Slot::Cloak).filter(|i| !i.cursed())?;
+        let magic = MAGIC.contains(&coat.kind.info().name) || FADED.contains(&coat.look.as_str()) || coat.nameless();
+        let safe = self.has(Prop::MagicResistance) || self.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE);
+        (magic && !safe && self.gears_up()).then_some(coat)
+    }
+}
+
+impl Item {
+    /// Whether it is a cloak that nobody has named, and looks as the one that keeps magic off may.
+    fn nameless(&self) -> bool {
+        self.kind.is_unknown() && Kind::CLOAK_OF_MAGIC_RESISTANCE.may_look(&self.look)
+    }
+}
+
+/// Makes the cloak that keeps magic off of the magic one that it has on, by one zap. It keeps its enchantment, falls whole off a body that is too large,
+/// and goes on again. It is 6 in 1,000 of all armor and some 14 of what magic armor becomes, so copies zap, and put on what came of it. The hero zaps only
+/// as one did that has it. Says whether it did something.
+pub async fn coat(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 2;
+    let s = &g.state;
+    let Some((coat, name)) = s.coat().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    // The last charge is a body.
+    let spare = s.shifter().is_some() && (s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges());
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
+    if g.copy || !spare || !dresses || !free || s.found.coats >= TRIES {
+        return Ok(false);
+    }
+    // The one that it has on may be it: nothing says so but that it goes on without a word.
+    if s.pack.letter(coat).is_some_and(Item::nameless) {
+        let set = g.copies(1, "a cloak without a name", move |_, c| {
+            Box::pin(async move {
+                c.copy = true;
+                Ok(takes_off(c, coat).await? && goes_on(c, coat).await?)
+            })
+        });
+        let is = |t: &Tried<bool>| match t.out {
+            Ok(true) => Verdict::Take,
+            _ => Verdict::Never,
+        };
+        if set.best(is).await.is_some() {
+            learn(g, &[coat], |i| i.kind = Kind::CLOAK_OF_MAGIC_RESISTANCE);
+            tracing::info!(%name, text = %g.state.progress().summary, "its cloak keeps magic off");
+            return Ok(false);
+        }
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.coats += 1;
+    let had: Vec<u32> = (g.state.pack.items.iter().filter(|i| i.letter != Some(coat)))
+        .map(|i| i.id)
+        .collect();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<char>>| {
+        let worn = t.state.pack.armor(Slot::Cloak);
+        let end = match &t.out {
+            Ok(Some(_)) => "it".to_owned(),
+            Ok(None) => worn.map_or_else(|| "bare".to_owned(), |i| i.kind.to_string()),
+            Err(Halt::Over(_)) => "died".to_owned(),
+            Err(_) => "stopped".to_owned(),
+        };
+        *ends.entry(end).or_default() += 1;
+        match t.out {
+            Ok(Some(_)) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+            _ => Verdict::Never,
+        }
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let had = had.clone();
+        let set = g.copies_from(sets * COPIES, COPIES, "another cloak", move |i, c| {
+            let had = had.clone();
+            Box::pin(async move {
+                c.copy = true;
+                recut(c, i, coat, &had).await
+            })
+        });
+        best = set.best(&mut judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let Some((letter, log)) = best.and_then(|t| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(%name, sets, ms, ?ends, text = %g.state.progress().summary, "no copy made the cloak that keeps magic off");
+        return Ok(true);
+    };
+    let same = g.replay(log).await?;
+    g.state.mars();
+    if same {
+        learn(g, &[letter], |i| i.kind = Kind::CLOAK_OF_MAGIC_RESISTANCE);
+    }
+    let on = g.state.has(Prop::MagicResistance);
+    tracing::info!(%name, same, on, sets, ms, ?ends, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a cloak that keeps magic off");
+    Ok(true)
+}
+
+/// One copy's zap at its cloak, and what it puts on after that: the letter of the one that keeps magic off, if it is that.
+async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option<char>, Halt> {
+    if !takes_off(c, coat).await? {
+        return Ok(None);
+    }
+    // What it writes in the dust comes last, as for any other pile.
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[coat]).await?;
+    // Nor does it zap at what it could not lay down.
+    if c.state.pack.letter(coat).is_some() {
+        return Ok(None);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let new = |i: &Item| i.slot() == Some(Slot::Cloak) && !had.contains(&i.id);
+    let Some(new) = c.state.pack.find(new).and_then(|i| i.letter) else {
+        return Ok(None);
+    };
+    Ok(goes_on(c, new).await?.then_some(new))
+}
+
+/// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
+const CLASPS: usize = 3;
+
+/// Takes the cloak off. Says whether it is.
+async fn takes_off(c: &mut Game, l: char) -> Result<bool, Halt> {
+    let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+    for _ in 0..CLASPS {
+        if on(c) {
+            c.keys(format!(r"T{l}\e")).await?;
+        }
+    }
+    Ok(!on(c))
+}
+
+/// Puts the cloak on, and says whether it is the one that keeps magic off. Each of the three others that look like it tells what it is as it goes on, to one that
+/// sees himself (`do_wear.c` `Cloak_on`), and that one never does.
+async fn goes_on(c: &mut Game, l: char) -> Result<bool, Halt> {
+    let shows = !c.state.hero.invisible && !c.state.hero.is(Conditions::BLIND) && !c.state.view.engulfed;
+    let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+    for _ in 0..CLASPS {
+        if !on(c) {
+            c.keys(format!(r"W{l}\e")).await?;
+        }
+    }
+    let is = |i: &Item| i.kind == Kind::CLOAK_OF_MAGIC_RESISTANCE || shows && i.nameless();
+    Ok(on(c) && c.state.pack.letter(l).is_some_and(is))
 }
 
 /// Makes wands that dig, teleport or put to sleep of its idle ones by one zap at them all, before it wishes for any: 40 in 1,000 dig, 45 teleport and 50

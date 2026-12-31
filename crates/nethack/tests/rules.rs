@@ -3214,6 +3214,27 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
 
+/// A zap makes the cloak that keeps magic off out of a magic one, and next to never out of a plain one (`zap.c` `poly_obj`).
+#[test]
+fn a_magic_cloak_is_zapped_until_it_has_the_one_that_keeps_magic_off() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let mut zaps = |kind: Kind, bless: Bless| {
+        s.pack.items = vec![Item {
+            worn: Worn::ARMOR,
+            ..item(kind, 1, bless)
+        }];
+        s.coat().is_some()
+    };
+    assert!(zaps(Kind::CLOAK_OF_PROTECTION, Bless::Uncursed));
+    assert!(!zaps(Kind::CLOAK_OF_PROTECTION, Bless::Cursed), "it does not come off");
+    assert!(!zaps(Kind::OILSKIN_CLOAK, Bless::Uncursed));
+    assert!(!zaps(Kind::CLOAK_OF_MAGIC_RESISTANCE, Bless::Uncursed));
+}
+
 /// The liches wear light armor down till it is gone, and nothing that is proof (`do_wear.c` `destroy_arm`).
 #[test]
 fn light_armor_that_can_be_worn_down_is_made_proof() {
