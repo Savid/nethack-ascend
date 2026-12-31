@@ -728,6 +728,59 @@ fn a_dragon_takes_up_the_armor_that_fell_off_it() {
     }
 }
 
+/// The game's line for a thing ends within "(being worn)" where its name is long, and gauntlets of power lay where the high priest was swallowed, as
+/// nothing there had such a name. What is in the pack by then is asked for no more: the Amulet may lie there alone.
+#[test]
+fn what_fell_off_it_is_known_by_a_name_cut_short() {
+    let name = "thoroughly rusty thoroughly corroded +2 pair of gauntlets of power";
+    for (held, form, lifts) in [
+        (false, None, true),
+        (false, Some(Form::Hulk), true),
+        (true, None, false),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (60, 60, form);
+        s.view.status = Some(Default::default());
+        let worn = Item {
+            id: 1,
+            letter: Some('a'),
+            kind: Kind::GAUNTLETS_OF_POWER,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 2,
+            eroded: 3,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Worn(16),
+            name: format!("a {name} (bein"),
+            contents: Vec::new(),
+        };
+        s.pack.items.push(worn);
+        let fell: Vec<String> = s.light().into_iter().map(|(_, n)| n).collect();
+        assert_eq!(fell, [name]);
+        if !held {
+            s.pack.items.clear();
+        }
+        s.found.shed = Some((s.hero.place, s.hero.at, fell));
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::regain(&mut g));
+        let asked = !machine.world.lock().expect("the world").asked.is_empty();
+        assert_eq!(asked, lifts, "{held} {form:?}");
+        assert!(g.state.found.shed.is_none());
+    }
+}
+
 /// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
 /// life, and on the Planes of nothing, as the Amulet's warmth is needed there. One that does so in the pack is left there.
 #[test]
