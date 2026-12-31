@@ -2833,6 +2833,31 @@ fn the_last_charge_is_for_orcus_where_no_potion_is_left() {
     assert!(!s.keeps_for_town(), "without the ring");
 }
 
+/// Out of Gehennom the last three charges are for the Planes, but not without the ring.
+#[test]
+fn the_last_charges_are_for_the_planes() {
+    let mut s = hall(19);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 3;
+    s.pack.items.push(wand);
+    assert!(!s.keeps_for_planes(), "in Gehennom");
+    for (branch, level, keeps) in [
+        (Branch::Doom, 12, true),
+        (Branch::Doom, 1, false),
+        (Branch::Planes, 1, false),
+    ] {
+        s.hero.place = Place::new(branch, level);
+        assert_eq!(s.keeps_for_planes(), keeps, "{branch:?} {level}");
+    }
+    s.hero.place = Place::new(Branch::Doom, 12);
+    assert!(s.keeps_for_town(), "nor for a cockatrice, and the ring is asked first");
+    s.pack.items.last_mut().expect("the wand").spe = 4;
+    assert!(!s.keeps_for_planes(), "with one to spare");
+    s.pack.items.last_mut().expect("the wand").spe = 3;
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    assert!(!s.keeps_for_planes(), "without the ring");
+}
+
 /// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
 #[test]
 fn orcus_may_be_above_a_hero_that_fell_past_his_town() {
