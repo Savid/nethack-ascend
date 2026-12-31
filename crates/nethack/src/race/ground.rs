@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::no_wishscum;
 use crate::no_wishscum::castle::{HOLDS_OUT, SIEGE};
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
@@ -745,7 +746,13 @@ pub fn ahead(p: &State, line: &State) -> bool {
         return false;
     }
     let (theirs, mine) = (p.rank(), line.rank());
-    let up = theirs[1] - mine[1];
+    // One whose potion for Orcus water spoiled does not go back for it: on the same way it would lose it again. A Barbarian began one level of a maze
+    // with walls of water anew five times in four minutes, three times from beside its stairs up.
+    let up = if line.found.stale.washed && line.pack.relics().amulet && p.pack.relics().amulet {
+        no_wishscum::climbed(p) - no_wishscum::climbed(line)
+    } else {
+        theirs[1] - mine[1]
+    };
     theirs[0] > mine[0]
         || theirs[0] == mine[0] && p.pack.relics().amulet && up >= if p.in_branch(Branch::Planes) { 1 } else { CLIMB }
 }
