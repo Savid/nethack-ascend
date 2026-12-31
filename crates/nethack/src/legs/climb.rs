@@ -511,7 +511,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                if !jump::light(c, true).await? {
+                if !jump::light(c, true, false).await? {
                     return Ok(false);
                 }
                 hover(c, i, TURNS * (1 + n as i64 % 3)).await?;
@@ -767,7 +767,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                             c.keys("ms").await?;
                         }
                         shape::regain(c).await?;
-                        if c.state.hero.form.is_none() && jump::light(c, true).await? {
+                        if c.state.hero.form.is_none() && jump::light(c, true, false).await? {
                             return hover(c, i, 12).await;
                         }
                     }

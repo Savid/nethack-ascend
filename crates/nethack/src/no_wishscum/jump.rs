@@ -724,8 +724,9 @@ pub async fn land(
     Ok(went)
 }
 
-/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
-pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
+/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. In a `hurry` it takes
+/// its cloak up with somebody beside it too. Says whether it is.
+pub async fn light(c: &mut Game, climbs: bool, hurry: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
         let most = c.state.leaps_under();
         // In plate mail, which falls off a tengu, that is more than squeezes through a gap in the rock, but what it leaves is the same.
@@ -735,7 +736,7 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
             return Ok(false);
         }
         // Its cloak fell off so small a body, and it does not come back here.
-        if !c.state.pressed(1) {
+        if hurry || !c.state.pressed(1) {
             shape::regain(c).await?;
         }
     }
@@ -803,6 +804,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let (mut last, mut lifts, mut sags) = (String::new(), false, false);
     let mut held: Vec<String> = Vec::new();
     let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
+    let armor = loot::light(&g.state);
     let mut plain = false;
     let mut duds = 0;
     // Whether any of them read a scroll, and whether the game asked one where to.
@@ -834,7 +836,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     None if c.state.has(Prop::TeleportControl) => true,
                     None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
                     None if orb => shape::turn(c, Form::Tengu).await? || c.state.hero.form == Some(Form::Tengu),
-                    None => light(c, false).await?,
+                    None => light(c, false, i % 2 == 1).await?,
                 };
                 if !ready {
                     return Ok((false, None));
@@ -885,9 +887,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 Ok((false, None))
             })
         });
+        // The first that leaps with all its light armor goes, and else the one that has the most of it.
+        let whole = |s: &State| match loot::light(s) {
+            n if n >= armor => Verdict::Take,
+            n => Verdict::Worth(shape::PIECE * n + i64::from(s.hero.hp.max(0))),
+        };
         let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
-            Ok((true, Some(_))) => Verdict::Take,
-            Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
+            Ok((true, Some(_))) => whole(&t.state),
+            Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => whole(&t.state),
             _ => {
                 let out = match &t.out {
                     Ok((asked, _)) => format!("{asked}"),
@@ -977,7 +984,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         let here = g.state.hero.place;
         Arc::make_mut(&mut g.state.dungeon).deepest(here);
     }
-    tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
+    tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, light = armor, laid = armor - loot::light(&g.state), "a leap");
     // A tengu has some 25 HP, and the liches that want the Book land beside it.
     let bowed = g.state.hero.load >= Load::Overtaxed;
     // What it left behind to be light enough, or what fell off so small a body, nobody took from it.
