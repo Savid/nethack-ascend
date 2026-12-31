@@ -1032,6 +1032,40 @@ fn tries_in_vain_end_a_life_where_a_new_one_does_better() {
     assert!(ends(&mut s, &vain), "after 24");
 }
 
+/// So does half a minute before stairs down in the Quest that no try comes nearer to, and none where the stairs have not been seen.
+#[test]
+fn a_life_ends_that_comes_no_nearer_to_the_stairs_of_its_quest() {
+    let ends = |ways: &str| {
+        let land: Vec<String> = (5..40).map(|x| format!("[{},19]", Square::new(x, 8).cell())).collect();
+        let hero = r#"{"x":10,"y":8,"dn":3,"dl":2,"dep":15}"#;
+        let row = view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}],"ways":[{ways}]"#, land.join(",")),
+        );
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![row],
+        });
+        s.reached.insert(Goal::Wand);
+        let stairs = Square::new(39, 8);
+        let mut tries = |n: usize| {
+            for _ in 0..n {
+                s.tried(Square::new(10, 8), &[stairs], Duration::from_secs(8), false);
+            }
+            s.past_saving().is_some_and(|why| why.contains("brings it nearer"))
+        };
+        (tries(3), tries(1))
+    };
+    let down = format!(r#"{{"i":{},"up":0}}"#, Square::new(39, 8).cell());
+    assert_eq!(ends(&down), (false, true));
+    assert_eq!(ends(""), (false, false));
+}
+
 /// What failed for a hero with no more for it than before is asked again after some lives.
 #[test]
 fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
