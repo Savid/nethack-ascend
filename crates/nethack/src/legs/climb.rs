@@ -48,7 +48,18 @@ pub const LORDS: [Species; 5] = [
 
 /// Whether it stands in the rock, where nobody flies (`hack.c` `switch_terrain`), and the game lets who does not onto no water. A Monk that was a xorn
 /// below Medusa's sea became a vampire there, found no way for wings, and was told that there is one, for seven minutes.
+/// Its wings tell more than its map: thrown out of a xorn's body in the Castle's outer wall, which the map had for a corridor, a Barbarian looked for the
+/// way over the moat for 114 s.
 pub fn entombed(s: &State) -> bool {
+    // Whoever holds it keeps it down as well, and so does lava that it is stuck in, or a wall of lava or water.
+    const BOUND: Conditions =
+        Conditions(Conditions::HELD.0 | Conditions::GRABBED.0 | Conditions::TRAPPED.0 | Conditions::IN_LAVA.0);
+    let shown = s.view.status.is_some() && !s.view.engulfed && !s.hero.is(BOUND);
+    let walls = [Terrain::WaterWall, Terrain::LavaWall];
+    let grounded = s.ruleset.finds_gear && winged(s) && shown && !s.hero.floats();
+    if grounded && s.level().is_some_and(|l| !walls.contains(&l.terrain(s.hero.at))) {
+        return true;
+    }
     let solid = [
         Terrain::Rock,
         Terrain::Wall,
@@ -58,16 +69,20 @@ pub fn entombed(s: &State) -> bool {
     s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
 }
 
+/// Whether it is in a body that flies.
+fn winged(s: &State) -> bool {
+    matches!(
+        s.hero.form,
+        Some(Form::Vampire | Form::Flayer | Form::Air | Form::Titan)
+    )
+}
+
 /// Steps out of the rock in a body that flies: over the next square it does so again (`hack.c` `spoteffects`), and `m` takes it there though that is
 /// water. A Monk that had lost wand and rings stood as a vampire in the rock beside Medusa's sea for two minutes and more. Says whether it did.
 pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let wings = matches!(
-        s.hero.form,
-        Some(Form::Vampire | Form::Flayer | Form::Air | Form::Titan)
-    );
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if !s.ruleset.finds_gear || !wings || !shown || s.hero.floats() || !entombed(s) {
+    if !s.ruleset.finds_gear || !winged(s) || !shown || s.hero.floats() || !entombed(s) {
         return Ok(false);
     }
     let Some(level) = s.level() else { return Ok(false) };
