@@ -18,40 +18,8 @@ use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
-use nethack::no_wishscum::past;
-use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
-use nethack::proto::{Request, Row, View};
-use nethack::race::Race;
-use nethack::race::watch::{Bare, Course};
-use nethack::rules::*;
-use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::scout;
-use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
-use proptest::prelude::*;
-
-fn item(kind: Kind, count: u32, bless: Bless) -> Item {
-    Item {
-        id: 1,
-        letter: None,
-        kind,
-        count,
-        bless,
-        spe: 0,
-        eroded: 0,
-        greased: false,
-        lit: false,
-        look: String::new(),
-        artifact: None,
-        of: None,
-        worn: Worn(0),
-        name: String::new(),
-        contents: Vec::new(),
-    }
-}
-
 use nethack::map::{Dungeon, Terrain};
+use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
