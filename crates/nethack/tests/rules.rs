@@ -2589,7 +2589,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
         &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{way}]"#),
     ));
     s.pack = pack;
-    assert_eq!(climb::town_told(&s), Some(12));
+    assert_eq!(climb::towns(&s), [12]);
     s.hero.place.level = 13;
     assert!(!s.goes_for_orcus(), "without the Book he comes to nobody");
     s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
@@ -2606,7 +2606,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
         !with(&|s| s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH)),
         "no body"
     );
-    assert!(!with(&|s| s.hero.place.level = 11), "above the town");
+    assert!(!with(&|s| s.hero.place.level = 10), "above the town");
     assert!(
         !with(&|s| s.hero.place.level = 16),
         "too far by stairs that it does not know"
@@ -2622,10 +2622,35 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     assert!(!with(&|s| s.kills.push(slain)), "slain");
     let mut line = s.clone();
     line.found.stale.errand.begun = Some(Duration::from_secs(200));
-    line.hero.place.level = 16;
+    line.hero.place.level = 17;
     assert!(line.goes_for_orcus(), "on its way");
     s.learns_from(&line);
     assert!(s.goes_for_orcus() && s.found.stale.errand.on(), "in its next life");
+}
+
+/// It tells his town by the levels that it has been on: no maze that it fell into the middle of, none of the Wizard's, and any that nobody has seen may be.
+#[test]
+fn a_hero_tells_orcus_town_by_what_the_other_levels_are() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let mut falls = |dl: u8, x: u8| {
+        let hero = format!(r#"{{"x":{x},"y":10,"dn":1,"dl":{dl},"dep":{}}}"#, 25 + dl);
+        let land = Square::new(x, 10).cell();
+        s.take(view(
+            dl.into(),
+            &format!(r#""whole":1,"hero":{hero},"land":[[{land},19]]"#),
+        ));
+        climb::towns(&s)
+    };
+    assert_eq!(falls(10, 30), [11, 12, 13, 14, 15]);
+    assert_eq!(falls(11, 72), [11, 12, 13, 14, 15]);
+    assert_eq!(falls(12, 40), [11, 13, 14, 15]);
+    Arc::make_mut(&mut s.dungeon).names(Place::new(Branch::Gehennom, 12), "wizard1");
+    assert_eq!(climb::towns(&s), [11, 15]);
+    s.found.town = Some(15);
+    assert_eq!(climb::towns(&s), [15]);
 }
 
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.

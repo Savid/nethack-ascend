@@ -490,19 +490,54 @@ fn town(s: &State) -> Option<u8> {
     named.or(s.found.town)
 }
 
-/// The same for one that knows nobody of those: his town's stairs down lie on one of four squares, by which way it is turned (`orcus.lua`).
-pub fn town_told(s: &State) -> Option<u8> {
-    let his = |l: &&Arc<Level>| {
-        let may = l.place.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&l.place.level);
-        let down = l.way(false).map(|w| (w.at.x, w.at.y));
-        may && l.special.is_empty() && !s.dungeon.seems_tower(l.place) && matches!(down, Some((14 | 66, 4 | 18)))
+/// The levels that may be his town, for one that knows nobody of those. Its stairs down lie on one of four squares, and those up at the other end, where
+/// whoever falls or leaps into it comes down too (`orcus.lua`). No level of the Wizard's Tower is one, and none that nobody has seen is ruled out.
+pub fn towns(s: &State) -> Vec<u8> {
+    const DOWN: [Square; 4] = [
+        Square::new(14, 4),
+        Square::new(14, 18),
+        Square::new(66, 4),
+        Square::new(66, 18),
+    ];
+    let (west, east) = (|q: Square| q.x <= 12, |q: Square| q.x >= 67);
+    let told = |l: &Level| {
+        let ends = |up: bool| l.stairs.iter().filter(move |w| w.up == up && !w.ladder).map(|w| w.at);
+        ends(false)
+            .find(|q| DOWN.contains(q))
+            .ok_or(ends(false).next().is_some())
     };
-    let by_stairs = || {
-        let mut all = s.dungeon.levels().filter(his);
-        let one = all.next()?.place.level;
-        all.next().is_none().then_some(one)
+    let may = |l: &Level| {
+        let ups: Vec<Square> = l.stairs.iter().filter(|w| w.up && !w.ladder).map(|w| w.at).collect();
+        let at = |ends: &dyn Fn(Square) -> bool| ups.is_empty() || ups.iter().any(|q| ends(*q));
+        match told(l) {
+            Ok(down) if down.x < 40 => at(&east),
+            Ok(_) => at(&west),
+            Err(other) => !other && at(&|q| west(q) || east(q)) && (west(l.entry) || east(l.entry)),
+        }
     };
-    town(s).or_else(by_stairs)
+    let tower = |level: u8| {
+        let place = Place::new(Branch::Gehennom, level);
+        let mut firsts = s.dungeon.first_towers().peekable();
+        let sure = firsts.peek().is_some() && firsts.all(|f| (f..f + 3).contains(&level));
+        sure || s.dungeon.seems_tower(place)
+    };
+    if let Some(level) = town(s) {
+        return vec![level];
+    }
+    let mut all = Vec::new();
+    for level in (TOWN..TOWN + 6).filter(|l| !tower(*l)) {
+        match s.dungeon.level(Place::new(Branch::Gehennom, level)) {
+            None => all.push((level, false)),
+            Some(l) if l.special.is_empty() && may(l) => all.push((level, told(l).is_ok())),
+            Some(_) => {}
+        }
+    }
+    // Stairs down on such a square are chance on hardly any other level.
+    let sure: Vec<u8> = all.iter().filter(|(_, sure)| *sure).map(|(l, _)| *l).collect();
+    match sure[..] {
+        [one] => vec![one],
+        _ => all.into_iter().map(|(l, _)| l).collect(),
+    }
 }
 
 /// Whether it stands above Orcus' town, by where that may be if nobody has seen it.

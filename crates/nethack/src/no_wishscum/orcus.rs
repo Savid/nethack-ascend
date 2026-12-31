@@ -1,4 +1,4 @@
-//! Orcus' town before the Amulet. Of the heroes that came up to it with the Amulet and found him alive, most lost minutes there and many never came over it.
+//! Orcus' town before the Amulet. Of 19 heroes that came up to it with the Amulet and found him alive nine were not past it within a minute.
 //! One that holds the Book goes to the level below the town first and has copies slay him from the stairs, while nothing throws it back and its leaps still
 //! work. He comes to whoever holds the Book until the ritual is done, as he does to whoever holds the Amulet (`wizard.c` `strategy`), so that before it has
 //! the Book the same copies would have to look for him.
@@ -27,7 +27,7 @@ const LIVES: u8 = 3;
 /// How often the game may come out other than the copy that slew him.
 const TRIES: u8 = 2;
 /// The levels that it goes up on foot for it, where it knows the stairs of each.
-const FAR: u8 = 4;
+const FAR: u8 = 5;
 
 /// How far it is with that, over its lives.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +38,8 @@ pub struct Errand {
     tries: u8,
     /// Whether copies went to look for the town's stairs up.
     looked: bool,
+    /// The levels from below which no copy slew him.
+    vain: Vec<u8>,
     over: bool,
 }
 
@@ -62,7 +64,7 @@ impl State {
     /// Whether it sets out for him now, or is about it.
     pub fn goes_for_orcus(&self) -> bool {
         let e = &self.found.stale.errand;
-        e.on() || e.begun.is_none() && self.wants_orcus() && self.under_town().is_some_and(|to| self.is_near(to))
+        e.on() || e.begun.is_none() && self.wants_orcus() && self.orcus_stop().is_some()
     }
 
     /// Whether he is still to be slain, by a hero with the Book that has bodies for it beside its last charge.
@@ -74,12 +76,32 @@ impl State {
         bound && able && self.ruleset.finds_gear && self.killed(Species::ORCUS).is_none()
     }
 
-    /// The level below his town, where it can tell which that is.
-    fn under_town(&self) -> Option<Place> {
-        climb::town_told(self).map(|level| Place::new(Branch::Gehennom, level + 1))
+    /// Which level it takes for his town. Where several may be, it is for one that has seen them all to try them, the one right above it first.
+    fn town_now(&self) -> Option<u8> {
+        let vain = &self.found.stale.errand.vain;
+        let mut may = climb::towns(self);
+        may.retain(|l| !vain.contains(l));
+        let seen = |l: &u8| self.dungeon.level(Place::new(Branch::Gehennom, *l)).is_some();
+        let here = self.hero.place.level;
+        match may[..] {
+            [one] => Some(one),
+            _ if may.iter().all(seen) => may.into_iter().rfind(|l| *l < here),
+            _ => None,
+        }
     }
 
-    /// Whether it is a short way up to that level, or a leap that is not its last.
+    /// Where it goes for him next, if that is near enough: the level below his town, from whose stairs copies slay him. A town that it has never been in it
+    /// comes to itself first, as no copy is the first on a level, and by a fall or a leap that takes it to where the stairs up are.
+    fn orcus_stop(&self) -> Option<Place> {
+        let town = self.town_now()?;
+        let here = self.hero.place.level;
+        let seen = self.dungeon.level(Place::new(Branch::Gehennom, town)).is_some();
+        let level = if seen && here >= town { town + 1 } else { town };
+        Some(Place::new(Branch::Gehennom, level)).filter(|to| self.is_near(*to))
+    }
+
+    /// Whether it is a short way up to that level or the next one down, or a leap that is not its last. Whoever has none goes down through the levels
+    /// between anyhow.
     fn is_near(&self, to: Place) -> bool {
         let here = self.hero.place.level;
         // One whose stairs up nobody saw takes twice as long.
@@ -87,8 +109,9 @@ impl State {
             let level = self.dungeon.level(Place::new(Branch::Gehennom, l));
             if level.is_some_and(|l| l.up().is_some()) { 1 } else { 2 }
         };
-        let walks = (to.level + 1..=here).map(cost).sum::<u8>() <= FAR;
-        here >= to.level && (walks || self.leaps_held() > 1 && self.leaps(self.dungeon.depth(to)))
+        let known = self.dungeon.level(to).is_some();
+        let climbs = here >= to.level && known && (to.level + 1..=here).map(cost).sum::<u8>() <= FAR;
+        here + 1 == to.level || climbs || self.leaps_held() > 1 && self.leaps(self.dungeon.depth(to))
     }
 
     /// All that it holds, by kind: how many, and the charges of those that have some.
@@ -118,7 +141,7 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
         let s = &mut g.state;
         s.found.stale.errand.begun = Some(now);
         s.found.lorded = None;
-        tracing::info!(to = ?s.under_town(), form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "before Orcus");
+        tracing::info!(to = ?s.orcus_stop(), form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "before Orcus");
     }
     let s = &g.state;
     let late = g.past(begun, LONG) || s.found.stale.errand.lives >= LIVES;
@@ -136,7 +159,7 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     let s = &g.state;
-    if let Some(to) = s.under_town().filter(|_| !late && s.wants_orcus()) {
+    if let Some(to) = s.orcus_stop().filter(|_| !late && s.wants_orcus()) {
         if s.hero.place != to {
             let depth = s.dungeon.depth(to);
             return trek::to(g, depth).await;
@@ -155,6 +178,10 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
             }
             return Ok(());
         }
+        // He may live above another level that it knows.
+        climb::forgets_lord(&mut g.state);
+        g.state.found.stale.errand.vain.push(to.level - 1);
+        return Ok(());
     }
     let s = &mut g.state;
     s.found.stale.errand.over = true;

@@ -155,6 +155,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     mend(g, 80).await?;
+    if g.state.pack.relics().book && climb::towns(&g.state).contains(&g.state.hero.place.level) {
+        climb::spots_town(&mut g.state);
+    }
     let went = match () {
         // Whoever has no way back up to the Quest goes on down without its Bell.
         _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
