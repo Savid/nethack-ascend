@@ -2089,6 +2089,23 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     form(&mut s, Form::Lich, 62);
     s.hero.conditions = Conditions(0);
     assert!(!climb::grounded(&s));
+    // Every copy that waited for the ring beside her died: on the shore others wait anew.
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    let failed = |s: &mut State, x| {
+        let at = Square::new(x, 11);
+        (s.found.stiff, s.found.stiff_at) = (
+            s.hero.turn,
+            Some(Spot {
+                place: s.hero.place,
+                at,
+            }),
+        );
+        s.molts()
+    };
+    assert!(failed(&mut s, 71), "by her stairs");
+    assert!(!failed(&mut s, 61), "on the shore itself");
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!failed(&mut s, 71), "on the way down");
 }
 
 /// A hero with the Amulet and both rings of polymorph, on a level of Gehennom whose stairs up are at the end of a hall that the map's `symbol` fills from 20 to 23. Notes one

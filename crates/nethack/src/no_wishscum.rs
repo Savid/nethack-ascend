@@ -295,6 +295,9 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// Where that was.
+    #[serde(skip)]
+    pub stiff_at: Option<Spot>,
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,

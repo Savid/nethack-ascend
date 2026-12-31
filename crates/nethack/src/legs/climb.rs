@@ -746,7 +746,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             return Ok(());
         }
         // And its wings on Medusa's shore.
-        let bare = g.state.hero.form != Some(Form::Vampire) && g.state.molts();
+        let bare = g.state.hero.form != Some(g.state.takes_for(Form::Vampire)) && g.state.molts();
         if g.copy && g.state.hero.turn > begun && bare && soars(&g.state) {
             return Ok(());
         }
