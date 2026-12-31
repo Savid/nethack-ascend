@@ -4594,3 +4594,35 @@ fn what_slips_from_a_hand_is_known_by_its_name() {
     assert_eq!(ink::slipped(said), Some("scroll of magic mapping"));
     assert_eq!(ink::slipped("The Rogue slips out of your grasp!"), None);
 }
+
+/// A Monk's own body in the rock of a lair became an arch-lich by his ring, which goes nowhere there.
+#[test]
+fn a_hero_in_the_rock_becomes_what_goes_through_it() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let hero = r#"{"x":47,"y":6,"dn":1,"dl":10,"dep":37}"#;
+    let floor = Square::new(50, 6);
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, floor.cell()),
+    ));
+    let on = |kind| Item {
+        worn: Worn::LEFT_RING,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        on(Kind::RIN_POLYMORPH),
+        on(Kind::RIN_POLYMORPH_CONTROL),
+        item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+    ];
+    s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+    let becomes = |s: &State| format!("{:?}", s.becomes().expect("an answer"));
+    assert!(s.walled() && becomes(&s).contains("xorn"), "{}", becomes(&s));
+    s.hero.form = Some(Form::Lich);
+    assert!(becomes(&s).contains("xorn"));
+    s.hero.at = floor;
+    assert!(!s.walled() && becomes(&s).contains("arch-lich"));
+}

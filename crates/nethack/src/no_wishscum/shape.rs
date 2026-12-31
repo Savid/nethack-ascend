@@ -1039,7 +1039,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
-    let pressed = g.state.pressed(2);
+    // In the rock only what is beside it already strikes at it.
+    let pressed = g.state.pressed(if g.state.walled() { 1 } else { 2 });
     if pressed && g.state.shifter().is_some() {
         return Ok(false);
     }
@@ -1353,6 +1354,7 @@ impl State {
         let form = match self.hero.form {
             _ if planes => past::suits(self.depth()),
             _ if self.veiled() => Form::Flayer,
+            _ if amulet && self.walled() => Form::Xorn,
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
@@ -1932,6 +1934,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
             Form::Worm
         }
         Some(Form::Xorn) => Form::Xorn,
+        // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
+        _ if s.pack.relics().amulet && s.walled() => Form::Xorn,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
         // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
         _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
