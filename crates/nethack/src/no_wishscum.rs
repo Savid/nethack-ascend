@@ -602,25 +602,30 @@ pub fn has_wand(s: &State) -> bool {
     s.granter().is_some()
 }
 
+/// How far up a hero with the Amulet is, whatever it holds.
+pub fn climbed(s: &State) -> i64 {
+    // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
+    // in a game, and each life began from before that.
+    let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
+    // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
+    // the one by the wrong stairs, and it passed for a level nearer to the end.
+    let level = i16::from(s.hero.place.level);
+    let depth = match s.hero.place.branch {
+        Branch::Sokoban => s.depth() + 2 * (5 - level),
+        Branch::Vlad => s.depth() + 2 * (4 - level),
+        _ => s.depth(),
+    };
+    10 * i64::from(60 - depth) + 30 * i64::from(slew)
+}
+
 pub fn rank(s: &State) -> Vec<i64> {
     if s.pack.relics().amulet {
-        // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
-        // in a game, and each life began from before that.
-        let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
         let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
-        // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
-        // the one by the wrong stairs, and it passed for a level nearer to the end.
-        let level = i16::from(s.hero.place.level);
-        let depth = match s.hero.place.branch {
-            Branch::Sokoban => s.depth() + 2 * (5 - level),
-            Branch::Vlad => s.depth() + 2 * (4 - level),
-            _ => s.depth(),
-        };
         // Below his town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
         // through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an
         // earlier save of the same climb had it.
         let strands = s.ruleset.finds_gear && lifts == 0 && climb::beneath_orcus(s);
-        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + 10 * lifts - 100 * i64::from(strands);
+        let up = climbed(s) + 10 * lifts - 100 * i64::from(strands);
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
