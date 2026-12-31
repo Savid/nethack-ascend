@@ -2127,7 +2127,7 @@ fn a_hero_shut_in_with_the_bell_makes_a_leap_of_its_paper() {
         s.next_way_out()
     };
     assert_eq!(
-        with(Kind::SCR_IDENTIFY, Bless::Cursed),
+        with(Kind::SCR_ENCHANT_ARMOR, Bless::Cursed),
         Some((Kind::SCR_TELEPORTATION, true)),
         "a cursed sheet is a leap by itself"
     );
