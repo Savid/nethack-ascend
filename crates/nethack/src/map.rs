@@ -1432,6 +1432,17 @@ impl Level {
         level
     }
 
+    /// What NetHack's own map of it tells of a square. Baalzebub's lair is the same with top and bottom changed but for two of its hidden doors, so each of
+    /// those may be on either side: a Monk stood by the stairs for two minutes, as the map had wall on both.
+    fn told(&self, fits: &[published::Laid], s: Square) -> Option<Terrain> {
+        let either = self.special == "baalz" && published::may_hide(fits, s);
+        if either {
+            Some(Terrain::SecretDoor)
+        } else {
+            published::agreed(fits, s)
+        }
+    }
+
     /// Fills in what nobody has seen by NetHack's own map of it, as far as all the ways it may still lie agree.
     fn draw(&mut self) {
         if !self.special.is_empty() {
@@ -1456,7 +1467,7 @@ impl Level {
                 Terrain::SecretCorridor => 0,
                 _ => continue,
             };
-            if published::agreed(&fits, Square::of_cell(i)) == Some(is) {
+            if self.told(&fits, Square::of_cell(i)) == Some(is) {
                 self.cells[i] = Cell { typ, flags: 0 };
             }
         }
@@ -1472,9 +1483,7 @@ impl Level {
     }
 
     fn fill(&mut self, fits: &[published::Laid]) {
-        let told: Vec<Option<Terrain>> = (0..CELLS)
-            .map(|i| published::agreed(fits, Square::of_cell(i)))
-            .collect();
+        let told: Vec<Option<Terrain>> = (0..CELLS).map(|i| self.told(fits, Square::of_cell(i))).collect();
         self.stairs.retain(|w| !self.drawn.contains(&(w.at.cell() as u16)));
         for (i, told) in told.into_iter().enumerate() {
             let hides = matches!(told, Some(Terrain::SecretDoor | Terrain::SecretCorridor));
@@ -1873,6 +1882,41 @@ mod tests {
             let up = dungeon.level(place).and_then(|l| l.up());
             assert_eq!(up, (low == high).then(|| Square::new(low.0, low.1)), "{name}");
         }
+    }
+
+    /// Three hidden doors in a row part the stairs down of Baalzebub's lair from the maze, and nothing seen tells on which side the second is.
+    #[test]
+    fn a_way_leads_out_of_baalzebubs_closet_by_doors_that_look_like_wall() {
+        let entry = Spot {
+            place: Place::new(Branch::Gehennom, 9),
+            at: Square::new(73, 8),
+        };
+        let mut level = Level::blank(entry, 38, "a level".to_owned());
+        level.special = "baalz".to_owned();
+        let laid = [published::fitting("baalz", entry.at, |_| None).swap_remove(0)];
+        let mut doors = 0;
+        for i in 0..CELLS {
+            let is = laid[0].terrain(Square::of_cell(i));
+            let hides = is == Some(Terrain::SecretDoor);
+            doors += usize::from(hides);
+            level.cells[i] = Cell::drawn(if hides { Some(Terrain::Wall) } else { is });
+        }
+        let at = |thing| published::places(&laid, thing)[0];
+        level.stairs.push(Stairs {
+            at: at("down"),
+            up: false,
+            ladder: false,
+            to: None,
+        });
+        let way = route::Way {
+            secrets: true,
+            ..Default::default()
+        };
+        let leads = |l: &Level| route::route(l, at("down"), at("locked"), &way).is_some();
+        assert!(!leads(&level));
+        level.draw();
+        assert!(leads(&level));
+        assert_eq!((doors, level.squares(Terrain::SecretDoor).count()), (4, 6));
     }
 
     /// Of the four walls about the stairs of the Wizard's third Quest level one has a hidden door, any of them.
