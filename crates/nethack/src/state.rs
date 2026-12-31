@@ -66,6 +66,9 @@ pub struct State {
     /// What the step being answered uses up.
     #[serde(skip)]
     pub used: Vec<Used>,
+    /// Whether the question what to become that is open, or was answered last, came of something else than a ring.
+    #[serde(skip)]
+    pub lent: bool,
     /// The square it digs at.
     #[serde(skip)]
     pub digs: Option<Square>,
@@ -319,6 +322,7 @@ impl State {
 
     /// Notes what a step is about to use, by its keys: the words of a wish, a charge, a scroll that lifts curses.
     pub fn does(&mut self, request: &str) {
+        self.lent = self.lends();
         self.used.clear();
         self.digs = None;
         self.blow = None;
