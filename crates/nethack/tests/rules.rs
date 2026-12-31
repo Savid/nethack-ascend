@@ -5218,6 +5218,29 @@ fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
     assert!(own.reverts(), "beside the stairs");
 }
 
+/// In the Sanctum an arch-lich alone teleports, so its copies become one for that, if it holds what they teleport by.
+#[test]
+fn a_hero_of_its_own_body_leaps_to_the_altar_as_a_lich() {
+    let leaps = |ruleset, scroll: Bless, change: fn(&mut State)| {
+        let mut s = changer(ruleset);
+        s.pack.items.push(item(Kind::SCR_TELEPORTATION, 3, scroll));
+        change(&mut s);
+        s.leaps_as_lich()
+    };
+    assert!(leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, |_| {}));
+    assert!(
+        !leaps(&NO_WISHSCUM, Bless::Uncursed, |_| {}),
+        "the other rules never ask"
+    );
+    assert!(
+        !leaps(&NO_WISHSCUM_OWN, Bless::Cursed, |_| {}),
+        "that one leads off the level"
+    );
+    assert!(!leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, |s| s.hero.form = Some(Form::Lich)));
+    let ringless = |s: &mut State| s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+    assert!(!leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, ringless));
+}
+
 /// It is itself again once it is calm, while a charge is left for the next time.
 #[test]
 fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {

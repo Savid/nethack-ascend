@@ -1058,6 +1058,16 @@ impl State {
         self.stays() && self.has_say() && wand
     }
 
+    /// Whether its copies may go to the altar of the Sanctum as an arch-lich, which teleports there where the level bars it to all others (`teleport.c`
+    /// `noteleport_level`). That is a place it does not come to otherwise: a Valkyrie with three such scrolls and five charges stood above it for 35 lives,
+    /// and of four that came there in no lich's body none had the Amulet.
+    pub fn leaps_as_lich(&self) -> bool {
+        let jumps = |i: &Item| {
+            i.kind == Kind::WAN_TELEPORTATION && i.spe > 0 || i.kind == Kind::SCR_TELEPORTATION && !i.cursed()
+        };
+        self.bears_change() && self.hero.form != Some(Form::Lich) && self.pack.items.iter().any(jumps)
+    }
+
     /// Whether a zap can make a man of it again: it says so by the ring, and without that one zap in five does, whatever else it would become (`polyself.c`
     /// `polyself`). A dragon's mail, a vampire's body and a were's bite each settle what that is.
     fn comes_back(&self) -> bool {

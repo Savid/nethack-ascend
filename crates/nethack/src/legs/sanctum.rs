@@ -741,8 +741,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
-    // In its own body nobody jumps there.
-    let covets = !g.state.stays() || g.state.hero.form == Some(Form::Lich);
+    // In its own body nobody jumps there: the first set goes as it is, and those after it as an arch-lich, where it holds what that takes.
+    let lends = g.state.leaps_as_lich();
+    let covets = !g.state.stays() || g.state.hero.form == Some(Form::Lich) || lends;
     let jumps = covets && (g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION));
     for n in 0..if jumps { 2 * SETS } else { SETS } {
         sets += 1;
@@ -752,7 +753,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 let holds = c.state.pack.holds(Kind::WAN_TELEPORTATION) || c.state.pack.holds(Kind::SCR_TELEPORTATION);
                 let rich = c.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
-                if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
+                if lends && n > 0 {
+                    shape::freely(c, |c| Box::pin(shape::turn(c, Form::Lich))).await?;
+                } else if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
                 }
                 // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
