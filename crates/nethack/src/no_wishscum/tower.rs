@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, loot, scribe, shape, trek};
+use super::{brawl, jump, loot, scribe, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
@@ -94,6 +94,25 @@ pub async fn withdraw(g: &mut Game) -> Result<bool, Halt> {
         went => went?,
     }
     Ok(!g.state.on_level(Place::new(Branch::Vlad, 1)))
+}
+
+/// Leaps out of the tower where a crowd stands about it and nothing is left to do there. A Barbarian with his candles and the throne's wish stood among
+/// Vlad's guards for 27 minutes, life after life, with such a scroll unread. It lands on the level above the tower's top. Says whether it left.
+pub async fn vault(g: &mut Game) -> Result<bool, Halt> {
+    const CROWD: usize = 3;
+    /// The turns till it tries again what no copy did.
+    const AGAIN: i64 = 20;
+    let s = &g.state;
+    let done = s.candled() && (s.found.throned.is_some() || !s.on_level(Place::new(Branch::Vlad, 1)));
+    let lately = s.found.unleapt.is_some_and(|t| s.hero.turn < t + AGAIN);
+    let due = s.in_branch(Branch::Vlad) && s.bound_down() && done && s.foes_in(2).count() >= CROWD;
+    let above = s.dungeon.depth(Place::new(Branch::Vlad, 1)) - 1;
+    if g.copy || !due || lately || s.leaps_held() == 0 || !s.leaps(above) {
+        return Ok(false);
+    }
+    let went = jump::leap(g, above).await?;
+    tracing::info!(went, above, foes = %g.state.about(), text = %g.state.progress().summary, "a leap out of Vlad's Tower");
+    Ok(went)
 }
 
 /// Sits on Vlad's throne till it grants its wish. Unlike any other it does not vanish before, and does so 4 times in 39 sits (`sit.c`
