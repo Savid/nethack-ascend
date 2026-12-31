@@ -684,6 +684,8 @@ pub async fn unshut(g: &mut Game) -> Result<bool, Halt> {
 /// till one of them did. Says whether it did.
 pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 6;
+    /// Those of a hero with no other body.
+    const BARE: usize = 2;
     const COPIES: usize = 64;
     /// How often a copy teleports, as long as what it does so by lasts.
     const BLINKS: usize = 6;
@@ -735,7 +737,16 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let (began, mut sets) = (g.clock.now(), 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
     let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
-    for n in 0..if jumps { 2 * SETS } else { SETS } {
+    // Without another body the high priest outlives nearly all that come to him: 433 such calls, 5,326 seconds, brought the Amulet seven times, and one from
+    // an older save that holds a body each 85 seconds. With a body it was one in 42 seconds.
+    let s = &g.state;
+    let bare = s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges();
+    let most = match () {
+        () if bare => BARE,
+        () if jumps => 2 * SETS,
+        () => SETS,
+    };
+    for n in 0..most {
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
             Box::pin(async move {
