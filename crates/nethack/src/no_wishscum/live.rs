@@ -264,7 +264,7 @@ impl State {
     /// Whether it has the Castle behind it and grows till the Quest takes it, on the portal's level or below. A Ranger that had jumped up
     /// from the Castle for the Bell dug itself all the way down again.
     fn fetches(&self) -> bool {
-        let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
+        let portal = self.door().map(|p| p.level);
         // Its leader calls on the portal's level, which is the 16th at the most (`dungeon.lua`).
         let below = self.hero.place.level >= portal.unwrap_or(16);
         self.reached.contains(&Goal::Wand) && self.quests() && !self.strands() && below

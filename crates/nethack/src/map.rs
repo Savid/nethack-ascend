@@ -142,6 +142,22 @@ impl Dungeon {
         met.clone().find_map(leads).or_else(|| met.clone().find_map(out))
     }
 
+    /// The level of the Quest's portal, or else the one nearest to `level` that may be it: it is six or seven below the Oracle's (`dungeon.lua`), and as
+    /// its leader calls whoever comes there, none that somebody stood on. In 226 dungeons it was six below in 108, and seven in all others.
+    pub fn quest_door(&self, level: u8) -> Option<Place> {
+        if let Some((from, _)) = self.way_into(Branch::Quest) {
+            return Some(from);
+        }
+        let oracle = match self.special("oracle") {
+            Some(oracle) => vec![oracle],
+            None => self.unmet(Branch::Doom, 5..=9),
+        };
+        let below = |p: &Place| oracle.iter().any(|o| matches!(p.level - o.level, 6 | 7));
+        let left = self.unmet(Branch::Doom, 11..=16).into_iter().filter(below);
+        // Of two as near the lower one: it comes up from the Castle.
+        left.min_by_key(|p| (p.level.abs_diff(level), std::cmp::Reverse(p.level)))
+    }
+
     /// Takes in that the Quest's leader calls to the hero on a level, as the overview says: its portal stands there, and on no other.
     pub fn calls(&mut self, place: Place) {
         let home = Place::new(Branch::Quest, 1);
@@ -1909,6 +1925,37 @@ mod tests {
                 assert_eq!(dungeon.special("castle"), (!name.is_empty()).then_some(place));
             }
         }
+    }
+
+    /// A Samurai had fallen past the level of the portal, and looked for it on six others for minutes.
+    #[test]
+    fn the_quests_portal_is_six_or_seven_levels_below_the_oracle() {
+        let place = |level: u8| Place::new(Branch::Doom, level);
+        let known = |levels: &[u8], oracle: Option<u8>| {
+            let mut dungeon = Dungeon::new("a dungeon".to_owned());
+            for level in levels {
+                let entry = Spot {
+                    place: place(*level),
+                    at: Square::new(5, 5),
+                };
+                let mut new = Level::blank(entry, i16::from(*level), format!("level {level}"));
+                if oracle == Some(*level) {
+                    "oracle".clone_into(&mut new.special);
+                }
+                dungeon.enter(place(*level), i16::from(*level));
+                dungeon.levels.insert(place(*level), Arc::new(new));
+                dungeon.look(place(*level), |_| {});
+            }
+            dungeon
+        };
+        let mut dungeon = known(&[7, 8, 12, 14, 15], Some(7));
+        assert_eq!(dungeon.quest_door(16), Some(place(13)));
+        assert_eq!(known(&[7, 8, 15], Some(7)).quest_door(16), Some(place(14)));
+        assert_eq!(known(&[7, 8], Some(7)).quest_door(10), Some(place(13)));
+        assert_eq!(known(&[5, 6, 7, 9, 15], None).quest_door(20), Some(place(14)));
+        assert_eq!(known(&[7, 13, 14], Some(7)).quest_door(20), None);
+        dungeon.calls(place(14));
+        assert_eq!(dungeon.quest_door(16), Some(place(14)));
     }
 
     /// A hero who comes up to a level of the Wizard's Tower has seen none of its walls, and knows it by the first of the three.
