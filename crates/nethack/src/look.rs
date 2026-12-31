@@ -28,7 +28,7 @@ use crate::text::Conditions;
 
 /// The copies that go, and how often anew from what the last ones saw.
 const COPIES: usize = 16;
-const SETS: usize = 3;
+pub const SETS: usize = 3;
 /// The copies that go for the first fountain, on which all else waits.
 const FIRST: usize = 64;
 /// How many stretches one walks, and how often it searches once all is seen.
@@ -48,6 +48,14 @@ pub async fn look_about<F>(g: &mut Game, what: &str, found: F) -> Result<(), Hal
 where
     F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
 {
+    look_for(g, what, SETS, found).await
+}
+
+/// The same with so many sets at the most.
+pub async fn look_for<F>(g: &mut Game, what: &str, sets: usize, found: F) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
+{
     if !found(&g.state) {
         map_told(g).await;
     }
@@ -60,7 +68,7 @@ where
             past::bare(g).await?;
         }
     }
-    for _ in 0..SETS {
+    for _ in 0..sets {
         if found(&g.state) {
             return Ok(());
         }

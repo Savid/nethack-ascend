@@ -327,6 +327,12 @@ pub struct Notes {
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
+    /// Its copies' last look about for a way on that found none, which the lives after it need not repeat.
+    #[serde(default)]
+    pub look: Option<vain::Look>,
+    /// The part of the level that it goes to through the rock to look for the stairs up.
+    #[serde(default)]
+    pub aim: Option<(Place, Square)>,
     /// The sets of copies that came to nothing in this life or the ones before it.
     #[serde(default)]
     pub duds: Vec<vain::Dud>,

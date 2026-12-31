@@ -1360,7 +1360,9 @@ async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
 }
 
 /// Finds the stairs up by the sight of what lies about it that the Amulet opens every 30 turns or so (`detect.c` `do_vicinity_map`): each
-/// copy goes for it to one part of the level that none has seen yet, for as long as it lives. Says whether one found them.
+/// copy goes for it to one part of the level that none has seen yet, for as long as it lives. Says whether one found them. A look finds them two times
+/// in five from where none was before, and of 391 others 13 did: a second set after one that saw no new part, or from the same place once more. Those
+/// took four seconds in five.
 async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     /// How many sets look while they find parts that were not seen.
     const SETS: usize = 2;
@@ -1377,13 +1379,14 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let end = g.state.hero.turn + TURNS;
-    for n in 0..SETS {
+    let again = g.state.looked_here(true);
+    for n in 0..if again { 0 } else { SETS } {
         bare(g).await?;
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
         }
-        let parts = parts(&g.state);
-        let dark = parts.clone();
+        let all = parts(&g.state);
+        let dark = all.clone();
         let set = g.copies(COPIES, "a look through rock", move |i, c| {
             let mid = dark[i % dark.len()];
             Box::pin(async move {
@@ -1407,26 +1410,53 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         let best = set.within(LONGEST).best(judge).await;
         g.hear();
         let up = g.state.level().and_then(|l| l.up());
-        tracing::info!(n, copy = ?best.map(|t| t.index), ?up, ?parts, text = %g.state.progress().summary, "a look through rock");
+        tracing::info!(n, copy = ?best.map(|t| t.index), ?up, parts = ?all, text = %g.state.progress().summary, "a look through rock");
         if up.is_some() {
             return Ok(true);
         }
+        if parts(&g.state).len() >= all.len() {
+            break;
+        }
     }
-    // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
-    let (turn, parts) = (g.state.hero.turn, parts(&g.state));
+    if !again {
+        g.state.looks_in_vain(true);
+    }
+    // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest, three in four of them to the part
+    // that the last way led to. Each had its own, the hero followed whichever stood nearest to that, and a Knight went to and fro along a wall. Half of
+    // his ways were of a turn or two, nearly all with a foe beside him: each blow on the way cost more than the steps away from it were worth.
+    const PACE: u32 = 3;
+    /// More than any part is off.
+    const FAR: u32 = 80;
+    let (turn, at, place) = (g.state.hero.turn, g.state.hero.at, g.state.hero.place);
+    let parts = parts(&g.state);
+    let kept = g.state.found.aim.filter(|(on, _)| *on == place);
+    let kept = kept.map(|(_, mid)| mid).filter(|mid| parts.contains(mid));
+    let mids = parts.clone();
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
-        let mid = parts[t.index % parts.len()];
+        let mid = match kept {
+            Some(mid) if t.index % 4 < 3 => mid,
+            Some(_) => mids[t.index / 4 % mids.len()],
+            None => mids[t.index % mids.len()],
+        };
         Box::pin(async move {
             while let Some(level) = g.state.level().filter(|l| l.up().is_none()) {
-                let left = 30 * unseen(level).len() as u32 + u32::from(g.state.hero.at.dist(mid));
-                t.mark(g, left).await?;
+                // By how much nearer it came, or the one with the nearest part would always be the best.
+                let steps = FAR + u32::from(g.state.hero.at.dist(mid)) - u32::from(at.dist(mid));
+                t.mark(g, 30 * unseen(level).len() as u32 + PACE * steps).await?;
                 look_on(g, mid, false, t.idle).await?;
             }
             Ok(())
         })
     })
     .await;
-    tracing::info!(?went, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
+    let now = g.state.hero.at;
+    let nearer = |mid: Square| i16::from(at.dist(mid)) - i16::from(now.dist(mid));
+    let best = parts
+        .iter()
+        .copied()
+        .max_by_key(|mid| (nearer(*mid), kept == Some(*mid)));
+    g.state.found.aim = best.filter(|mid| nearer(*mid) > 0).map(|mid| (place, mid));
+    tracing::info!(?went, aim = ?g.state.found.aim, again, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|_| g.state.hero.turn > turn),
