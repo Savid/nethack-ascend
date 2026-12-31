@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use super::live::shifted;
 use super::{ink, jump, loot, past, shape};
@@ -1515,6 +1516,14 @@ async fn writable(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Whether nearly all copies of a set that made nothing ended with the same words. Those that fell silent tell nothing.
+fn one_end(ends: &BTreeMap<String, u32>) -> bool {
+    const LEAST: u32 = 32;
+    let all: u32 = ends.values().sum();
+    let most = ends.iter().filter(|(how, _)| !how.is_empty()).map(|(_, n)| *n).max();
+    all >= LEAST && 10 * most.unwrap_or(0) >= 9 * all
+}
+
 /// Lays so many of what `is` at its feet and changes them.
 async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
     // Vlad's throne turns one in dragon scales into that dragon, which zaps nothing: 512 copies of a hero found that out every ten seconds.
@@ -1581,7 +1590,11 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     }
     let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
     let (mut empty, mut spoiled) = (false, Vec::new());
-    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let ends: Mutex<BTreeMap<String, u32>> = Mutex::default();
+    let ended = |how: String| {
+        let mut ends = ends.lock().unwrap_or_else(PoisonError::into_inner);
+        *ends.entry(how).or_default() += 1;
+    };
     let died = AtomicUsize::new(0);
     // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
     let (barred, hexed) = (AtomicUsize::new(0), AtomicBool::new(false));
@@ -1610,12 +1623,12 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                 .messages
                 .last()
                 .map_or("", |m| m.split('.').next().unwrap_or(m));
-            *ends.entry(new.to_owned()).or_default() += 1;
+            ended(new.to_owned());
             Verdict::Never
         }
         Err(halt) => {
             died.fetch_add(usize::from(matches!(halt, Halt::Over(_))), Ordering::Relaxed);
-            *ends.entry(format!("{halt:?}").chars().take(80).collect()).or_default() += 1;
+            ended(format!("{halt:?}").chars().take(80).collect());
             Verdict::Never
         }
     };
@@ -1649,17 +1662,22 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             })
         });
         let whole = set.better(&mut best, &mut judge).await;
+        // Where nearly all of them ended alike they had the same dice, and no more sets come to others: 127 copies of 128 made one and the same scroll, and
+        // a Samurai lost 206 seconds to 72 such sets. The next pile lies elsewhere, and its copies step aside for their dice first.
+        let alike = one_end(&ends.lock().unwrap_or_else(PoisonError::into_inner));
         // A stack of one that came right is one scroll, and the whole pile lies there but once.
         if whole
             || best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
             || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES)
             || 2 * barred.load(Ordering::Relaxed) > n + COPIES
             || hexed.load(Ordering::Relaxed)
+            || alike
         {
             break;
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
+        let ends = ends.into_inner().unwrap_or_else(PoisonError::into_inner);
         tracing::info!(%to, empty, laid, ?spoiled, ?ends, "no copy made it");
         g.state.found.paws = ends
             .keys()
@@ -1681,6 +1699,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                     i.spe = 0;
                 }
             });
+        }
+        if one_end(&ends) {
+            g.state.mars();
         }
         // Another turn has other dice.
         return g.play(Request::search(1)).await.map(|()| true);
