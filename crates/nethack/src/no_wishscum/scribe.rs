@@ -298,6 +298,15 @@ impl State {
         self.fills() > 0 && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
     }
 
+    /// Whether it may use a sheet for its armor that costs no charge: it has those bodies, or nothing that makes any of a sheet. A scroll of enchant armor is
+    /// paper as any other till then. After the ritual none is made of paper that it still holds.
+    pub fn spares_sheet(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        let takes = self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let paper = takes && (charges > 0 || self.charges());
+        self.invoked() || !paper || charges + EACH_FILL * self.fills() >= self.body_floor()
+    }
+
     /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
     pub fn low_pieces(&self) -> u32 {
         const LOW: i16 = 3;
@@ -371,6 +380,16 @@ impl State {
         let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
         let daze = if self.forgets() { 0 } else { due.saturating_sub(dazes) };
         (due.saturating_sub(plain), daze)
+    }
+
+    /// The sheets of a `pile` that become scrolls of charging while it gears up: what its leaps take stays, or the `batch` that takes it to its Quest and back,
+    /// which is some of the same. Taken off one after the other they left a hero 4 of 17. Short of bodies, with one such scroll or none, four go into that all the
+    /// same: a Caveman with 14 and seven sheets would have made none.
+    pub fn charging_sheets(&self, pile: u32, batch: u32) -> u32 {
+        const FIRST: u32 = 4;
+        let short = self.fills() < 2 && !self.affords();
+        let least = if short { pile.min(FIRST) } else { 0 };
+        pile.saturating_sub(self.leap_sheets().max(batch)).max(least)
     }
 
     /// The scroll that it makes next for those leaps, and how many, once it has the Bell: what goes with one that it holds comes first. A sheet is no
@@ -943,7 +962,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // an empty wand.
     let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
     let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
-    let pile = s.pack.sum(is).saturating_sub(writes);
+    let sheets = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
@@ -954,14 +973,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
         // What its armor wants of its paper it gets once there are bodies enough.
-        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has none of those.
-        () if s.gears_up() => {
-            let least = if s.fills() == 0 { pile.min(4) } else { 0 };
-            pile.saturating_sub(s.leap_sheets()).max(least)
-        }
-        () if more => pile.saturating_sub(SPARE),
-        () if plated => pile.saturating_sub(s.withholds()),
-        () => pile,
+        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has one of those or none.
+        () if s.gears_up() => s.charging_sheets(sheets, 0),
+        () if more => sheets.saturating_sub(SPARE),
+        () if plated => sheets.saturating_sub(s.withholds()),
+        () => sheets,
     };
     let least = if more { 1 } else { least };
     // Nor does it make any for wands that can take no more: a hero whose wand had been charged seven times had 12,664 copies burst it, for 80 of the 98
@@ -983,8 +999,12 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     if let Some((kind, n, _)) = batch.filter(|_| !first) {
         return change(g, Item::sound, n, kind).await;
     }
-    let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
+    let all = batch.map_or(0, |(.., all)| all);
+    let pile = match s.gears_up() {
+        true => s.charging_sheets(sheets, all),
+        false => pile - all.min(pile.saturating_sub(PLENTY)),
+    };
     let bare = takes && s.fills() < most;
     if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
         return change(g, of, n, Kind::SCR_CHARGING).await;

@@ -30,7 +30,7 @@ use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
+use nethack::text::{Conditions, Hunger, Load};
 use proptest::prelude::*;
 
 fn item(kind: Kind, count: u32, bless: Bless) -> Item {
@@ -784,6 +784,27 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.ruleset = &NO_WISHSCUM;
         assert!(s.scrawl(3).is_none() && s.fidgets());
     }
+    // Nor does the game let one write that carries too much, or strike, and at the last it takes no step.
+    s.hero.conditions = Conditions(0);
+    s.hero.form = Some(Form::Tengu);
+    for (load, writes, walks) in [
+        (Load::Strained, true, true),
+        (Load::Overtaxed, false, true),
+        (Load::Overloaded, false, false),
+    ] {
+        s.hero.load = load;
+        assert_eq!(
+            (s.scrawl(3).is_some(), !s.steps().is_empty()),
+            (writes, walks),
+            "{load:?}"
+        );
+    }
+    assert_ne!(s.fidget(4), s.fidget(5), "it searches");
+    // What tells the copies of a life that begins again apart fits into a request.
+    (s.hero.load, s.hero.turn) = (Load::Free, 100);
+    s.course.dice = 63;
+    let long = s.scrawl(13 * 63 + 40).expect("it can write");
+    assert!(long.len() < 256, "{} keys", long.len());
 }
 
 /// Monsters curse what a hero holds untold. The game tells of it as the hero begins to write, and from then on copies write nothing over a pile.
@@ -1803,6 +1824,34 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// Sheets for its leaps and for the way to its Quest were taken off its pile one after the other, though those ways are among the leaps.
+#[test]
+fn the_sheets_of_its_leaps_are_held_back_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    assert_eq!(s.leap_sheets(), 6);
+    assert_eq!(s.charging_sheets(17, 0), 11);
+    assert_eq!((s.charging_sheets(17, 4), s.charging_sheets(17, 8)), (11, 9));
+    assert_eq!(
+        (s.charging_sheets(8, 8), s.charging_sheets(3, 0)),
+        (4, 3),
+        "the first scrolls"
+    );
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 4, "one is not worse than none");
+    s.pack.items[0] = wand(22);
+    assert_eq!(s.charging_sheets(6, 0), 0, "it has bodies enough");
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 0);
+}
+
 /// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
 #[test]
 fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
@@ -1873,6 +1922,35 @@ fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
     assert!(!s.affords(), "a zap would leave it 23");
     s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
     assert_eq!((s.body_floor(), s.affords()), (13, true));
+}
+
+/// A scroll of enchant armor is a sheet, and that is eight bodies.
+#[test]
+fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |spe| Item {
+        spe,
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(s.spares_sheet(), "with no wand it is no paper");
+    s.pack.items = vec![wand(0)];
+    assert!(s.spares_sheet(), "nor with an empty one");
+    s.pack.items = vec![wand(7), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert!(!s.spares_sheet());
+    s.pack.items[0] = wand(8);
+    assert!(s.spares_sheet() && !s.affords(), "it takes no charge to read one");
+    assert!(!s.spares_proof(), "in its own body that takes one");
+    s.hero.form = Some(Form::Lich);
+    assert!(s.spares_proof());
+    s.hero.form = None;
+    s.pack.items[0] = wand(1);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.spares_sheet(), "after the ritual");
 }
 
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
