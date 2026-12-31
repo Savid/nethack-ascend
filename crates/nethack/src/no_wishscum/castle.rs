@@ -69,6 +69,9 @@ pub struct Bridge {
     /// Those of them in a row, up to now, after which nobody more was dead.
     #[serde(default)]
     still: u8,
+    /// Those of them in a row, up to now, in which nine in ten copies died.
+    #[serde(default)]
+    slain: u8,
     /// Those in a row that killed nobody, since the tune is known.
     quiet: u8,
 }
@@ -116,13 +119,16 @@ const QUIET: u8 = 2;
 /// wand 86 had it within ten sets and one after thirty, and two after ten such in a row. Lives that went on past either took 4,000 s of the 8,600 there.
 pub const SIEGE: u16 = 30;
 const STILL: u8 = 10;
+/// Those in a row in which nine in ten copies died, after which it does so too: from there 37 games spent 993 s for seven wands. A Monk stood on the bank
+/// so for 75 s with all his HP.
+const SLAIN: u8 = 5;
 /// What such a life ends for.
 pub const HOLDS_OUT: &str = "the Castle holds out";
 
 impl Bridge {
     /// Begins to count its sets again, for another life.
     pub fn begins(&mut self) {
-        (self.tries, self.still) = (0, 0);
+        (self.tries, self.still, self.slain) = (0, 0, 0);
     }
 
     /// Whether the bridge is its weapon still: it knows the tune, and some come out yet.
@@ -261,7 +267,7 @@ impl State {
     /// 119 lives from a save there took 645 s for each wand, and 39 at a new one 218 s. What the bridge kills makes no hero stronger.
     pub fn held_out(&self) -> bool {
         let b = &self.found.bridge;
-        self.besieges() && (b.tries >= SIEGE || b.still >= STILL)
+        self.besieges() && (b.tries >= SIEGE || b.still >= STILL || b.slain >= SLAIN)
     }
 
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.
@@ -891,9 +897,12 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     }
     g.state.found.bridge.vain.extend(broke);
     let slew = g.state.kills.len() > before.kills.len();
+    let (all, dead) = ends.values().fold((0, 0), |(all, dead), e| (all + e[0], dead + e[1]));
+    let slain = won.is_empty() && all > 0 && 10 * dead >= 9 * all;
     let b = &mut g.state.found.bridge;
     b.tries = b.tries.saturating_add(1);
     b.still = if slew { 0 } else { b.still.saturating_add(1) };
+    b.slain = if slain { b.slain.saturating_add(1) } else { 0 };
     // Stragglers come for ever.
     let killed = g.state.kills.len() >= before.kills.len() + 2;
     // Its court is up and after the hero, or a soldier that beats it: the bridge has work again. They walk slower than it does.
