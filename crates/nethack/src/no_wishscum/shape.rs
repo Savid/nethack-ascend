@@ -443,7 +443,7 @@ impl State {
 
     /// Whether a change of shape where it is loses what it has: a bat and a cloud carry no load, and the lava below takes all of that. A Priest over it
     /// lost five scrolls of charging to one.
-    fn sinks(&self) -> bool {
+    fn over_lava(&self) -> bool {
         self.underfoot() == Terrain::Lava
     }
 
@@ -453,7 +453,7 @@ impl State {
         const LAST: i32 = 10;
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = match () {
-            () if self.sinks() => LAST,
+            () if self.over_lava() => LAST,
             () if self.foes_in(3).next().is_some() => 50,
             () => 75,
         };
