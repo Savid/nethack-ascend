@@ -20,8 +20,8 @@ use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
-use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::{ink, past};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
@@ -4804,4 +4804,12 @@ fn a_hero_with_no_pick_axe_digs_with_a_mattock() {
         s.pick() == Some('d') && !s.two_handed(),
         "with a pick-axe it wants none"
     );
+}
+
+/// A Wizard in cursed gauntlets of fumbling wrote maps that lay at his feet unread.
+#[test]
+fn what_slips_from_a_hand_is_known_by_its_name() {
+    let said = "Oops!  The scroll of magic mapping slips out of your grasp!";
+    assert_eq!(ink::slipped(said), Some("scroll of magic mapping"));
+    assert_eq!(ink::slipped("The Rogue slips out of your grasp!"), None);
 }
