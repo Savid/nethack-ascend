@@ -104,7 +104,8 @@ async fn douse(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-fn square(s: &State) -> Option<Square> {
+/// The vibrating square of its level, once it is known.
+pub fn square(s: &State) -> Option<Square> {
     s.level()?.trap_of(TrapKind::VibratingSquare).map(|t| t.at)
 }
 
