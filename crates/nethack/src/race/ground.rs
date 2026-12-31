@@ -97,6 +97,8 @@ pub struct Record<'a> {
     live: BTreeMap<PointId, usize>,
     /// The sets of copies that all lives went for the wand of a Castle with, and whether one of them gave it up.
     sieges: BTreeMap<&'a str, (usize, bool)>,
+    /// How many games in a row began at one moment of a climb and ended with no copy made and nothing gained.
+    barren: BTreeMap<(Place, i64), usize>,
     /// How many games began on the Astral Plane and ended badly.
     mobbed: usize,
 }
@@ -187,6 +189,7 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
             sieges: BTreeMap::new(),
+            barren: BTreeMap::new(),
             mobbed: 0,
         };
         let mut lacked = BTreeSet::new();
@@ -257,6 +260,15 @@ impl<'a> Record<'a> {
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
                 if matches!(g.end, Some(End::Won(_))) || on {
                     r.gained.insert(point);
+                }
+                if let Some(p) = from.filter(|p| p.ruleset.finds_gear && p.pack.relics().amulet) {
+                    let row = r.barren.entry(moment(p)).or_default();
+                    let on = on || g.state.hero.place != p.hero.place || matches!(g.end, Some(End::Won(_)));
+                    *row = if on || tries > 0 {
+                        0
+                    } else {
+                        *row + usize::from(g.ended.is_some())
+                    };
                 }
                 if let Some(p) = from {
                     // Whom it kills where it stands takes it no further.
@@ -376,6 +388,12 @@ impl<'a> Record<'a> {
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
         soon >= HOPELESS && 4 * soon > 3 * all
+    }
+
+    /// Whether ten games in a row from its moment were over before their first copy. None had other dice than the one before in anything that counts.
+    fn barren(&self, s: &State) -> bool {
+        const TIMES: usize = 10;
+        self.barren.get(&moment(s)).is_some_and(|n| *n >= TIMES)
     }
 
     /// Whether line after line from its level comes to nothing.
@@ -647,10 +665,18 @@ fn chosen(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state);
+    let fresh = |p: &Point<State>| !record.barren(&p.state);
+    let leads = |p: &Point<State>| {
+        fresh(p) && !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state)
+    };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
+        // Any other is better than one that no life comes to a copy from.
+        .or_else(|| {
+            let emptied = record.ready().any(|(_, p)| !fresh(p));
+            emptied.then(|| record.best(line, |_, p| fresh(p))).flatten()
+        })
         // What shut the way on the first level may be the hero's own doing: a Samurai stood between two boulders in 133 lines, and each went on
         // from a save of that. The first save there is from before it.
         .or_else(|| {

@@ -507,7 +507,12 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let up = higher || arrived && after.depth() < before.depth();
-    let gained = climbs && (goal.is_some() || owed || freed || up && !after.pressed(1));
+    // But not dazed with next to no HP, if a save with the Amulet is there already: such a hero can neither zap itself nor choose a body, and a Caveman
+    // began over 1,000 lives from one of those.
+    let own = after.hero.form.map_or(0, |_| after.hero.own_hp().0);
+    let dazed = after.hero.is(Conditions::ASTRAY) && after.hero.hp + own < 20;
+    let spent = climbs && dazed && after.course.kept.is_some();
+    let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
     if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {

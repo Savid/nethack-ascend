@@ -3033,6 +3033,60 @@ fn who_died_beside_the_crowd_on_the_astral_plane_lands_there_anew() {
     assert_eq!(race.restore(&run, GameId(10)).expect("a save").point, PointId(2));
 }
 
+/// A Caveman's saves with the Amulet: twelve lives from the first were over in a second, and all from the second before their first copy, over 1,000 of
+/// them. After ten of those the first has its turn again.
+#[test]
+fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
+    let stood = |level, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(1, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached.insert(Goal::Amulet);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let saves = [stood(21, 9000), stood(20, 9007)];
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let dies = |id: u32, copies: u64, secs: u64| {
+        let mut line = game(saves[id as usize - 1].clone(), 1, 1);
+        line.origin = Origin::Restored {
+            point: PointId(id),
+            after: None,
+        };
+        line.ended = Some(Duration::from_secs(secs));
+        Arc::make_mut(&mut line.state).course.tries += copies;
+        line
+    };
+    let race = race(&NO_WISHSCUM);
+    let mut run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: (1..=12).map(|n| (GameId(n), dies(1, 5, 1))).collect(),
+        points: BTreeMap::from([(PointId(1), point(&saves[0])), (PointId(2), point(&saves[1]))]),
+    };
+    let mut from = Vec::new();
+    for n in 12..23 {
+        from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
+        run.games.insert(GameId(n + 1), dies(2, 0, 50));
+    }
+    assert_eq!(from[..10], [2; 10]);
+    assert_eq!(from[10], 1);
+}
+
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
 /// comes to a Castle made anew. With none it goes on where it stands.
 #[test]
