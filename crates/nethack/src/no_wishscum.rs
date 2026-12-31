@@ -13,6 +13,7 @@ pub mod jump;
 pub mod lake;
 pub mod live;
 pub mod loot;
+pub mod orcus;
 pub mod past;
 pub mod quest;
 pub mod ready;
@@ -275,6 +276,9 @@ pub struct Notes {
     /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
     #[serde(default)]
     pub town: Option<u8>,
+    /// Whether it told what it held as it had the Amulet.
+    #[serde(default)]
+    pub bears: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,

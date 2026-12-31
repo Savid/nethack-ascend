@@ -4,13 +4,14 @@
 //! all the way. A copy the Amulet was stolen from is never played.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::leads;
 use crate::legs::planes::to_astral;
@@ -20,7 +21,7 @@ use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{back, drink_letter, take_out, take_portal};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{brawl, flee, jump, shape};
+use crate::no_wishscum::{brawl, flee, jump, orcus, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
@@ -487,6 +488,72 @@ const TOWN: u8 = 10;
 fn town(s: &State) -> Option<u8> {
     let named = s.dungeon.special("orcus").map(|p| p.level);
     named.or(s.found.town)
+}
+
+/// The levels that may be his town, for one that knows nobody of those. Its stairs down lie on one of four squares, and those up at the other end, where
+/// whoever falls or leaps into it comes down too (`orcus.lua`). No level of the Wizard's Tower is one, and none that nobody has seen is ruled out.
+pub fn towns(s: &State) -> Vec<u8> {
+    const DOWN: [Square; 4] = [
+        Square::new(14, 4),
+        Square::new(14, 18),
+        Square::new(66, 4),
+        Square::new(66, 18),
+    ];
+    let (west, east) = (|q: Square| q.x <= 12, |q: Square| q.x >= 68);
+    let told = |l: &Level| {
+        let ends = |up: bool| l.stairs.iter().filter(move |w| w.up == up && !w.ladder).map(|w| w.at);
+        ends(false)
+            .find(|q| DOWN.contains(q))
+            .ok_or(ends(false).next().is_some())
+    };
+    let may = |l: &Level| {
+        let ups: Vec<Square> = l.stairs.iter().filter(|w| w.up && !w.ladder).map(|w| w.at).collect();
+        let at = |ends: &dyn Fn(Square) -> bool| ups.is_empty() || ups.iter().any(|q| ends(*q));
+        match told(l) {
+            Ok(down) if down.x < 40 => at(&east),
+            Ok(_) => at(&west),
+            Err(other) => !other && at(&|q| west(q) || east(q)) && (west(l.entry) || east(l.entry)),
+        }
+    };
+    let tower = |level: u8| {
+        let place = Place::new(Branch::Gehennom, level);
+        let mut firsts = s.dungeon.first_towers().peekable();
+        let sure = firsts.peek().is_some() && firsts.all(|f| (f..f + 3).contains(&level));
+        sure || s.dungeon.seems_tower(place)
+    };
+    if let Some(level) = town(s) {
+        return vec![level];
+    }
+    let mut all = Vec::new();
+    for level in (TOWN..TOWN + 6).filter(|l| !tower(*l)) {
+        match s.dungeon.level(Place::new(Branch::Gehennom, level)) {
+            None => all.push((level, false)),
+            Some(l) if l.special.is_empty() && may(l) => all.push((level, told(l).is_ok())),
+            Some(_) => {}
+        }
+    }
+    // Of 40 heroes one knew of stairs down a square beside the true ones alone.
+    let beside = |l: &&Arc<Level>| {
+        let downs = l.stairs.iter().filter(|w| !w.up).map(|w| w.at);
+        let may =
+            l.place.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&l.place.level) && l.special.is_empty();
+        may && !tower(l.place.level) && downs.into_iter().any(|q| DOWN.iter().any(|d| d.dist(q) <= 1))
+    };
+    if all.is_empty() {
+        return s
+            .dungeon
+            .levels()
+            .find(beside)
+            .map(|l| l.place.level)
+            .into_iter()
+            .collect();
+    }
+    // Stairs down on such a square are chance on hardly any other level.
+    let sure: Vec<u8> = all.iter().filter(|(_, sure)| *sure).map(|(l, _)| *l).collect();
+    match sure[..] {
+        [one] => vec![one],
+        _ => all.into_iter().map(|(l, _)| l).collect(),
+    }
 }
 
 /// Whether it stands above Orcus' town, by where that may be if nobody has seen it.
@@ -1196,12 +1263,27 @@ pub async fn unwards(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if g.state.found.lorded == Some((here, false)) || !warded(&g.state, depth) {
         return Ok(false);
     }
+    slays(g).await
+}
+
+/// The same for whichever is up there. Says whether it did something.
+pub async fn slays(g: &mut Game) -> Result<bool, Halt> {
+    let here = g.state.hero.place;
+    if g.state.found.lorded == Some((here, false)) {
+        return Ok(false);
+    }
     g.state.found.lorded = Some((here, true));
     let went = through(g).await?;
     if !went {
         g.state.found.lorded = Some((here, false));
     }
     Ok(went)
+}
+
+/// Forgets what came of that on this level.
+pub fn forgets_lord(s: &mut State) {
+    s.found.lorded = None;
+    s.clears_dud(PAST);
 }
 
 /// Whether the hero saw one that is hostile and lives on the level right above it, at `depth`.
@@ -1217,6 +1299,8 @@ pub fn warded(s: &State, depth: i16) -> bool {
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const EACH: usize = 64;
+    /// The sets of a hero that has yet to get the Amulet.
+    const FIRST: usize = 4;
     /// How many more sets it may look on for a better one.
     const KEPT: usize = 2;
     let s = &g.state;
@@ -1247,6 +1331,10 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let here = s.hero.place;
     // On its way to the Wizard it wants him dead, and nothing further up.
     let climbs = s.pack.relics().amulet;
+    // Before the ritual he is worth neither its last charge nor more than a minute.
+    let errand = s.found.stale.errand.begun.filter(|_| s.found.stale.errand.on());
+    let had = s.pack.charges(Kind::WAN_POLYMORPH);
+    let suit = s.pack.armor(Slot::Suit).is_some();
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
@@ -1264,13 +1352,16 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
         let there = s.hero.place == here || !climbs && s.hero.place == above;
         let back = there && hale && (s.pack.relics().amulet || !climbs);
+        let left = s.pack.charges(Kind::WAN_POLYMORPH) > 0 || had == 0 || s.charges();
+        let back = back && (errand.is_none() || left);
         if t.out.is_ok() && !t.died() && slain && back {
             // Whoever stood beside it up there came down with it.
             let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
             // A dragon keeps its body, which has no hands for a wand and is slow, and those by his stairs had it in some turns. A cockatrice is
             // soon itself again.
             let hp = match s.hero.form {
-                Some(Form::Dragon) => s.hero.hp / 2,
+                // It bursts the suit that it wears too, which the hero wants for all that is ahead before the ritual.
+                Some(Form::Dragon) => s.hero.hp / 2 - if suit && errand.is_some() { 100 } else { 0 },
                 Some(Form::Cockatrice) => s.hero.own_hp().0,
                 _ => s.hero.hp,
             };
@@ -1287,7 +1378,10 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         Verdict::Never
     };
     let (mut best, mut since) = (None, 0);
-    for n in 0..SETS {
+    for n in 0..if errand.is_some() { FIRST } else { SETS } {
+        if errand.is_some_and(|begun| g.past(begun, orcus::LONG)) {
+            break;
+        }
         let set = g.copies_from(n * EACH, EACH, PAST, move |i, c| {
             Box::pin(async move {
                 c.copy = true;
