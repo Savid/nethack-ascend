@@ -1643,6 +1643,23 @@ fn armor_leaves_two_sheets_for_what_frees_a_relic() {
     assert_eq!(s.withholds(), 0, "those that charge are paper enough");
 }
 
+/// A Samurai with a sword for both hands came to the Valley with a shield in the pack.
+#[test]
+fn a_light_shield_goes_before_a_weapon_for_both_hands_with_the_wand() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Samurai;
+    let sword = Kind::named("two-handed sword").expect("a kind");
+    let shield = Kind::named("small shield").expect("a kind");
+    s.pack.items.push(item(sword, 1, Bless::Uncursed));
+    s.pack.items.push(item(shield, 1, Bless::Uncursed));
+    assert!(s.two_handed(), "before the wand it fights with the sword");
+    s.reached.insert(Goal::Wand);
+    assert!(!s.two_handed());
+}
+
 /// A Monk made armor of eight sheets, and had none left for what takes him down to the Book.
 #[test]
 fn armor_leaves_the_sheets_that_the_leaps_take() {
