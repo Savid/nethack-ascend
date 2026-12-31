@@ -300,7 +300,7 @@ impl State {
         let leapt = place.branch == Branch::Gehennom && place.level >= 8;
         let thin = self.blanks() < 3 && self.fills() == 0 && self.pack.charges(Kind::WAN_POLYMORPH) < 3;
         let held = self.pack.holds(Kind::SCR_GENOCIDE);
-        held || (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
+        held || (leapt || !self.has_say()) && (self.pack.relics().candelabrum || !thin)
     }
 
     /// Whether it may have cursed relics to free before the ritual.

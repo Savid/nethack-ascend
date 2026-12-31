@@ -72,8 +72,16 @@ impl State {
         self.found.slow >= 2 || self.invoked() || !stuck(Slot::Cloak) && !stuck(Slot::Suit)
     }
 
-    /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
+    /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it. A vampire puts
+    /// none of silver on: an Archeologist's lives went on for four minutes from saves in that body, and each took the ring for his next one.
     pub fn chooses(&self) -> bool {
+        const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+        let sears = |i: &Item| i.kind == CONTROL && self.sears(i);
+        self.has_say() && (self.pack.wearing(CONTROL) || !self.pack.all().any(sears))
+    }
+
+    /// The same in any body: whether it has that ring, and nothing cursed keeps it off.
+    pub fn has_say(&self) -> bool {
         const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
         let p = &self.pack;
         // Nothing takes it past a cursed weapon for two hands, or a cursed ring beside a cursed weapon, but a scroll.
@@ -84,11 +92,28 @@ impl State {
         p.ring(CONTROL) && (p.wearing(CONTROL) || !p.ring_hand().is_some_and(bound) || p.all().any(lifts))
     }
 
+    /// The body that it takes for this one. A ring of silver falls off whoever becomes a vampire (`polyself.c` `polymon`, `artifact.c`
+    /// `retouch_equipment`), so one whose bodies hang on such a ring takes a flayer's, which has hands and wings as well, or a lich's where that would eat
+    /// its own kind.
+    pub fn takes_for(&self, form: Form) -> Form {
+        const BOTH: [Kind; 2] = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        let falls = |i: &Item| BOTH.contains(&i.kind) && i.silver_ring();
+        if form != Form::Vampire || !self.pack.all().any(falls) {
+            return form;
+        }
+        let kin = self.in_branch(Branch::Quest) || self.at_castle() || self.eats_kin();
+        if kin && !self.cannibal() {
+            Form::Lich
+        } else {
+            Form::Flayer
+        }
+    }
+
     /// Whether copies find it another body for no charge: a ring of polymorph changes whoever wears it 1 turn in 100 (`allmain.c`), and with the one of
     /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed());
+        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed() && !self.sears(i));
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
@@ -668,6 +693,7 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
 /// its HP are gone. What sickens or slimes the hero is cured first, by a body that ends it. Says whether it changed.
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
+    let form = s.takes_for(form);
     if s.hero.form == Some(form) && !s.hero.is(ILL) {
         return Ok(false);
     }
@@ -992,6 +1018,7 @@ const BECOMES: &str = "Become what kind of monster";
 /// turns.
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
+    let form = s.takes_for(form);
     let ill = s.hero.is(ILL);
     // Nothing can hold an elemental inside of it.
     let shut = s.view.engulfed && form != Form::Air;
@@ -1015,6 +1042,10 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     let chooses = s.chooses();
+    // A vampire that cannot touch its ring has it again as soon as that body ends.
+    if !chooses && s.has_say() {
+        return Ok(false);
+    }
     if g.copy {
         return if chooses { zap(g, form).await } else { Ok(false) };
     }
@@ -1372,6 +1403,7 @@ pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
 /// before it asks again (`makemon.c` `mkclass_poly`). It asks five times at the most.
 pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     let s = &c.state;
+    let form = s.takes_for(form);
     let able = s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
@@ -1509,7 +1541,7 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     g.answer(ASKS, format!(r"{body}\r")).await
 }
 
-/// Puts on the ring that lets it say what to become, if it has one. Says whether that is on, or there is none.
+/// Puts on the ring that lets it say what to become, if it has one. Says whether that is on, or there is none that would go on in any body.
 async fn steer(g: &mut Game) -> Result<bool, Halt> {
     const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
     if g.state.chooses() && !g.state.pack.wearing(CONTROL) {
@@ -1518,7 +1550,7 @@ async fn steer(g: &mut Game) -> Result<bool, Halt> {
             on => on?,
         }
     }
-    Ok(g.state.pack.wearing(CONTROL) || !g.state.chooses())
+    Ok(g.state.pack.wearing(CONTROL) || !g.state.has_say())
 }
 
 /// Zaps itself and says what it is to be, after so many Kops. Says whether it zapped.
@@ -1622,7 +1654,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
     let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);
-    let Some(step) = step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && untried) else {
+    let Some(step) = step.filter(|_| calm && charged && !s.has_say() && !rings.is_empty() && untried) else {
         return Ok(false);
     };
     let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
@@ -2236,7 +2268,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
     let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    let spare = !s.has_say() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     // The ring of polymorph keeps it an arch-lich that nothing there ends: a Ranger with the Castle's wand waited before the leader for 24,000 turns, and
     // grew one level by what came by. The zap ends any body and makes a new hero all the same (`polyself.c` `polyself`).
     let bare = s.hero.form.is_none() || s.unlet() && s.hero.form.is_some_and(Form::hands);

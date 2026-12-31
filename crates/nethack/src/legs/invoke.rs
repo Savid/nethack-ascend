@@ -366,8 +366,7 @@ impl State {
     pub fn takes_bound(&self) -> bool {
         let bound = self.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
         let silver = bound.is_some_and(|i| i.kind == Kind::BELL_OF_OPENING);
-        let shuns = self.hero.lycanthrope || self.hero.form == Some(Form::Vampire);
-        !silver || !shuns || square(self) == Some(self.hero.at)
+        !silver || !self.hero.shuns_silver() || square(self) == Some(self.hero.at)
     }
 }
 
