@@ -674,6 +674,94 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     }
 }
 
+/// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
+/// life, and on the Planes of nothing, as the Amulet's warmth is needed there. One that does so in the pack is left there.
+#[test]
+fn a_hero_wears_the_relic_that_keeps_magic_off() {
+    let item = |id, letter, kind: Kind, name: &str, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Blessed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: name.contains("named the").then_some(nethack::state::Artifact::Quest),
+        of: None,
+        worn,
+        name: name.to_owned(),
+        contents: Vec::new(),
+    };
+    let eye = || {
+        item(
+            1,
+            'e',
+            Kind::AMULET_OF_ESP,
+            "an amulet named the Eye of the Aethiopica",
+            Worn::default(),
+        )
+    };
+    let saves = || {
+        item(
+            2,
+            's',
+            Kind::AMULET_OF_LIFE_SAVING,
+            "an amulet of life saving",
+            Worn::AMULET,
+        )
+    };
+    let amulet = || item(3, 'y', Kind::AMULET_OF_YENDOR, "the Amulet of Yendor", Worn::default());
+    let mace = || item(4, 'm', Kind::MACE, "a mace named the Sceptre of Might", Worn::default());
+    let card = || {
+        item(
+            5,
+            'c',
+            Kind::CREDIT_CARD,
+            "a card named the Platinum Yendorian Express Card",
+            Worn::default(),
+        )
+    };
+    let (deep, high, air) = (
+        Place::new(Branch::Gehennom, 9),
+        Place::new(Branch::Doom, 20),
+        Place::new(Branch::Planes, 2),
+    );
+    for (place, items, first) in [
+        (deep, vec![eye(), saves()], Some(r"RPe\e")),
+        (high, vec![eye(), saves()], None),
+        (high, vec![eye()], Some(r"Pe\e")),
+        (air, vec![eye(), amulet()], None),
+        (deep, vec![mace()], Some(r"wm\e")),
+        (deep, vec![card()], None),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.place) = (16, 16, place);
+        s.view.status = Some(Default::default());
+        s.reached.insert(Goal::Wand);
+        s.pack.items = items;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::warded(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        let keys = asked.as_ref().and_then(|a| a["keys"].as_str());
+        assert_eq!(keys, first, "{place:?}");
+    }
+}
+
 /// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
 /// that is closed first. An answer to a question goes to that question.
 #[test]
