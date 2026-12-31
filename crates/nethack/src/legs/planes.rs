@@ -10,7 +10,7 @@ use std::sync::{Arc, PoisonError};
 
 use crate::conduct::Conduct;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, CELLS, Dir, ROWS, Square};
+use crate::geom::{Branch, CELLS, Dir, Square};
 use crate::guard::prayer_heard;
 use crate::legs::climb::{self, by_stairs, drink_one, to_top};
 use crate::look::{self, find_traps};
@@ -375,19 +375,6 @@ const CHANGES: u8 = 8;
 /// How often a copy zaps an empty wand of polymorph beside Earth's portal.
 const STRAINS: usize = 12;
 
-/// What a moment on Air's top or bottom row counts for less than one inside, in steps: as much as half of its HP.
-const RIM: u32 = 10;
-
-/// Air's top and bottom rows, where nothing holds what flies up and five foes beside it are enough to shut it in: heroes there had all their HP and
-/// moved no more, and stood there for more than half of the time that all had on Air. Others are gone over in a turn or two on the way round a crowd.
-pub fn rim(s: &State) -> Vec<Square> {
-    if !s.ruleset.finds_gear || s.depth() != AIR {
-        return Vec::new();
-    }
-    let edge = |q: &Square| q.y == 0 || usize::from(q.y) == ROWS - 1;
-    (0..CELLS).map(Square::of_cell).filter(edge).collect()
-}
-
 /// How often a copy tries its rings on.
 const DRESSED: u8 = 4;
 
@@ -576,10 +563,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         } else {
             marks.len() as u32
         };
-        let edge = rim(&g.state);
-        let shut = !inside && edge.contains(&at);
-        let far = if shut { RIM } else { 0 };
-        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest + far).await?;
+        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
         // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
         // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
         // dizzy: some copy gets the last charge out. An elemental goes blind, and finds the portals by where copies walked.
@@ -674,23 +658,19 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let feels = g.state.ruleset.finds_gear || g.state.hero.form == Some(Form::Air);
         stands = if left == Some(at) { stands + 1 } else { 0 };
         if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || g.state.view.messages.iter().any(blocked)) {
-            let mut near: Vec<(Dir, Square)> = at.around().filter(|(_, q)| !shut || !edge.contains(q)).collect();
+            let mut near: Vec<(Dir, Square)> = at.around().collect();
             near.sort_by_key(|(_, s)| s.dist(to));
             let nth = (t.index + g.log().len()) % 4;
             if let Some((dir, _)) = near.get(nth) {
-                // A step at one that it doesn't see is a turn lost, and a blow is none.
-                if nth == 0 || shut && t.index.is_multiple_of(2) {
-                    strike(g, *dir, 2).await?;
-                } else {
-                    step(g, dir.key().to_string()).await?;
+                match nth {
+                    0 => strike(g, *dir, 2).await?,
+                    _ => step(g, dir.key().to_string()).await?,
                 }
                 continue;
             }
         }
         left = Some(at);
-        // Every other copy goes round a crowd inside of the level, or through it. The way over the edge is the shorter one for the rest.
-        let avoid = if t.index % 2 == 1 { edge } else { Vec::new() };
-        advance(g, to, g.state.way(&avoid), idle).await?;
+        advance(g, to, g.state.way(&[]), idle).await?;
     }
     // It went through by its one step to that square, or somewhere on the way there, which is for whoever comes back to this plane. Nobody saw the
     // portal itself.
