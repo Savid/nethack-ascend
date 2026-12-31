@@ -20,10 +20,10 @@ use nethack::legs::planes::{self, Tunnels};
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
-use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
 use nethack::no_wishscum::trek;
 use nethack::no_wishscum::vain::DOWN_FIRST;
+use nethack::no_wishscum::{jump, past};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
@@ -3479,6 +3479,36 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
         line.ended = Some(Duration::from_secs(50));
         run.games.insert(GameId(2), line);
         assert_eq!(race.restore(&run, GameId(2)).expect("a point").point, second);
+    }
+}
+
+/// A Priest came to the Sanctum blind, with a scroll of teleportation that he never read, for 364 seconds.
+#[test]
+fn a_blind_lich_teleports_by_its_scroll_and_a_confused_one_does_not() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: dungeon(1, 0),
+        ..State::default()
+    };
+    let place = Place::new(Branch::Planes, 1);
+    let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    known["met"][0]["special"] = "astral".into();
+    known["met"][0]["place"] = serde_json::to_value(place).expect("a place");
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    (s.hero.place, s.hero.form) = (place, Some(Form::Lich));
+    s.view.status = Some(Status::default());
+    let scroll = Item {
+        letter: Some('v'),
+        ..item(Kind::SCR_TELEPORTATION, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![scroll];
+    for (conditions, reads) in [
+        (Conditions(0), true),
+        (Conditions::BLIND, true),
+        (Conditions::CONFUSED, false),
+    ] {
+        s.hero.conditions = conditions;
+        assert_eq!(jump::blinks(&s), reads, "{conditions:?}");
     }
 }
 
