@@ -1531,6 +1531,21 @@ fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {
     assert_eq!((s.depth(), past::gathers(&s)), (-1, true), "on Earth");
 }
 
+/// A lich cursed a Priest's candles when all of his paper had gone into armor.
+#[test]
+fn armor_leaves_two_sheets_for_what_frees_a_relic() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert_eq!(s.withholds(), 2);
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Cursed));
+    assert_eq!(s.withholds(), 2, "a cursed one frees nothing");
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert_eq!(s.withholds(), 1);
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
