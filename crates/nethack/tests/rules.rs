@@ -2346,6 +2346,36 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&s), "with none left");
 }
 
+/// Orcus follows a hero that he stands beside, and a copy that he came up with is none to play.
+#[test]
+fn a_copy_that_orcus_comes_up_with_rises_in_vain() {
+    let mut town = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: dungeon(1, 0),
+        ..State::default()
+    };
+    (town.hero.hp, town.hero.hp_max, town.hero.at) = (90, 90, Square::new(20, 10));
+    town.hero.place = Place::new(Branch::Gehennom, 13);
+    town.found.town = Some(13);
+    let up = |at: Option<Square>| {
+        let mut s = town.clone();
+        s.hero.place.level = 12;
+        s.view.monsters.extend(at.map(|at| Monster {
+            species: Some(Species::ORCUS),
+            name: "Orcus".to_owned(),
+            glyph: '&',
+            at,
+            mood: Mood::Hostile,
+            still: false,
+        }));
+        s
+    };
+    let beside = up(Some(Square::new(21, 10)));
+    assert!(climb::trailed(&town, &beside));
+    assert!(!climb::trailed(&town, &up(None)), "left behind");
+    assert!(!climb::trailed(&beside, &beside), "on one level");
+}
+
 /// With two potions one is drunk where three sets of copies or three lives came to nothing, with or without the ring that chooses bodies.
 #[test]
 fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
