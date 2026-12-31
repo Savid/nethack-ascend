@@ -633,6 +633,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut stayed: BTreeMap<String, u32> = BTreeMap::new();
     let near = AtomicUsize::new(0);
     let barren = |sets: usize| NEAR * near.load(Ordering::Relaxed) < sets * COPIES;
     let mut judge = |t: &Tried<Option<Step>>| {
@@ -660,6 +661,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             }
         );
         *fates.entry(end).or_default() += 1;
+        if let Some(said) = &s.found.stayed {
+            *stayed.entry(said.clone()).or_default() += 1;
+        }
         if t.died() || !lifts {
             return Verdict::Never;
         }
@@ -717,7 +721,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         g.replay(log).await?;
     }
     let took = g.clock.now().saturating_sub(began);
-    tracing::info!(went, sets, barren, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    tracing::info!(went, sets, barren, ?took, ?fates, ?stayed, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     // Those that nobody came near by have no way there, and the next lives go without them till there is more to teleport by.
     if !went && barren {
         g.state.gives_up(DOWN_FIRST, true);
