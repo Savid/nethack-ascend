@@ -200,10 +200,15 @@ impl State {
         let stacks = self.stacks();
         let n = stacks.iter().copied().max().unwrap_or(0).min(MOST);
         // A Samurai with a xorn at him laid them down in 298 copies that died of it.
-        if !zaps || n < LEAST || self.pressed(2) || self.found.flown.max(self.found.brewed) >= VAIN {
+        if !zaps || n == 0 || self.pressed(2) || self.found.flown.max(self.found.brewed) >= VAIN {
             return None;
         }
         let lacks = self.lacks_way();
+        if n < LEAST {
+            // One sheet makes what goes with the one that it holds.
+            let mut pair = PAIR.into_iter().filter(|k| lacks.contains(k));
+            return pair.next().filter(|_| pair.next().is_none()).map(|k| (k, 1, 1));
+        }
         if let Some(kind) = PAIR.iter().rev().find(|k| stacks.len() == 1 && lacks.contains(k)) {
             // The last sheet is for the other of the two.
             let both = PAIR.iter().all(|k| lacks.contains(k));
