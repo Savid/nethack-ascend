@@ -604,13 +604,15 @@ impl State {
         self.grants() && !self.found.charged && self.found.wished && self.fills_wands()
     }
 
-    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it. Stumps are none, but beside the square those are that burn for the
-    /// three turns that it takes: a Barbarian began 40 lives from saves whose seven candles had some turns left, one of them a single one.
+    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it. Stumps are none: a Barbarian began 98 lives from saves whose candles
+    /// had 30 turns left or fewer, 27 of them where it was one. Without the Book none of 106 lives from saves with 40 or fewer came by it, and 67 of 333
+    /// did from saves with more than 150. On the square's level those are enough that burn for the three turns that the ritual takes.
     pub fn candled(&self) -> bool {
-        const STUMP: i64 = 15;
-        const RITUAL: i64 = 5;
-        let there = self.dungeon.vibrating() == Some(self.hero.place);
-        let least = if there { RITUAL } else { STUMP };
+        let least = match () {
+            () if self.dungeon.vibrating() == Some(self.hero.place) => 5,
+            () if self.pack.relics().book => 15,
+            () => 40,
+        };
         let burns = |i: &Item| self.wick(i) > least;
         let loose = self.pack.sum(|i| i.candle() && burns(i));
         let stick = self.pack.find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION);
