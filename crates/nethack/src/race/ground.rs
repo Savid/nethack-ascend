@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::kit::{Goal, Phase};
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
@@ -500,6 +500,16 @@ impl<'a> Record<'a> {
             // Nor does it go again where they waited for a sight in vain.
             let games = self.run.games.values();
             games.for_each(|g| state.found.sweep.learns(&g.state.found.sweep));
+        }
+        // On its way up it goes round where others died, if it can.
+        if state.ruleset.finds_gear && state.pack.relics().amulet {
+            let mut ends: BTreeMap<&str, Vec<Square>> = BTreeMap::new();
+            let died = |g: &&Line<State>| matches!(g.end, Some(End::Died(_))) && g.state.pack.relics().amulet;
+            for g in self.run.games.values().filter(died) {
+                ends.entry(level(&g.state)).or_default().push(g.state.hero.at);
+            }
+            let dungeon = Arc::make_mut(&mut state.dungeon);
+            ends.iter().for_each(|(id, lives)| dungeon.mourns(id, lives));
         }
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;

@@ -55,6 +55,8 @@ const SWAP: u32 = 10;
 const SHORE: u32 = 5;
 const TRAP: u32 = 8;
 const BAD_TRAP: u32 = 40;
+/// A step where several lives of the hero ended.
+const DEADLY: u32 = 10;
 
 impl Way<'_> {
     /// What a trap on the way adds, `None` for one never stepped on.
@@ -135,7 +137,8 @@ impl Way<'_> {
                 SHORE
             } else {
                 0
-            };
+            }
+            + if level.deadly(to) { DEADLY } else { 0 };
         Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
     }
 }
