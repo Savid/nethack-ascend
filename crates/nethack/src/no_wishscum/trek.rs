@@ -322,14 +322,21 @@ async fn strike_up(g: &mut Game) -> Result<(), Halt> {
     let begun = g.state.hero.turn;
     while sunk(&g.state) && g.state.hero.turn < begun + TURNS {
         let (s, at, turn) = (&g.state, g.state.hero.at, g.state.hero.turn);
-        let dry = |q: Square| s.level().is_some_and(|l| l.terrain(q) == Terrain::Floor);
+        let dry = |q: Square| {
+            let ground = |l: &Level| matches!(l.terrain(q), Terrain::Floor | Terrain::Ice | Terrain::Stairs);
+            s.level().is_some_and(ground)
+        };
         let foe = |q: Square| s.monster_at(q).is_some_and(|m| !s.spare(m));
         // It sees who swims beside it, and nobody on the shore.
-        let aims: Vec<(Dir, bool)> = at
-            .around()
-            .filter(|(_, q)| dry(*q) || foe(*q))
-            .map(|(d, q)| (d, dry(q)))
-            .collect();
+        let mut beside: Vec<(Dir, Square)> = at.around().filter(|(_, q)| dry(*q) || foe(*q)).collect();
+        // Either side of a wall of water may be dry, and with the Amulet the stairs up are on one.
+        let walled = s.underfoot() == Terrain::WaterWall && s.pack.relics().amulet;
+        let up = s.level().filter(|_| walled).and_then(|l| Some((l, l.up()?)));
+        if let Some((level, up)) = up {
+            let reach = Reach::new(level, up, &s.way(&[]));
+            beside.sort_by_key(|(_, q)| reach.cost(*q).unwrap_or(u32::MAX));
+        }
+        let aims: Vec<(Dir, bool)> = beside.into_iter().map(|(d, q)| (d, dry(q))).collect();
         let swims = Way {
             wet: true,
             ..Way::default()
@@ -350,8 +357,12 @@ async fn strike_up(g: &mut Game) -> Result<(), Halt> {
             if !sunk(&g.state) {
                 break;
             }
-            let empty = |m: &String| m.contains("attack nothing") || m.contains("attack the water");
-            if !g.state.view.messages.iter().any(empty) {
+            let says = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+            // One blow in three goes astray down there and tells nothing (`mkmaze.c` `water_friction`).
+            if says("turbulence affects") {
+                continue;
+            }
+            if !says("attack nothing") && !says("attack the water") {
                 held += 1;
             } else if dry {
                 free = free.or(Some(dir));

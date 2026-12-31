@@ -2096,6 +2096,51 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// A Samurai whose gold was gone died of Asmodeus 76 times, each time from a save without any, and one of the same climb had it.
+#[test]
+fn a_line_that_asmodeus_ends_goes_back_to_a_save_with_gold() {
+    let climber = |level, turn, gold| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            amulet_at: Some(50),
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max, s.hero.turn) = (22, 200, 200, turn);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if gold > 0 {
+            s.pack.items.push(item(Kind::GOLD_PIECE, gold, Bless::Uncursed));
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (rich, poor) = (climber(11, 100, 208), climber(5, 200, 0));
+    let from = |deaths: u32| {
+        let line = |n| {
+            let mut line = game(poor.clone(), 1, 1);
+            line.end = Some(End::Died("killed by invisible Asmodeus".to_owned()));
+            (GameId(n), line)
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=deaths).map(line).collect(),
+            points: BTreeMap::from([(PointId(1), point(&rich)), (PointId(2), point(&poor))]),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(deaths)).expect("a save").point
+    };
+    assert_eq!(from(3), PointId(1));
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
@@ -4028,6 +4073,57 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
         }
         assert_eq!(s.spares_cure(), spares, "{bell:?} {scrolls}");
     }
+}
+
+/// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
+/// before it does anything else, and is saved elsewhere.
+#[test]
+fn an_arch_lich_in_a_wall_of_water_is_under_water() {
+    let at = Square::new(25, 13);
+    let lich_among = |walls: fn(Square) -> bool| {
+        let land: Vec<String> = (0..CELLS)
+            .map(|c| format!("[{c},{},1]", if walls(Square::of_cell(c)) { 48 } else { 19 }))
+            .collect();
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":12,"dep":38}}"#, at.x, at.y);
+        s.take(view(
+            1,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s.hero.form = Some(Form::Lich);
+        (s.hero.hp, s.hero.hp_max) = (110, 110);
+        s
+    };
+    let mut alone = lich_among(|q| q == Square::new(25, 13));
+    assert!(alone.submerged());
+    alone.hero.form = None;
+    assert!(!alone.submerged());
+    let mut maze = lich_among(|q| q.x == 25);
+    maze.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(maze.submerged());
+    // A xorn with the Amulet goes through on purpose.
+    maze.hero.form = Some(Form::Xorn);
+    assert!(!maze.submerged());
+}
+
+/// A harp that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
+#[test]
+fn a_harp_that_only_twangs_is_known_for_a_plain_one() {
+    let harp = Item {
+        id: 7,
+        name: "a harp".to_owned(),
+        ..item(Kind::MAGIC_HARP, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.pack.items.push(harp);
+    s.take(says(1, "Your harp produces very attractive music."));
+    assert!(s.found.toneless.is_empty());
+    s.take(says(2, "Your harp produces a lilting melody."));
+    assert!(s.found.toneless.contains(&7));
 }
 
 /// What nobody named tells itself by the words of who fumbles, and comes off again.
