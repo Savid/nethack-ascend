@@ -96,17 +96,25 @@ pub async fn withdraw(g: &mut Game) -> Result<bool, Halt> {
     Ok(!g.state.on_level(Place::new(Branch::Vlad, 1)))
 }
 
-/// Leaps out of the tower where a crowd stands about it and nothing is left to do there. A Barbarian with his candles and the throne's wish stood among
+impl State {
+    /// Whether a crowd keeps it in Vlad's Tower: close about it, or as its last way out of there came to nothing. In rock that a xorn went into none comes
+    /// near, and a Healer stood in it for 140 s with three leaps unread, while all that went for the stairs died.
+    pub fn hemmed(&self) -> bool {
+        const CROWD: usize = 3;
+        self.foes_in(2).count() >= CROWD || self.found.hemmed == Some(self.hero.place)
+    }
+}
+
+/// Leaps out of the tower where a crowd keeps it in and nothing is left to do there. A Barbarian with his candles and the throne's wish stood among
 /// Vlad's guards for 27 minutes, life after life, with such a scroll unread. It lands on the level above the tower's top. Says whether it left.
 pub async fn vault(g: &mut Game) -> Result<bool, Halt> {
-    const CROWD: usize = 3;
     /// The turns till it tries again what no copy did.
     const AGAIN: i64 = 20;
     const BALKED: usize = 3;
     let s = &g.state;
     let done = s.candled() && (s.found.throned.is_some() || !s.on_level(Place::new(Branch::Vlad, 1)));
     let lately = s.found.unleapt.is_some_and(|t| s.hero.turn < t + AGAIN);
-    let due = s.in_branch(Branch::Vlad) && s.bound_down() && done && s.foes_in(2).count() >= CROWD;
+    let due = s.in_branch(Branch::Vlad) && s.bound_down() && done && s.hemmed();
     let above = s.dungeon.depth(Place::new(Branch::Vlad, 1)) - 1;
     // The last one takes it from there to the Wizard, but where lives before this one came to nothing in the tower.
     let kept = if s.course.balked < BALKED { 1 } else { 0 };
