@@ -788,6 +788,33 @@ fn what_fell_off_it_is_known_by_a_name_cut_short() {
     }
 }
 
+/// A vampire was a bat for more turns than one try of its copies has, and as itself again it left its boots there.
+#[test]
+fn a_vampire_takes_up_what_fell_off_the_bat_before() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.form) = (20, 60, Some(Form::Vampire));
+    s.view.status = Some(Default::default());
+    (s.hero.place, s.hero.at) = (Place::new(Branch::Doom, 1), Square::new(12, 8));
+    s.found.shed = Some((s.hero.place, s.hero.at, vec!["+3 pair of hard shoes".to_owned()]));
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+    let _ = block_on(nethack::no_wishscum::shape::flitted(&mut g));
+    let world = machine.world.lock().expect("the world");
+    let asked = world
+        .asked
+        .iter()
+        .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+    let keys: Vec<Value> = asked.map(|a| a["keys"].clone()).collect();
+    assert!(keys.iter().any(|k| k == ","), "{keys:?}");
+}
+
 /// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
 /// life, and on the Planes of nothing, as the Amulet's warmth is needed there. One that does so in the pack is left there.
 #[test]

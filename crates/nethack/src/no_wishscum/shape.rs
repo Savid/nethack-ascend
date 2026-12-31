@@ -492,6 +492,10 @@ async fn flit(g: &mut Game) -> Result<(), Halt> {
 pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     const TURNS: usize = 6;
     let climbs = c.state.pack.relics().amulet;
+    // What falls off it on the stairs down lies on the level below, one piece in three.
+    if !c.state.flits() {
+        aside(c, Form::Air).await?;
+    }
     let held = c
         .state
         .pack
@@ -508,10 +512,14 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
         }
         flit(c).await?;
     }
-    if climbs && !light || c.state.flits() {
+    if c.state.flits() {
         return Ok(());
     }
-    take_up(c, &had).await
+    if !climbs || light {
+        take_up(c, &had).await?;
+    }
+    // One that was still a bat after so many turns knows no more what it had on before the first of them.
+    regain(c).await.map(|_| ())
 }
 
 /// What it holds, by its number and name.
