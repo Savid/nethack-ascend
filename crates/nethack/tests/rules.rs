@@ -1258,6 +1258,31 @@ fn the_marks_of_a_cursed_scroll_of_gold_detection_are_told_but_for_gold() {
     assert_eq!(s.found.marked, Some((s.hero.place, vec![Square::new(7, 10)])));
 }
 
+/// A Monk tried to go up 24 times where a monster had put him beside the stairs, as nothing told him that there are none.
+#[test]
+fn stairs_that_the_game_denies_are_struck_off() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let (at, real) = (Square::new(30, 10), Square::new(31, 10));
+    let mut s = State::default();
+    let ways = [at, real].map(|q| format!(r#"{{"i":{},"up":1}}"#, q.cell()));
+    let land = [at, real].map(|q| format!("[{},{FLOOR}]", q.cell()));
+    let seen = format!(
+        r#""whole":1,"hero":{hero},"land":[{}],"ways":[{}]"#,
+        land.join(","),
+        ways.join(",")
+    );
+    s.take(view(5, &seen));
+    let ups = |s: &State| s.level().map(|l| l.ups()).unwrap_or_default();
+    let here = (s.hero.place, at);
+    s.view.messages = vec!["You climb up the stairs.".to_owned()];
+    assert!(!s.finds_none(here) && ups(&s).len() == 2);
+    s.view.messages = vec!["You can't go up here.".to_owned()];
+    // It was put elsewhere since.
+    assert!(!s.finds_none((s.hero.place, real)) && ups(&s).len() == 2);
+    assert!(s.finds_none(here));
+    assert_eq!(ups(&s), [real]);
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]

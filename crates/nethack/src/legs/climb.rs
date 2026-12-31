@@ -1613,7 +1613,13 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
 pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     let up = way_up(&g.state, t.index);
     if up == Some(g.state.hero.at) {
+        let here = (g.state.hero.place, g.state.hero.at);
         g.keys("<").await?;
+        // Whoever comes by stairs that somebody stands on is put beside them, and that square passes for them: a Monk tried one 24 times on Dlvl 36, in 49 s,
+        // with the stairs beside it.
+        if g.state.finds_none(here) {
+            return Ok(());
+        }
         // Asked on Dlvl 1.
         return g.answer("no return", "y").await.map(|_| ());
     }
