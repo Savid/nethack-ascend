@@ -836,9 +836,11 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !record.tired(&p.state)
                 && !record.flayed.contains(&id)
         };
-        let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
         let ahead =
-            |p: &Point<State>| ahead(p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state));
+            |id, p: &Point<State>| ahead(id, p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead = |id, p: &Point<State>| {
+            ahead(id, p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state))
+        };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
