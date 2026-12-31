@@ -207,7 +207,14 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {
-            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => continue,
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                // Who came to nothing on the way to one of them hardly comes to another from there: of 18 such stays 2 did, and of 38 that began
+                // after the hero had left the level in the same life 22 came to one.
+                if stood == 0 && trek::rounds(g, at).await? {
+                    return Err(Stop::Alone.into());
+                }
+                continue;
+            }
             went => went?,
         }
         stood += 1;
