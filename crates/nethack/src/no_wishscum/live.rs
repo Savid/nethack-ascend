@@ -533,7 +533,8 @@ pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
     let lines = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
         i / SLIPS
     } else if writes {
-        i
+        // Without the lines of its own life all that a Rogue without such a thing did after the ritual he did again in the next, turn by turn.
+        c.state.own_lines(i)
     } else {
         return Ok(false);
     };

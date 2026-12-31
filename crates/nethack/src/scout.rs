@@ -199,11 +199,11 @@ impl Trail {
             let named = !hurries && live::parted(g, self.waits.into()).await?;
             if named {
                 // It has its dice.
-            } else if hurries {
+            } else if hurries || lines.is_none() && g.state.fidgets() {
+                // Each life its own: a Tourist with the Amulet lived the same 28 seconds twice, since in a xorn's body her copies did what those of
+                // the life before had done, to the last request.
                 let nth = 13 * usize::from(g.state.course.nth);
                 dice::fidget(g, (usize::from(self.waits) + nth) % FEW).await?;
-            } else if lines.is_none() && g.state.fidgets() {
-                dice::fidget(g, self.waits.into()).await?;
             } else {
                 let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
                 g.play(lines.unwrap_or_else(|| Request::after((self.waits - 1) % dice::WAITS as u16, WAIT)))
@@ -224,7 +224,7 @@ impl Trail {
     }
 }
 
-/// How many ways a copy on a plane may come to other dice, at the cost of two moves.
+/// How many ways a copy on a plane, or in a body that cannot write, may come to other dice, at the cost of two moves.
 const FEW: usize = 90;
 
 /// Turns a copy must have lived past a moment for that to be a good one: less, and the hero is about to die there.
