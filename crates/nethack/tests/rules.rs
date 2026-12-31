@@ -2941,14 +2941,11 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
-/// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
-/// way there for ten minutes.
-#[test]
-fn no_copy_walls_up_a_corridor_of_the_castle() {
+/// What a hero on the Castle's bank sees: the moat, the walls and the bank, but for one square of a corridor.
+fn castle_seen() -> String {
     let maps = include_str!("../src/map/published.txt");
     let drawn = maps.split("\n\n").find(|m| m.starts_with("= castle "));
     let rows = drawn.expect("the Castle").lines().filter_map(|l| l.strip_prefix(':'));
-    let shut = Square::new(43, 16);
     let mut land = Vec::new();
     for (y, row) in (3..).zip(rows) {
         for (x, c) in (9..).zip(row.chars()) {
@@ -2961,24 +2958,70 @@ fn no_copy_walls_up_a_corridor_of_the_castle() {
                 _ => continue,
             };
             // He sees the moat, the walls and the bank.
-            if x < 40 && Square::new(x, y) != shut {
+            if x < 40 && Square::new(x, y) != Square::new(43, 16) {
                 land.push(format!("[{},{code}]", Square::new(x, y).cell()));
             }
         }
     }
+    land.join(",")
+}
+
+/// Reads a row of a hero on that bank.
+fn on_the_bank(s: &mut State, turn: i64, rest: &str) {
     let hero = r#"{"x":10,"y":11,"dn":0,"dl":27,"dep":27}"#;
-    let read = |s: &mut State, turn, land: &str| {
-        s.read(Answer {
-            outcome: Outcome::Done,
-            view: View::default(),
-            rows: vec![view(turn, &format!(r#""hero":{hero},"land":[{land}]"#))],
-        });
-    };
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(turn, &format!(r#""hero":{hero},{rest}"#))],
+    });
+}
+
+/// A boulder lay on the Castle's bridge, the game still drew the moat there, and a Priest took the bridge for broken down: 51 sets of copies for a way in
+/// came to nothing.
+#[test]
+fn what_shows_a_thing_in_the_moat_is_the_bridge_let_down() {
     let mut s = State {
         ruleset: &NO_WISHSCUM,
         ..State::default()
     };
-    read(&mut s, 5, &land.join(","));
+    on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+    let (span, gate, moat) = (Square::new(14, 11), Square::new(15, 11), Square::new(14, 10));
+    let ground = |s: &State, at| s.level().expect("the Castle").terrain(at);
+    let wet = |s: &State, at| matches!(ground(s, at), Terrain::Water | Terrain::Raised);
+    assert!(wet(&s, span), "raised it looks like the moat");
+    let (boulder, axe) = (Kind::BOULDER.0, Kind::BATTLE_AXE.0);
+    for thing in [boulder, axe] {
+        let mut s = s.clone();
+        let rest = format!(
+            r#""land":[[{},{FLOOR}]],"top":[[{},{thing}],[{},{thing}]]"#,
+            gate.cell(),
+            span.cell(),
+            moat.cell()
+        );
+        on_the_bank(&mut s, 6, &rest);
+        assert_eq!(ground(&s, span), Terrain::Floor, "{thing}");
+        assert!(wet(&s, moat), "no bridge is there");
+        // Raised again it shows bare.
+        on_the_bank(
+            &mut s,
+            7,
+            &format!(r#""land":[[{},38]],"top":[[{},0]]"#, span.cell(), span.cell()),
+        );
+        assert!(wet(&s, span));
+    }
+}
+
+/// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
+/// way there for ten minutes.
+#[test]
+fn no_copy_walls_up_a_corridor_of_the_castle() {
+    let shut = Square::new(43, 16);
+    let read = |s: &mut State, turn, land: &str| on_the_bank(s, turn, &format!(r#""land":[{land}]"#));
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    read(&mut s, 5, &castle_seen());
     assert_eq!(s.dungeon.special("castle"), Some(s.hero.place));
     let there = |s: &State| s.level().expect("the Castle").terrain(shut);
     assert_eq!(there(&s), Terrain::Floor, "by the map");
