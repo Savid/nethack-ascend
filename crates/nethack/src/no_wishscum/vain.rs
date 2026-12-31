@@ -13,6 +13,8 @@ pub struct Stale {
     look: Option<Look>,
     /// The part of the level that it goes to through the rock to look for the stairs up.
     pub aim: Option<(Place, Square)>,
+    /// The scrolls and the wands of polymorph that it had as it last laid paper for charges on a new level.
+    pub stake: Option<(u32, u32)>,
     /// The sets of copies that no copy came through, in this life or the ones before it.
     duds: Vec<Dud>,
 }

@@ -788,8 +788,9 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let steers = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
     let orb = g.state.orb().is_some();
     let mut tired = false;
-    // One copy in some hundreds leaps by what it ate or drank: it must be a tengu, dazed, and heard all the same.
-    const SOURED: usize = 8;
+    // One copy in some hundreds leaps by what it ate or drank: it must be a tengu, dazed, and heard all the same. A Knight's made ten sets for that, 44
+    // seconds, and none did.
+    const SOURED: usize = 2;
     let sours = g.state.dazes_itself();
     let rounds = match sours {
         true => SOURED,
