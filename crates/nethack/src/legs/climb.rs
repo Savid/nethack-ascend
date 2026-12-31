@@ -534,6 +534,10 @@ pub fn in_town(s: &State) -> bool {
         && town(s).or_else(|| Some(slain_at(s)?.level)) == Some(s.hero.place.level)
 }
 
+/// The HP with fewer of which a hero mostly dies above Orcus' town: 12 of 33 that came there so with none of him got off that level, and 116 of 200 with
+/// more. A tengu that is whole may have no more.
+pub const FRAIL: i32 = 20;
+
 /// Whether Orcus came along with the hero of `now` that rose out of his town: whoever stands beside it does (`dog.c` `keepdogs`). Of 32 that he came with
 /// two got off the level above, and of 233 others 128. He had stood beside 143 of those too, a turn or some before.
 pub fn trailed(before: &State, now: &State) -> bool {
@@ -585,7 +589,7 @@ pub fn flees(s: &State) -> bool {
 async fn dress(c: &mut Game, index: usize) -> Result<(), Halt> {
     let s = &c.state;
     let last = in_town(s) && s.pack.relics().amulet && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
-    let worn = s.hero.below(50) || s.hero.form.is_none() && !s.hero.polymorphed;
+    let worn = s.hero.below(50) || s.hero.hp < FRAIL || s.hero.form.is_none() && !s.hero.polymorphed;
     if c.copy && last && worn && s.alters() && s.chooses() && !index.is_multiple_of(4) {
         let form = body(s);
         shape::remake(c, form).await?;
