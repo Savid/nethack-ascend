@@ -1224,10 +1224,12 @@ async fn loosen(g: &mut Game) -> Result<bool, Halt> {
     let Some(ring) = s.stuck_ring().filter(|_| has) else {
         return Ok(false);
     };
-    // A blessed scroll frees all that it carries, and lifts the curse of the potions that take it past Orcus too.
+    // A blessed scroll frees all that it carries, and lifts the curse of the potions that take it past Orcus too. Till the ritual it is for the relics,
+    // which the Wizard's curse falls on as well as on the ring: with none left there is no ritual.
     let spoilt = s.pack.items.iter().any(spoils);
+    let kept = s.pack.relics().book && !s.invoked();
     let holy = |i: &Item| i.is(Kind::POT_WATER, Bless::Blessed);
-    let helps = |i: &&Item| holy(i) || lifts(i) && !(spoilt && i.bless == Bless::Blessed);
+    let helps = |i: &&Item| holy(i) || lifts(i) && !kept && !(spoilt && i.bless == Bless::Blessed);
     let ways = s.pack.items.iter().filter(helps);
     let ways: Vec<(char, bool)> = ways.filter_map(|i| Some((i.letter?, holy(i)))).collect();
     if ways.is_empty() || (s.found.stiff..s.found.stiff + AGAIN).contains(&turn) {
