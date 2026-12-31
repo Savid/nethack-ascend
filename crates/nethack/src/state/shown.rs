@@ -137,12 +137,17 @@ impl State {
         if moved {
             self.shown.arrived = row.t;
         }
+        // A cursed scroll of remove curse says first what any does, and then that it is gone: it lifted nothing (`read.c` `seffect_remove_curse`).
+        let gone = |s: &Said| matches!(s, Said::Message(_, text) if text.contains("scroll disintegrates"));
+        let vain = row.said.iter().any(gone);
         for said in &row.said {
             match said {
                 Said::Message(turn, text) => {
                     self.welcome(text);
                     self.count(*turn);
-                    self.hear(*turn, text);
+                    if !vain || !text.contains("someone is helping you") {
+                        self.hear(*turn, text);
+                    }
                     if row.heard.is_empty() {
                         self.shown.note(message(*turn, text));
                     }
