@@ -422,7 +422,7 @@ pub fn spots_town(s: &mut State) {
 }
 
 /// Whether it stands in Orcus' town.
-fn in_town(s: &State) -> bool {
+pub fn in_town(s: &State) -> bool {
     s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
 }
 
@@ -973,6 +973,11 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
                 const WRESTS: usize = 30;
                 let empty = !c.state.alters();
+                // The ring by itself changes one copy in a hundred a turn, and here there is time for that too.
+                const WEARS: u8 = 40;
+                if c.state.morphs() && c.state.shifter().is_none() && !c.state.pressed(1) {
+                    c.state.found.waits = WEARS;
+                }
                 match i % 4 {
                     _ if empty && !c.state.pressed(1) => {
                         let body = if stony { Form::Cockatrice } else { Form::Dragon };
@@ -987,6 +992,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     2 => _ = shape::turn(c, Form::Vampire).await?,
                     _ => {}
                 }
+                c.state.found.waits = 0;
                 c.keys("<").await?;
                 // Whoever comes up a stair stands on the one down.
                 let down = (c.state.hero.place != here).then_some(c.state.hero.at);
