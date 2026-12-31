@@ -182,6 +182,10 @@ fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
     let mut bare = Bare::default().from(&first);
     bare.finds(&on_the_next);
     assert_eq!(bare.from(&next).from(&first).portal, Some(Square::new(30, 12)));
+    // Whoever comes back there has it from any line that did, and of a plane that none of them was on it hears nothing.
+    let bare = Bare::default().from(&first);
+    assert_eq!(bare.tells(&on_the_next, &first), Some(Square::new(30, 12)));
+    assert_eq!(bare.tells(&on_the_next, &next), None);
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.

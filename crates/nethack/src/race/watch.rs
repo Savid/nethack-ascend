@@ -299,6 +299,16 @@ impl Bare {
         self.portal = self.portal.or(seen.map(|t| t.at));
     }
 
+    /// Where the portal of the level that `s` stands on is, as far as the hero of `line` knew it, whose this is.
+    pub fn tells(&self, line: &State, s: &State) -> Option<Square> {
+        if !self.knows(s) {
+            return None;
+        }
+        let mut all = self.clone();
+        all.finds(line);
+        all.from(s).portal
+    }
+
     /// Whether it says anything of the level the hero is on, or did before the hero left that.
     pub fn knows(&self, s: &State) -> bool {
         self.here(s) || self.past.iter().any(|b| b.here(s))
