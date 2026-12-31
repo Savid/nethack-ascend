@@ -4328,6 +4328,40 @@ fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
     assert_eq!(wish(&s), Kind::WAN_POLYMORPH);
 }
 
+/// Below its Quest and without the Bell a hero with paper enough and no marker wishes for that and writes its leap up.
+#[test]
+fn a_hero_with_paper_enough_wishes_for_a_marker_and_not_for_the_leap_to_its_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    // Medusa's sea is as far below the Quest as the Castle is.
+    let hero = r#"{"x":1,"y":1,"dn":0,"dl":22,"dep":22}"#;
+    let sea = format!("[{},38,{}]", 10 * COLS, 3 * COLS);
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{sea}]"#)));
+    s.reached.extend([Goal::Xl, Goal::Wand]);
+    let one = |letter, kind, count| Item {
+        letter: Some(letter),
+        ..item(kind, count, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..one('a', Kind::WAN_POLYMORPH, 1)
+        },
+        one('b', Kind::RIN_POLYMORPH_CONTROL, 1),
+        one('c', Kind::SCR_CHARGING, 1),
+        one('d', Kind::SCR_BLANK_PAPER, 4),
+    ];
+    assert!(s.strands() && !s.bears_up());
+    let wish = |s: &State| s.next_wish().expect("a wish").kind;
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+    s.pack.items[3].count = 5;
+    assert_eq!(wish(&s), Kind::MAGIC_MARKER);
+    s.pack.items.push(one('e', Kind::MAGIC_MARKER, 1));
+    assert_ne!(wish(&s), Kind::MAGIC_MARKER, "it has one");
+}
+
 /// A pick-axe is no way down through Gehennom's mazes. A wand that digs is wished for behind the bodies, the ring that gives them and the way back up to the
 /// Quest, and one leap at the least, and before more of those.
 #[test]

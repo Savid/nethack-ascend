@@ -674,6 +674,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
+    // The two scrolls for a leap, and three to write on after it: a map, what lifts a relic's curse, and one that charges.
+    let writes_up = writes && s.blanks() > 4;
     let spins = s.morphs() && s.pack.wearing(Kind::RIN_POLYMORPH);
     // No body is left, in its bag or out of it, and nothing to make one of.
     let stripped = s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.morphs() && !s.charges();
@@ -754,6 +756,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
         // A Knight whose scrolls for the charges had been cursed took three leaps with no body left, and was 98 lives in his Quest in his own.
         _ if stripped => SHIFTER,
+        // With paper enough it writes the leap up to the Quest, and what comes after: fire and water take scrolls on the way, and hardly ever a marker.
+        _ if s.strands() && !s.bears_up() && writes_up => PEN,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
