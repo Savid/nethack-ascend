@@ -1621,7 +1621,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         // turns at best. Nothing breaks off a kick, and one in five opens it: a Ranger stood on the chest for 35 turns with two soldiers beside her,
         // in six sets of copies, and none of them had it open. But each kick breaks a wand of glass or crystal in there two times in three (`dokick.c`
         // `container_impact_dmg`), and what is blunt smashes one chest in three: it kicks after a try with a blade, if it has one.
-        let arm = |i: &Item| i.kind.class() == Class::Weapon && blade(g.state.hero.role, i.kind) > 0;
+        let role = g.state.hero.role;
+        let arm = |i: &Item| i.kind.class() == Class::Weapon && blade(role, i.kind) > 0;
         let edged = |i: &Item| arm(i) && !i.kind.digs() && SHARP.iter().any(|w| i.kind.info().name.contains(w));
         let pries = n == 0 && g.state.pack.all().any(|i| edged(i) && !i.cursed());
         kicked = !kicked
