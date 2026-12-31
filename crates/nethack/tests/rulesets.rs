@@ -18,6 +18,7 @@ use nethack::machine::{Clock, Lost, Machine, Reply, Step};
 use nethack::no_wishscum::ready::Part;
 use nethack::play::{Game, Halt};
 use nethack::proto::Request;
+use nethack::proto::reply::{Monster, Mood};
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
@@ -881,6 +882,63 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
         let asked = world.asked.first();
         let asked = asked.map(|r| serde_json::from_str::<Value>(r).expect("a request")["keys"].clone());
         assert_eq!(asked.as_ref().and_then(Value::as_str), keys, "{bare}");
+    }
+}
+
+/// A Caveman stood on the stairs to the Sanctum with one charge left, five scrolls that charge and a foe beside him, and read none.
+#[test]
+fn a_foe_beside_it_keeps_no_scroll_of_charging_from_the_way_to_the_amulet() {
+    let item = |id, letter, kind: Kind, spe| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    for (book, hp, reads) in [(true, 16, true), (true, 4, false), (false, 16, false)] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: Some(asked.clone()),
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn, s.hero.at) = (hp, 16, 1, Square::new(12, 8));
+        s.hero.place = Place::new(Branch::Gehennom, 12);
+        s.view.status = Some(Default::default());
+        s.view.monsters = vec![Monster {
+            species: Species::named("jackal"),
+            name: "jackal".to_owned(),
+            glyph: 'd',
+            at: Square::new(13, 8),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        s.reached.insert(Goal::Wand);
+        s.pack.items = vec![
+            item(1, 'w', Kind::WAN_POLYMORPH, 1),
+            item(2, 's', Kind::SCR_CHARGING, 0),
+        ];
+        if book {
+            s.pack.items.push(item(3, 'b', Kind::SPE_BOOK_OF_THE_DEAD, 0));
+        }
+        let mut g = Game::new(machine, Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::refill(&mut g));
+        let asked = asked.lock().expect("the list");
+        assert_eq!(asked.iter().any(|r| r.contains("\"rs")), reads, "book {book}, {hp} HP");
     }
 }
 
