@@ -653,6 +653,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if !beset && g.state.gears_up() && Box::pin(loot::don(g)).await? {
             return Ok(());
         }
+        // Before the Quest and all that wears it down there.
+        if !beset && Box::pin(shape::mature(g, false)).await? {
+            return Ok(());
+        }
         // Its armor before the rest of its paper goes for bodies, and after what its leaps take.
         if !beset
             && (Box::pin(scribe::outfit(g)).await?
@@ -811,7 +815,6 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         || shape::pick(g).await?
         || wand::wish(g).await?
         || loot::take_back(g).await?
-        || Box::pin(shape::mature(g, false)).await?
         || shape::grow(g).await?
         || past::on(g).await?
         || castle::storm(g).await?

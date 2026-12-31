@@ -297,9 +297,9 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
-    /// What its level and HP counted for as no copy grew by becoming a new man.
+    /// The level at which copies no longer grew by becoming a new man, and the turn.
     #[serde(default)]
-    pub tempered: Option<i64>,
+    pub settled: Option<(u8, i64)>,
     /// When it last left another body to rest in its own.
     #[serde(skip)]
     pub bared: Option<i64>,

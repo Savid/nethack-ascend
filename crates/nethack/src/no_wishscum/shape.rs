@@ -1422,24 +1422,27 @@ impl State {
     /// What its own level and most HP count for where copies choose among new men. A level is some 8 HP. Past the 22nd it adds little, and makes what
     /// comes from then on stronger (`makemon.c` `adj_lev`).
     fn vigor(&self) -> i64 {
-        const ENOUGH: u8 = 22;
         i64::from(self.hero.own_hp().1) + 8 * i64::from(self.hero.xl.min(ENOUGH))
     }
 
-    /// Whether it may become a new man before the Valley: by the two rings for no charge, or by the wand while that holds more than it needs.
+    /// Whether it has what makes a new man of it before the Valley: the two rings for no charge, or the wand while that holds more than it needs.
     fn remans(&self) -> bool {
-        const SPARE: u32 = 4;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
-        let means = self.morphs() || self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
-        let calm = shown && hands && !ill && !self.pressed(4);
-        calm && self.gears_up() && self.chooses() && means
+        let means = self.morphs() || self.hero.form.is_none() && self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
+        let bound = self.sets_out() || self.in_branch(Branch::Quest);
+        shown && hands && !ill && self.gears_up() && bound && self.chooses() && means
     }
 
-    /// Whether copies look for a stronger one.
-    pub fn outgrows(&self) -> bool {
-        self.remans() && self.found.tempered.is_none_or(|v| self.vigor() < v)
+    /// Whether copies look for a stronger one. Where none was they do again at another level, or `again` turns later. It gives up another body for that
+    /// while it has levels to gain, and seldom.
+    pub fn outgrows(&self, again: i64) -> bool {
+        const SELDOM: i64 = 1000;
+        let (borrowed, xl) = (self.hero.form.is_some(), self.hero.xl);
+        let again = if borrowed { SELDOM.min(4 * again) } else { again };
+        let settled = |(level, turn): (u8, i64)| (borrowed || xl == level) && self.hero.turn < turn + again;
+        self.remans() && !(borrowed && xl >= ENOUGH) && !self.found.settled.is_some_and(settled)
     }
 
     /// Whether it leaves another body for its own, which is badly hurt under that: HP come back only to the body it is in.
@@ -1452,42 +1455,74 @@ impl State {
     }
 }
 
+/// The level from which on another one is worth no more to it.
+const ENOUGH: u8 = 22;
+/// The charges of its wand that it makes no new man with.
+const SPARE: u32 = 4;
+
 /// Becomes a new man of its own kind again and again, as the copy that gained the most: each is of two levels less to two more, with HP rolled anew for
-/// every level, wears all that it wore and is fed (`polyself.c` `newman`). It ends with the first set that brings little. One that `rests` goes down
-/// next: it leaves another body for that, and then gets its HP back, eight times as fast as in any other. Says whether it did something.
+/// every level, wears all that it wore and is fed (`polyself.c` `newman`). It ends once three sets on end brought little: one in five changes gains two
+/// levels, and one vain set kept heroes at level 16 till the Valley. One that `rests` goes down next: it beats off who is near and leaves another body
+/// for that, and then gets its HP back, eight times as fast as in any other. Says whether it did something.
 pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    /// The sets at the most, by the rings and by the wand, each of whose sets is a charge.
-    const SETS: usize = 8;
+    /// The sets at the most, and those of them that take a charge.
+    const SETS: usize = 12;
     const ZAPS: usize = 2;
-    /// The turns that a copy wears the rings for: 14 of 64 change in so many, and one in five of those is of two levels more.
-    const TURNS: u8 = 24;
+    /// The turns that a copy wears the rings for, in the first set and in those after vain ones: 14 of 64 change in 24, and one in five of those is of
+    /// two levels more.
+    const TURNS: [u8; 3] = [24, 40, 60];
+    /// The charges from which on two are spent where the rings brought nothing.
+    const RICH: u32 = 10;
     /// What a set has to bring to be worth its half a second.
     const LEAST: i64 = 8;
     /// What it may cost to have its own body back, where that is hurt.
     const COST: i64 = 24;
     const PART: i32 = 90;
-    if g.copy || !rests && g.state.hero.form.is_some() {
+    /// The turns after which it tries again, on its way and before it goes down.
+    const AGAIN: i64 = 300;
+    const SOON: i64 = 100;
+    const NEAR: u8 = 4;
+    /// The fights that it has for a calm place, and with how many at the most.
+    const FIGHTS: usize = 3;
+    const CROWD: usize = 3;
+    let again = if rests { SOON } else { AGAIN };
+    if g.copy {
         return Ok(false);
     }
     let (begun, xl, own) = (g.state.hero.turn, g.state.hero.xl, g.state.hero.own_hp());
-    let mut sets = 0;
-    loop {
+    let mut fights = 0;
+    while rests && fights < FIGHTS && g.state.pressed(NEAR) {
+        let s = &g.state;
+        let few = s.foes_in(NEAR).count() <= CROWD && !s.view.engulfed;
+        if !few || !s.outgrows(again) && !s.bares_wounds() {
+            break;
+        }
+        fights += 1;
+        match Box::pin(brawl::out(g)).await {
+            Err(Halt::Stopped(_)) => break,
+            fought => fought?,
+        }
+    }
+    let (mut sets, mut vain, mut zaps) = (0, 0, 0);
+    while sets < SETS && !g.state.pressed(NEAR) {
         let bares = rests && g.state.bares_wounds();
-        if !bares && !g.state.outgrows() {
+        if !bares && !g.state.outgrows(again) {
             break;
         }
         if bares {
             g.state.found.bared = Some(g.state.hero.turn);
         }
         let least = if bares { -COST } else { LEAST };
-        let ring = g.state.morphs();
+        let ring = g.state.morphs() && vain < TURNS.len();
+        let turns = if ring { TURNS[vain] } else { 0 };
         let from = g.state.clone();
-        let set = g.copies(COPIES, "a new man", move |i, c| {
+        // Copies of the same moment have other dice by their number alone.
+        let set = g.copies_from(vain.min(TURNS.len()) * COPIES, COPIES, "a new man", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                c.state.found.waits = if ring { TURNS } else { 0 };
+                c.state.found.waits = turns;
                 become_a(c, "human", 0).await
             })
         });
@@ -1504,18 +1539,27 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
         };
         let best = set.within(Duration::from_secs(3)).best(judge).await;
         sets += 1;
-        let vain = best.is_none();
+        zaps += usize::from(!ring && best.is_some());
+        vain = if best.is_none() { vain + 1 } else { 0 };
         if let Some(best) = best {
             g.replay(best.log).await?;
         }
-        let most = if ring { SETS } else { ZAPS };
-        if vain || sets >= most {
-            g.state.found.tempered = Some(g.state.vigor());
+        // Two charges are four levels.
+        let s = &g.state;
+        let floor = if s.morphs() { RICH } else { SPARE };
+        let zapped = zaps < ZAPS && s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > floor;
+        let over = match ring {
+            true => vain >= TURNS.len() && !zapped,
+            false => vain > 0 && !s.morphs() || vain > TURNS.len() || zaps >= ZAPS,
+        };
+        if over || sets >= SETS {
+            g.state.found.settled = Some((g.state.hero.xl, g.state.hero.turn));
+            break;
         }
     }
     let s = &g.state;
     let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none() && !s.view.engulfed;
-    let tired = s.hero.below(PART) && s.hero.hunger < Hunger::Hungry && !s.pressed(4);
+    let tired = s.hero.below(PART) && s.hero.hunger < Hunger::Hungry && !s.pressed(NEAR);
     let rested = rests && s.gears_up() && man && tired;
     if rested {
         // The ring would make something else of it meanwhile.
@@ -1528,9 +1572,10 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             done => done?,
         }
     }
-    if sets > 0 || rested {
+    // Or why it did nothing.
+    if sets > 0 || rested || rests && g.state.outgrows(again) {
         let h = &g.state.hero;
-        tracing::info!(from = xl, to = h.xl, ?own, now = ?h.own_hp(), form = ?h.form, sets, rested, turns = h.turn - begun, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a new man");
+        tracing::info!(from = xl, to = h.xl, ?own, now = ?h.own_hp(), form = ?h.form, sets, zaps, vain, fights, rested, turns = h.turn - begun, foes = %g.state.about(), ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a new man");
     }
     Ok(sets > 0 || rested)
 }

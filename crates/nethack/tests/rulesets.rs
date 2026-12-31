@@ -1079,7 +1079,7 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
     let ring = |bless| item(1, 'a', Kind::RIN_POLYMORPH, 0, bless, Worn::default());
     let wand = |spe| item(1, 'a', Kind::WAN_POLYMORPH, spe, Bless::Uncursed, Worn::default());
     let below: &[Goal] = &[Goal::Wand, Goal::Valley];
-    // With a level lost since no copy grew, or none.
+    // With the level and the turn at which copies no longer grew.
     for (means, form, reached, vain, grows) in [
         (ring(Bless::Uncursed), None, &below[..1], None, true),
         (ring(Bless::Uncursed), Some(Form::Lich), &below[..1], None, true),
@@ -1087,8 +1087,16 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
         (ring(Bless::Cursed), None, &below[..1], None, false),
         (ring(Bless::Uncursed), None, &below[..0], None, false),
         (ring(Bless::Uncursed), None, below, None, false),
-        (ring(Bless::Uncursed), None, &below[..1], Some(100 + 8 * 14), false),
-        (ring(Bless::Uncursed), None, &below[..1], Some(100 + 8 * 15), true),
+        (ring(Bless::Uncursed), None, &below[..1], Some((14, 1000)), false),
+        (ring(Bless::Uncursed), None, &below[..1], Some((14, 700)), true),
+        (ring(Bless::Uncursed), None, &below[..1], Some((13, 1000)), true),
+        (
+            ring(Bless::Uncursed),
+            Some(Form::Lich),
+            &below[..1],
+            Some((13, 700)),
+            false,
+        ),
         (wand(8), None, &below[..1], None, true),
         (wand(4), None, &below[..1], None, false),
     ] {
@@ -1097,13 +1105,14 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
             ..State::default()
         };
         (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.form) = (100, 100, 14, form);
+        (s.hero.turn, s.hero.place) = (1100, Place::new(Branch::Quest, 1));
         s.view.status = Some(Default::default());
         s.reached.extend(reached.iter().copied());
-        s.found.tempered = vain;
+        s.found.settled = vain;
         let control = item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, 0, Bless::Blessed, Worn::RIGHT_RING);
         s.pack.items = vec![means, control];
         let had = &s.pack.items[0];
-        assert_eq!(s.outgrows(), grows, "{had:?} {form:?} {reached:?} {vain:?}");
+        assert_eq!(s.outgrows(300), grows, "{had:?} {form:?} {reached:?} {vain:?}");
     }
 }
 
