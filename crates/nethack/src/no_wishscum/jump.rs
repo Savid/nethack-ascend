@@ -161,6 +161,11 @@ impl State {
         !quests && !self.pack.relics().book && self.leaps_held() < 2
     }
 
+    /// Whether it says where a leap takes it: by the ring for that, or as a tengu.
+    pub fn steers_leaps(&self) -> bool {
+        self.pack.ring(Kind::RIN_TELEPORT_CONTROL) || self.has_say() && (self.alters() || self.charges())
+    }
+
     /// Whether it holds what takes it up.
     pub fn bears_up(&self) -> bool {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;

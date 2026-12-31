@@ -2294,10 +2294,12 @@ impl State {
 
     /// Whether it goes down to Vlad's Tower with no charge to dig by. A pick-axe is none: it takes twenty turns for each floor of Gehennom. Of 100 heroes
     /// 48 came to the Valley with such charges, and 81 in 100 of those had the Amulet within ten minutes; of the others, nearly all with a pick-axe, 46.
+    /// Not while it holds no leap and has something to make one of ([`State::provides`]): that comes first, and takes the same charges and paper.
     pub fn lacks_bore(&self) -> bool {
         let r = self.pack.relics();
         let due = self.reached.contains(&Goal::Wand) && !r.candelabrum && !r.amulet && !self.invoked();
-        self.ruleset.finds_gear && due && self.digger().is_none()
+        let leap = self.leaps_held() > 0 || self.pile() == 0 && self.fills() < 3;
+        self.ruleset.finds_gear && due && leap && self.digger().is_none()
     }
 }
 
