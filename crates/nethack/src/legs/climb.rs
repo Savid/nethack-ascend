@@ -510,8 +510,12 @@ pub fn spots_town(s: &mut State) {
 /// Whether the level above is Orcus' town, by its map or as copies saw him by the stairs there, or slew him.
 fn next_to_town(s: &State) -> bool {
     let above = s.hero.place.level.saturating_sub(1);
-    let known = s.in_branch(Branch::Gehennom) && town(s) == Some(above);
-    known || lorded(s) && beneath_orcus(s) || beneath_ghosts(s)
+    // Below any other level a look that no copy lived through counts as a lord's too.
+    let right = match town(s) {
+        Some(level) => s.in_branch(Branch::Gehennom) && level == above,
+        None => lorded(s) && beneath_orcus(s),
+    };
+    right || beneath_ghosts(s)
 }
 
 /// Whether the last potions are for Orcus' town, which it has not come to yet. His ghosts are there when he is dead too: a Tourist whose copies had slain him

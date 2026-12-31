@@ -2292,6 +2292,8 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
         climb::flees(&s)
     });
     assert_eq!(flees, [false, false, true], "further down it goes too");
+    s.found.lorded = Some((s.hero.place, true));
+    assert!(climb::flees(&s), "beneath a crowd that is not in the town");
 }
 
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
