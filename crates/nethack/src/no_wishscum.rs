@@ -135,6 +135,9 @@ pub struct Notes {
     /// The squares that a cursed scroll of gold detection marked, of which one is the vibrating one, and the level.
     #[serde(default)]
     pub marked: Option<(Place, Vec<Square>)>,
+    /// The plane on which its copies last read a scroll of gold detection that may be cursed.
+    #[serde(default)]
+    pub doubted: Option<Place>,
     /// When no copy last leapt.
     #[serde(skip)]
     pub unleapt: Option<i64>,

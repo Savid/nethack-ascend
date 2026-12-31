@@ -186,6 +186,47 @@ fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
     assert_eq!(bare.from(&next).from(&first).portal, Some(Square::new(30, 12)));
 }
 
+/// Nothing tells a hero that a scroll it holds is cursed, and a Valkyrie looked for the portal of the Plane of Earth for 164 s with one that would have
+/// shown it.
+#[test]
+fn a_scroll_that_may_be_cursed_is_read_once_on_earth_and_on_air() {
+    let on = |dl: u8| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":20,"y":5,"dn":7,"dl":{dl},"dep":{}}}"#, i16::from(dl) - 6);
+        s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[[0,19,{CELLS}]]"#)));
+        s.pack.items.push(Item {
+            letter: Some('z'),
+            ..item(Kind::SCR_GOLD_DETECTION, 1, Bless::Uncursed)
+        });
+        s
+    };
+    assert_eq!(
+        [5, 4, 3, 2].map(|dl| on(dl).doubts_scroll()),
+        [true, true, false, false]
+    );
+    let with = |change: fn(&mut State)| {
+        let mut s = on(5);
+        change(&mut s);
+        s.doubts_scroll()
+    };
+    assert!(
+        !with(|s| s.pack.items[0].name = "an uncursed scroll of gold detection".to_owned()),
+        "it is known for uncursed"
+    );
+    assert!(!with(|s| s.found.doubted = Some(s.hero.place)), "its copies did");
+    assert!(
+        !with(|s| s.pack.items[0].bless = Bless::Cursed),
+        "it is known for cursed"
+    );
+    assert!(
+        !with(|s| s.pack.items.push(item(Kind::POT_CONFUSION, 1, Bless::Uncursed))),
+        "it can confuse itself"
+    );
+}
+
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
 #[test]
 fn a_tunnel_goes_round_a_step_that_was_refused() {
