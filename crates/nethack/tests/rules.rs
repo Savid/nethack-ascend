@@ -15,7 +15,7 @@ use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
-use nethack::legs::planes::Tunnels;
+use nethack::legs::planes::{self, Tunnels};
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
@@ -3516,4 +3516,36 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
         s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
         assert!(s.chooses());
     }
+}
+
+/// Next to dead beside Earth's portal a xorn takes another such body, but not the one that it needs on Air.
+#[test]
+fn a_xorn_with_little_left_takes_another_body_beside_the_portal_of_earth() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":20,"y":10,"dn":7,"dl":5,"dep":-1}"#;
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(5, &format!(r#""whole":1,"hero":{hero}"#))],
+    });
+    assert_eq!(s.depth(), planes::EARTH);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 3;
+    s.pack.items = vec![item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed), wand];
+    s.course.bare = Bare::default().from(&s);
+    s.course.bare.portal = Some(Square::new(21, 11));
+    (s.hero.form, s.hero.hp, s.hero.hp_max) = (Some(Form::Xorn), 10, 40);
+    assert!(planes::spent(&s));
+    let not = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        !planes::spent(&s)
+    };
+    assert!(not(|s| s.hero.hp = 20), "with half of its HP");
+    assert!(not(|s| s.pack.items[1].spe = 2), "with two bodies left");
+    assert!(not(|s| s.hero.at = Square::new(18, 10)), "on its way there");
+    assert!(not(|s| s.course.slips = true), "a second time");
 }
