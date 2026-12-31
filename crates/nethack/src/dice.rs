@@ -3,14 +3,14 @@
 //! turn. A letter written in the dust uses one, a line of them takes a turn or a few, and 100 letters a third of the time of
 //! 100 waits.
 
-use crate::geom::Square;
+use crate::geom::{Branch, Square};
 use crate::legs::planes::gate;
 use crate::machine::Step;
 use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// The most letters of a line: the game takes no more than 80 characters.
 pub const LINE: usize = 77;
@@ -57,7 +57,9 @@ impl State {
         // out of again.
         let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
         let struck = self.pressed(1);
-        let lines: String = if self.ruleset.finds_gear && (struck || self.invoked()) {
+        // Copies of a life that begins again pass up to 800 dice more, which in long lines are more keys than a request holds.
+        let short = struck || self.invoked() || self.course.dice > 0;
+        let lines: String = if self.ruleset.finds_gear && short {
             quick(n, struck).map(line).collect()
         } else {
             (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
@@ -131,7 +133,17 @@ impl State {
         // On wings she reaches the floor. A Healer in another body with a ring of levitation on was taken for one, wrote nothing, and
         // made 60,000 tries on the same dice.
         let floats = self.hero.is(Conditions::LEVITATING);
-        hands && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
+        // Nor does it under so great a load (`engrave.c` `u_can_engrave`): a Valkyrie as a tengu played one life six times.
+        let laden = self.hero.load >= Load::Overtaxed;
+        // Nor on the bottom of the water, and out of a wall of it no step goes where it is to (`mkmaze.c` `water_friction`): the copies of a Rogue that were to
+        // write on the floor beside one had the same dice in all of 38 lives.
+        let wet = match self.underfoot() {
+            Terrain::WaterWall => true,
+            Terrain::Water | Terrain::Raised => !self.hero.floats(),
+            _ => false,
+        };
+        let wet = self.ruleset.finds_gear && wet;
+        hands && !laden && !wet && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
     }
 
     /// Whether somebody holds it, and with that its arms, or it is in lava: it cannot write there (`engrave.c` `can_reach_floor`,
@@ -141,11 +153,18 @@ impl State {
         self.ruleset.finds_gear && self.hero.is(bound)
     }
 
-    /// The steps and blows open to a body that cannot write.
+    /// The steps and blows open to a body that cannot write, and none that the game takes no turn and no dice for: an Escape follows each.
     pub fn steps(&self) -> Vec<String> {
         let mut steps = Vec::new();
+        // Under too much it strikes at nobody (`uhitm.c` `do_attack`), and under more it takes no step either but over Air (`hack.c`
+        // `carrying_too_much`), for no dice and no turn: then it searches.
+        let strikes = self.hero.load < Load::Overtaxed;
+        let walks = self.hero.load < Load::Overloaded || self.in_branch(Branch::Planes);
         let ground = |at: Square| self.level().map_or(Terrain::Unseen, |l| l.terrain(at));
         let door = |at: Square| matches!(ground(at), Terrain::Door(_));
+        // The game asks before one onto a trap that it knows, and the Escape says no. After the ritual fire traps lie all about the new stairs: each third
+        // life of a Knight on those was the same.
+        let trapped = |at: Square| self.level().is_some_and(|l| l.trap(at).is_some());
         // A step for other dice is none to the next plane: copies that were to wait beside Earth's portal for the Wizard died on Air.
         let portal = gate(self);
         for (dir, at) in self.hero.at.around().filter(|(_, at)| Some(*at) != portal) {
@@ -157,8 +176,10 @@ impl State {
                 _ => false,
             };
             if self.monster_at(at).is_some() {
-                steps.push(format!("F{}", dir.key()));
-            } else if open && !slant {
+                if strikes {
+                    steps.push(format!("F{}", dir.key()));
+                }
+            } else if open && !slant && walks && !trapped(at) {
                 steps.push(dir.key().to_string());
             }
         }
@@ -177,9 +198,11 @@ impl State {
             return keys;
         }
         let steps = self.steps();
-        // The reader takes 256 keys at the most.
+        // The reader takes 256 keys at the most. Beside a foe that rock does not keep off there are no turns to lose: lives that began with four more each
+        // were over before their first move.
         if steps.is_empty() {
-            return keys + &SEARCH.repeat((left - 1) % 120 + 1);
+            let most = if self.pressed(3) && !self.burrows() { 5 } else { 120 };
+            return keys + &SEARCH.repeat((left - 1) % most + 1);
         }
         // One that rests next plays on alike however long it searched, but not once it has moved: a worm in a maze died the same death twenty
         // times. A screen that waits takes the moves after it, and an Escape ends that.
