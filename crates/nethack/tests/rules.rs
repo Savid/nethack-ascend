@@ -5167,7 +5167,7 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
         };
         (s.hero.role, s.hero.turn) = (role, turn);
         (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
-        s.hero.place = Place::new(Branch::Quest, 5);
+        s.hero.place = Place::new(Branch::Quest, if met { 5 } else { 3 });
         s.legs.quest.admitted = true;
         s.reached.insert(Goal::Wand);
         s.pack.items = vec![Item {
@@ -5197,12 +5197,12 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
     let from = |before: i16, n: u32, end: End| {
         let points = BTreeMap::from([
             (PointId(1), point(on(100, false, before))),
-            (PointId(2), point(on(200, true, 0))),
-            (PointId(3), point(on(300, true, 0))),
+            (PointId(2), point(on(200, true, 1))),
+            (PointId(3), point(on(300, true, 1))),
         ]);
-        let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 0), 1, 0))]);
+        let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 1), 1, 0))]);
         for i in 0..n {
-            let mut line = game(on(400, true, 0), 1, 2);
+            let mut line = game(on(400, true, 1), 1, 2);
             line.origin = Origin::Restored {
                 point: PointId(3 - i % 2),
                 after: None,
@@ -5225,5 +5225,5 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
     assert_ne!(from(7, 1, lost()), PointId(1));
     assert_eq!(from(7, 2, lost()), PointId(1));
     assert_eq!(from(7, 4, End::Died("killed by a dragon".to_owned())), PointId(1));
-    assert_ne!(from(0, 2, lost()), PointId(1), "that one holds nothing more");
+    assert_ne!(from(1, 2, lost()), PointId(1), "that one holds nothing more");
 }
