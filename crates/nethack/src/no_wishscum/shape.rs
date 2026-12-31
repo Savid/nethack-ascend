@@ -202,6 +202,16 @@ impl State {
         self.wand_refills() < BURSTS && self.fills_wands()
     }
 
+    /// Whether it has what ends an illness: another body, a unicorn's horn or a potion of full healing.
+    pub fn remedies(&self) -> bool {
+        self.alters() || self.charges() || self.horn().is_some() || self.pack.count(Kind::POT_FULL_HEALING) > 0
+    }
+
+    /// Whether it is dead of an illness in 20 turns or so, with nothing at hand that ends it.
+    pub fn sickens(&self) -> bool {
+        self.hero.is(Conditions::SICK) && !self.remedies()
+    }
+
     /// Whether it holds a scroll that charges, or writes one.
     pub fn fills_wands(&self) -> bool {
         self.charger().is_some() || self.writes(Kind::SCR_CHARGING)

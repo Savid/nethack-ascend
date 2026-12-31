@@ -488,7 +488,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let up = higher || arrived && after.depth() < before.depth();
-    let gained = climbs && (goal.is_some() || owed || freed || up && !after.pressed(1));
+    // But not ill with nothing that cures it, if a save with the Amulet is there already: 28 lives of one Caveman were kept so, and none lived for 22 turns
+    // more.
+    let spent = climbs && after.sickens() && after.course.kept.is_some();
+    let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
     if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
