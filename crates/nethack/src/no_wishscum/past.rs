@@ -130,7 +130,13 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     // What takes it to the temple is made before the ritual, where it is calm: beside the stairs down after it there was no floor for a pile, or a
     // crowd stood about it.
     let s = &g.state;
-    let near = s.pack.relics().book && !s.invoked() && s.dungeon.vibrating() == Some(place) && !s.hexed();
+    let bound = s.pack.relics().book && !s.invoked() && s.in_gehennom() && !s.hexed();
+    let near = bound && s.dungeon.vibrating() == Some(place);
+    // A wand for that is made on the way there as well, wherever it is calm: on that level a crowd comes.
+    if bound && !near && !g.copy && s.pack.charges(Kind::WAN_TELEPORTATION) == 0 && scribe::wing(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     if near && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
         return Ok(true);
     }
