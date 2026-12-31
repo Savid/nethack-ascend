@@ -469,7 +469,7 @@ impl Eyes {
                 }
                 // Whoever is swallowed sees no ground. The walls about it were taken for the level's: a Priest had one before the door of the
                 // Castle's last tower.
-                let swallowed = self.now.swallowed || view.stomach();
+                let swallowed = self.now.swallowed;
                 if let Some(g) = self.levels.get_mut(&self.place).filter(|_| !swallowed) {
                     let mut news = News::default();
                     let g = Arc::make_mut(g);
