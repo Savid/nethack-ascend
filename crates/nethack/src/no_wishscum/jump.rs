@@ -65,6 +65,20 @@ impl State {
         self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
     }
 
+    /// The scroll of teleportation that it can read for a hop on the way up, as its wand does: any but the last, which is for the Astral Plane. With the
+    /// Amulet none of them leaves the level any more, and two in three still take it across.
+    pub fn hopper(&self) -> Option<char> {
+        let hops = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !i.name.contains("unpaid");
+        let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let spare = self.ruleset.finds_gear && self.pack.relics().amulet && self.pack.sum(hops) > 1;
+        self.pack
+            .items
+            .iter()
+            .find(|i| hops(i))
+            .filter(|_| spare && sees)?
+            .letter
+    }
+
     /// Whether what it has is that last one.
     pub fn saves_blink(&self) -> bool {
         self.hoards_blink() && self.pack.sum(Item::blinks) == 1

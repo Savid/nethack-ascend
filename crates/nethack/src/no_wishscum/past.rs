@@ -735,6 +735,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         let place = s.hero.place;
         Arc::make_mut(&mut g.state.dungeon).knows_shore(place);
     }
+    // Asmodeus and Baalzebub ask for gold of who has no such sword in hand, and are gone for good with it.
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    if hands && s.pack.wielded().is_some_and(|w| !w.cursed() && s.provokes(w)) {
+        let other = s.weapon().and_then(|i| i.letter).unwrap_or('-');
+        g.keys(format!(r"w{other}\e")).await?;
+        tracing::info!(%other, held = ?g.state.pack.wielded().map(|i| &i.name), text = %g.state.progress().summary, "a sword that lords of demons hate is put away");
+    }
     if climb::emerge(g).await? {
         return Ok(true);
     }
@@ -768,6 +776,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
     if below && sanctum::blink(g).await? {
+        return Ok(true);
+    }
+    if below && Box::pin(sanctum::unshut(g)).await? {
         return Ok(true);
     }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? {
@@ -873,7 +884,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
     let spare = s.remakes() > 3 && s.fills() > 1;
-    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
+    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 || s.hopper().is_some();
+    let hops = hops && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,

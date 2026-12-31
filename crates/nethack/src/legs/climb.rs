@@ -893,7 +893,11 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
         usize::from(t.index % 4 == 3)
     };
     let able = !hunted(s) && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place);
-    let Some(wand) = wand.filter(|_| far && able && *hops < most) else {
+    // Heroes whose wand was empty after 20 s stood in crowds with up to 15 scrolls.
+    let keys = wand
+        .map(|l| format!("z{l}."))
+        .or_else(|| s.hopper().map(|l| format!("r{l}")));
+    let Some(keys) = keys.filter(|_| far && able && *hops < most) else {
         return Ok(false);
     };
     *hops += 1;
@@ -901,7 +905,7 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
     if *hops == 1 && t.index % 32 >= 8 {
         shifted(g, t.index).await?;
     }
-    g.keys(format!("z{wand}.")).await?;
+    g.keys(keys).await?;
     // With the ring of teleport control it asks.
     g.answer("Where do you want to be teleported", "@<.").await?;
     Ok(true)
