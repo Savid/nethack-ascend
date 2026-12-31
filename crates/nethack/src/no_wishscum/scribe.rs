@@ -553,6 +553,15 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         if n > 0 && g.state.shifter().is_some() {
             return change(g, is, n.min(bound), Kind::SCR_REMOVE_CURSE).await;
         }
+        // It charges its wand where nobody is beside it, and on the last level somebody always is: a Monk stood on the square nine times with two
+        // scrolls that charge, two sheets and two empty wands.
+        let empty = g.state.takes_charge(Kind::WAN_POLYMORPH, 0);
+        if let Some(wand) = empty.filter(|_| n > 0 && g.state.fills() > 0) {
+            shape::charge(g, wand).await?;
+            if g.state.shifter().is_some() {
+                return Ok(true);
+            }
+        }
         if cancel(g).await? {
             return Ok(true);
         }
