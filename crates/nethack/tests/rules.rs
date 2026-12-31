@@ -2039,6 +2039,29 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     assert_eq!(walks(24, xorn), Form::Vampire);
 }
 
+/// Nobody teleports in the Valley and its dead mind no cold, so that a xorn goes first there. What no copy becomes in two sets is given up for the next.
+#[test]
+fn a_hero_with_the_amulet_goes_through_the_valley_as_a_xorn_first() {
+    let mut s = hall(19);
+    s.take(view(6, r#""over":[[1,5,30,{"valley":1}]]"#));
+    assert!(climb::in_valley(&s));
+    let (lich, xorn, vampire) = (Form::Lich, Form::Xorn, Form::Vampire);
+    let mut walks = |form| {
+        (s.hero.at, s.hero.form) = (Square::new(16, 8), Some(form));
+        let swaps = s.swaps_body();
+        s.holds_up();
+        (swaps, climb::body(&s))
+    };
+    assert_eq!(
+        [(); 2].map(|()| walks(lich)),
+        [(true, xorn), (true, lich)],
+        "none got it"
+    );
+    assert_eq!([(); 3].map(|()| walks(lich).1), [lich, lich, vampire]);
+    assert_eq!([(); 4].map(|()| walks(vampire).1), [vampire, vampire, vampire, xorn]);
+    assert_eq!([(); 2].map(|()| walks(xorn)), [(false, xorn); 2], "it has that body");
+}
+
 /// Lives that end one after another on the level that they begin on count as its sets do, as most end after the first.
 #[test]
 fn lives_that_end_on_one_level_with_the_amulet_take_another_body() {

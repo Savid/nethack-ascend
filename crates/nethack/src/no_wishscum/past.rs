@@ -851,9 +851,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // On its bottom a xorn came no further than the swamp's first water: a look in vain is no reason to take one there.
     let swamp = deep && lair == Some(Form::Titan);
     let shut_in = climb::shut_in(&g.state);
+    let valley = climb::in_valley(&g.state);
     let body = match deep && !walled {
         _ if shut_in || climb::burrowed(&g.state) && !swamp => Form::Xorn,
-        true if g.state.swaps_body() => climb::body(&g.state),
+        true if g.state.swaps_body() || valley => climb::body(&g.state),
         _ if swamp => Form::Titan,
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
@@ -868,7 +869,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    let valley = s.dungeon.special("valley") == Some(s.hero.place);
     let least = match () {
         // The Planes let nobody rest, and little on the first levels comes for one that does.
         () if s.in_branch(Branch::Doom) && s.depth() <= 4 => 97,
@@ -912,6 +912,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(form) if s.swaps_body() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
+        // Nobody teleports there, and a whole body is worth more than the last charges.
+        Some(form @ (Form::Lich | Form::Vampire)) if valley => form == body || !spare && !s.morphs(),
         Some(Form::Lich | Form::Vampire) if hops => true,
         // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
         Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,

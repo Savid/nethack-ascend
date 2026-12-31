@@ -145,6 +145,12 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         .is_some_and(|l| l.ups().is_empty() || l.ups().iter().any(near))
 }
 
+/// Whether it is on its way up through the Valley with the Amulet.
+pub fn in_valley(s: &State) -> bool {
+    let there = s.dungeon.special("valley") == Some(s.hero.place);
+    there && s.ruleset.finds_gear && s.pack.relics().amulet
+}
+
 /// The body it goes up in where no rock is in its way. An air elemental, four times as fast, never had more HP than it came with. A lich has
 /// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {
@@ -176,13 +182,19 @@ pub fn body(s: &State) -> Form {
     // A xorn sinks into what it hovers over, and lava ends it there.
     let hovers = s.hero.floats() && matches!(s.underfoot(), Terrain::Water | Terrain::Raised | Terrain::Lava);
     let over = hovers || !shut && !open(s, None);
-    match s
-        .found
-        .held
-        .as_ref()
-        .filter(|h| h.place == s.hero.place)
-        .map(|h| h.round % 3)
-    {
+    let round = s.found.held.as_ref().filter(|h| h.place == s.hero.place);
+    let round = round.map(|h| h.round % 3);
+    // Nobody teleports in the Valley, and the cold of an arch-lich does nothing to most of its dead: a Knight went into them as one in each life, and
+    // became a xorn in their midst.
+    if in_valley(s) {
+        return match round {
+            _ if hovers => wings,
+            Some(1) if !shut && !over => Form::Lich,
+            Some(1 | 2) if !shut => wings,
+            _ => Form::Xorn,
+        };
+    }
+    match round {
         Some(1) if over => return Form::Titan,
         Some(2) if over => return wings,
         Some(1) => return Form::Xorn,
@@ -209,6 +221,9 @@ pub struct Held {
     lives: u8,
     /// How often it was given up as it was: each time another body is tried ([`body`]).
     pub round: u8,
+    /// The sets in a row that it made in another body than the one it was to have, as no copy got that.
+    #[serde(default)]
+    missed: u8,
     /// Whether it ever was, by a hero that chooses its body or by one that does not.
     #[serde(default)]
     stuck: bool,
@@ -221,7 +236,11 @@ impl State {
     /// Whether it takes another body here than it would, as it got no further in that.
     pub fn swaps_body(&self) -> bool {
         let here = |h: &Held| h.place == self.hero.place && !h.round.is_multiple_of(3);
-        self.found.held.as_ref().is_some_and(here) || self.hero.form == Some(Form::Xorn) && self.in_watery_maze()
+        // In the Valley the first one is a xorn's too, where that costs no charge.
+        let other = |f: Form| f.hands() && f != self.takes_for(body(self));
+        self.found.held.as_ref().is_some_and(here)
+            || self.hero.form == Some(Form::Xorn) && self.in_watery_maze()
+            || in_valley(self) && self.morphs() && self.hero.form.is_some_and(other)
     }
 
     /// Whether it leaves this level by a potion as it gets no further on it. A Ranger without a ring to choose bodies by stood below Orcus' town for 272 s and
@@ -256,6 +275,8 @@ impl State {
     /// with seven bodies left that all became arch-liches again.
     pub fn holds_up(&mut self) {
         const VAIN: u8 = 3;
+        /// The sets after which it gives up a body that no copy gets.
+        const MISSES: u8 = 2;
         let place = self.hero.place;
         // What has no hands waits for its own body instead.
         let able = self.chooses() && self.alters() || self.hero.form.is_some_and(|f| !f.hands());
@@ -266,6 +287,9 @@ impl State {
         };
         let (now, form) = (left(self, up), self.hero.form);
         let most = if self.chills_none() { 1 } else { VAIN };
+        // One that never had the body it was to have next has not tried that.
+        let asked = able && (self.swaps_body() || in_valley(self));
+        let got = !asked || form == Some(self.takes_for(body(self)));
         let was = self.found.held.take().filter(|h| h.place == place);
         let (round, lives, stuck) = was.as_ref().map_or((0, 0, false), |h| (h.round, h.lives, h.stuck));
         let deadly = was.as_ref().is_some_and(|h| h.deadly);
@@ -276,21 +300,29 @@ impl State {
             vain: 0,
             lives,
             round,
+            missed: 0,
             stuck,
             deadly,
         };
         // How far it is depends on the body.
         self.found.held = Some(match was {
-            Some(h) if h.form == form && now + 1 >= h.best => match h.vain + 1 {
-                vain if vain >= most => Held {
-                    round: round.wrapping_add(u8::from(able)),
-                    lives: 0,
-                    stuck: true,
-                    ..new
-                },
-                vain => Held { vain, ..h },
+            Some(h) if h.form == form && now + 1 >= h.best => {
+                let (vain, missed) = (h.vain + 1, if got { 0 } else { h.missed + 1 });
+                if got && vain >= most || missed >= MISSES {
+                    Held {
+                        round: round.wrapping_add(u8::from(able)),
+                        lives: 0,
+                        stuck: true,
+                        ..new
+                    }
+                } else {
+                    Held { vain, missed, ..h }
+                }
+            }
+            _ => Held {
+                missed: u8::from(!got),
+                ..new
             },
-            _ => new,
         });
     }
 
@@ -319,6 +351,7 @@ impl State {
             vain: 0,
             lives: if vain { 0 } else { lives },
             round: round.wrapping_add(u8::from(vain && known)),
+            missed: 0,
             stuck: stuck || vain,
             deadly: deadly || vain,
         });
