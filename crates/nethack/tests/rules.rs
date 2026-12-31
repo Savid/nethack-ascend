@@ -3743,6 +3743,41 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
     }
 }
 
+/// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
+/// before it does anything else, and is saved elsewhere.
+#[test]
+fn an_arch_lich_in_a_wall_of_water_is_under_water() {
+    let at = Square::new(25, 13);
+    let lich_among = |walls: fn(Square) -> bool| {
+        let land: Vec<String> = (0..CELLS)
+            .map(|c| format!("[{c},{},1]", if walls(Square::of_cell(c)) { 48 } else { 19 }))
+            .collect();
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":12,"dep":38}}"#, at.x, at.y);
+        s.take(view(
+            1,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s.hero.form = Some(Form::Lich);
+        (s.hero.hp, s.hero.hp_max) = (110, 110);
+        s
+    };
+    let mut alone = lich_among(|q| q == Square::new(25, 13));
+    assert!(alone.submerged());
+    alone.hero.form = None;
+    assert!(!alone.submerged());
+    let mut maze = lich_among(|q| q.x == 25);
+    maze.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(maze.submerged());
+    // A xorn with the Amulet goes through on purpose.
+    maze.hero.form = Some(Form::Xorn);
+    assert!(!maze.submerged());
+}
+
 /// What nobody named tells itself by the words of who fumbles, and comes off again.
 #[test]
 fn a_hero_that_stumbles_knows_its_gloves() {

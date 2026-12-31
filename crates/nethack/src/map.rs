@@ -1237,6 +1237,14 @@ impl Level {
         published::places(&self.fits(), thing)
     }
 
+    /// Whether it is a maze whose walls are of water: one cold maze in four of Gehennom's is (`hellfill.lua`).
+    pub fn watery(&self) -> bool {
+        /// The squares of such walls that are enough to tell. In the other cold mazes one stands here and there.
+        const WALLS: usize = 12;
+        let walls = self.squares(Terrain::WaterWall).count();
+        self.place.branch == Branch::Gehennom && walls >= WALLS && walls > self.squares(Terrain::Wall).count()
+    }
+
     /// The columns to look in for the stairs up of the Castle's level: they lie in the ten at the drawbridge's end of it, and who comes from below arrives at
     /// the other (`castle.lua`). While nobody can tell how the level lies, both, but for one that was seen all over.
     pub fn banks(&self) -> Vec<u8> {

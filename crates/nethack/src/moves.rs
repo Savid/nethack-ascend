@@ -157,8 +157,19 @@ impl State {
 
     /// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
     pub fn submerged(&self) -> bool {
-        let deep = matches!(self.underfoot(), Terrain::Water | Terrain::Raised) && !self.hero.floats();
-        self.ruleset.finds_gear && deep && self.breathless() && !self.way(&[]).wet
+        let dry = !self.way(&[]).wet;
+        let deep = match self.underfoot() {
+            Terrain::Water | Terrain::Raised => dry && !self.hero.floats(),
+            // Nobody who stands about a wall of water is seen from in there (`vision.c` `vision_recalc`). A Tourist as an arch-lich stood in one two squares
+            // from the vibrating square for 361 s, with three foes that he had no name for beside him, and a Samurai with the Amulet for 165 s in a maze of
+            // them, three steps from the stairs up.
+            Terrain::WaterWall => {
+                let through = self.burrows() && (self.pack.relics().amulet || self.invoked());
+                self.in_gehennom() && !through && self.level().is_some_and(|l| dry || !l.watery())
+            }
+            _ => false,
+        };
+        self.ruleset.finds_gear && deep && self.breathless()
     }
 
     /// What its body crosses.
