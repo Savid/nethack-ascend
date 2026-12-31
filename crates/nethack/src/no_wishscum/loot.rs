@@ -4,7 +4,7 @@ use std::cell::LazyCell;
 use std::time::Duration;
 
 use crate::copies::{Tried, Verdict};
-use crate::data::role::Role;
+use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Spot, Square};
 use crate::guard::{self, kept};
@@ -2646,6 +2646,47 @@ async fn unbind(g: &mut Game) -> Result<bool, Halt> {
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     Ok(true)
+}
+
+impl State {
+    /// The scroll that frees its hand of a cursed tool to dig with, where a better weapon waits in its pack: such a tool digs on as it is, so it prays for
+    /// none and tries no scroll that it doesn't know. The ritual may ask for one of remove curse, and that one it keeps.
+    pub fn unclasps_pick(&self) -> Option<char> {
+        let h = &self.hero;
+        let born = h.race == Race::Dwarf || h.role == Role::Archeologist;
+        let own = h.form.is_none() && !h.polymorphed && !h.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let held = self.pack.wielded().filter(|w| w.cursed() && w.kind.digs())?;
+        let better = || {
+            self.weapon()
+                .is_some_and(|w| !w.kind.digs() && self.cuts(w) > self.cuts(held))
+        };
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        if !self.ruleset.finds_gear || born || !own || !shown || self.pressed(3) || self.in_shop() || !better() {
+            return None;
+        }
+        let of = |kind: Kind| {
+            let sound = move |i: &Item| i.kind == kind && !i.cursed() && !i.name.contains("unpaid");
+            self.pack.find(sound).and_then(|i| i.letter)
+        };
+        let cures = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
+        let spares = self.spares_cure() && (self.invoked() || cures > 1);
+        of(Kind::SCR_ENCHANT_WEAPON).or_else(|| of(Kind::SCR_REMOVE_CURSE).filter(|_| spares))
+    }
+}
+
+/// Reads it. Says whether it did.
+pub async fn unclasp(g: &mut Game) -> Result<bool, Halt> {
+    let Some(l) = g.state.unclasps_pick().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let turn = g.state.hero.turn;
+    match g.keys(format!(r"r{l}\e")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        read => read?,
+    }
+    let held = g.state.pack.wielded().map(|w| &w.name);
+    tracing::info!(?held, said = ?g.state.view.messages, text = %g.state.progress().summary, "a scroll for the pick in its hand");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may
