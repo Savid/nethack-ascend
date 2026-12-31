@@ -1037,6 +1037,7 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
     }
     let mut asked = false;
     c.state.found.asked = false;
+    let (had, cloak) = (holds(&c.state), c.state.pack.armor(Slot::Cloak).map(|i| i.id));
     let end = c.state.hero.turn + i64::from(turns);
     // What takes no turn is no wait.
     for _ in 0..turns {
@@ -1052,6 +1053,11 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
         c.keys(r"\e").await?;
     }
     unring(c).await?;
+    // The clasp of its cloak breaks open for so large a body, which can wear none: it lies there whole, and goes on again in the next one.
+    let fell = cloak.is_some_and(|id| c.state.pack.items.iter().all(|i| i.id != id));
+    if fell && matches!(c.state.hero.form, Some(Form::Xorn | Form::Titan)) {
+        take_up(c, &had).await?;
+    }
     if !c.state.keeps_ring_on() {
         let form = c.state.hero.form;
         c.state.found.stuck = c.state.pack.wearing(Kind::RIN_POLYMORPH) && form.is_none_or(Form::sheds_rings);
@@ -1655,7 +1661,7 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
     // the altar in every game.
     let had = holds(&c.state);
-    let light = !c.state.light().is_empty();
+    let light = !c.state.light().is_empty() || c.state.pack.armor(Slot::Cloak).is_some();
     let changed = change(c, form, kops).await?;
     // A cockatrice can lift none of it.
     if light && changed && !form.hands() && form != Form::Cockatrice {

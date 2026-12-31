@@ -762,7 +762,8 @@ fn a_hero_wears_the_relic_that_keeps_magic_off() {
     }
 }
 
-/// The heaviest thing in her pack was a smoky potion, which the line keeps. She asked to drop it again and again, and nothing else.
+/// The heaviest thing in her pack was a smoky potion, which the line keeps. She asked to drop it again and again, and nothing else. Nor does her cloak
+/// go before what she can spare.
 #[test]
 fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
     let item = |id, letter, kind: Kind, look: &str| Item {
@@ -782,26 +783,28 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
         name: format!("a {look} thing"),
         contents: Vec::new(),
     };
-    let machine = Arc::new(Fake {
-        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
-        copies: None,
-        copy: false,
-    });
-    let mut s = State {
-        ruleset: &NO_WISHSCUM,
-        ..State::default()
-    };
-    (s.hero.hp, s.hero.hp_max) = (16, 16);
-    s.pack.items = vec![
+    for first in [
         item(1, 'a', Kind::POT_SEE_INVISIBLE, "smoky"),
-        item(2, 'b', Kind::SCR_FIRE, ""),
-    ];
-    assert!(s.pack.items[0].smoky());
-    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
-    block_on(nethack::no_wishscum::loot::cast(&mut g)).expect("no refusal");
-    let world = machine.world.lock().expect("the world");
-    let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
-    assert_eq!(asked["keys"], r"db\e");
+        item(1, 'a', Kind::CLOAK_OF_PROTECTION, ""),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        let kind = first.kind;
+        s.pack.items = vec![first, item(2, 'b', Kind::SCR_FIRE, "")];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        block_on(nethack::no_wishscum::loot::cast(&mut g)).expect("no refusal");
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"], r"db\e", "{kind}");
+    }
 }
 
 /// A helmet turns seven in eight of a mind flayer's tentacles whatever rust left of it, and goes on in every body with hands.

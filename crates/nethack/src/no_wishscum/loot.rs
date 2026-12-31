@@ -2079,10 +2079,11 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         !held && !used
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
-    // The light armor that stays on through its changes goes last: the hero went up through Gehennom with nothing on but two rings.
+    // The light armor that stays on through its changes goes last, and its cloak: the hero went up through Gehennom with nothing on but two rings.
+    let cloak = |i: &Item| i.slot() == Some(Slot::Cloak) && i.ac() > 0;
     spares.sort_by_key(|i| {
         (
-            lasts(i) || i.wards(),
+            lasts(i) || i.wards() || cloak(i),
             i.kind.class() == Class::Wand,
             std::cmp::Reverse(i.weight()),
         )
