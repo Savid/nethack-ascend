@@ -19,7 +19,7 @@ use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{Course, STONED, WANDLESS};
+use crate::race::watch::{AGROUND, Course, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
@@ -748,6 +748,12 @@ impl<'a> Record<'a> {
             })
     }
 
+    /// Whether a life from a point ended as nothing took it up to its Quest, or its own hero stands so.
+    fn aground(&self, id: PointId, p: &State) -> bool {
+        let led = |from: &Vec<(usize, Option<PointId>)>| from.iter().any(|(_, point)| *point == Some(id));
+        p.aground() || p.quests() && self.lacks.get(AGROUND).is_some_and(led)
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -823,7 +829,8 @@ impl<'a> Record<'a> {
                         || self.sinks(p)
                         || self.poor_up_there(id, p)
                         || self.thin_on_fire(p)
-                        || self.dazed(p),
+                        || self.dazed(p)
+                        || self.aground(id, p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -1157,6 +1164,12 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.aground() {
+        let better = record
+            .best(state, |_, _| true)
+            .is_some_and(|(id, p)| !record.aground(id, &p.state));
+        return (!better).then(|| "no point of the run has a way up to the Quest".to_owned());
+    }
     if state.unready_for_ritual().is_some() {
         let best = record.best(state, |_, _| true);
         let better = best.is_some_and(|(id, p)| !record.unready(id, p));

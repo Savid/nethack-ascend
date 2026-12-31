@@ -299,6 +299,9 @@ pub struct Notes {
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
+    /// How often it found, past the Castle's wishes, that nothing takes it up to its Quest.
+    #[serde(default)]
+    pub adrift: u8,
     /// The level from which no copy came up to look, and when that was.
     #[serde(default)]
     pub unseen: Option<(Place, i64)>,

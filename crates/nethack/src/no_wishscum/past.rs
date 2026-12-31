@@ -74,6 +74,27 @@ impl State {
         (back || !self.past_medusa() && !self.in_gehennom()).then_some(outside)
     }
 
+    /// Whether it lacks the Bell, and has nothing that takes it back up past Medusa's level to its Quest.
+    pub fn adrift(&self) -> bool {
+        // A body without hands reads and zaps nothing for a while.
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let below = self.past_medusa() && !self.in_branch(Branch::Quest) && hands;
+        let bound = below && self.quests() && !self.pack.relics().candelabrum;
+        let door = || {
+            self.dungeon
+                .way_into(Branch::Quest)
+                .map(|(from, _)| self.dungeon.depth(from))
+        };
+        let up = || self.jumps() || door().is_some_and(|depth| self.leaps(depth));
+        bound && self.grown_up() && self.errand().is_none() && !up()
+    }
+
+    /// Whether its life ends for that, once it has found so: of five heroes that went down without the Bell none had it by going on. One went up from the
+    /// Castle in another life, and had it in 25 s.
+    pub fn aground(&self) -> bool {
+        self.found.adrift > 0 && self.adrift()
+    }
+
     /// How far on it is with what it goes for, beside what it has grown to.
     pub fn on_way(&self) -> i64 {
         let place = self.hero.place;
@@ -134,6 +155,16 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if jump::up(g).await? {
+        return Ok(true);
+    }
+    // Without the Bell there is no ritual. While another save may lead to it the life ends here ([`State::aground`]), and else it goes on down.
+    const LEFT: u8 = 3;
+    if past && !g.copy && g.state.adrift() && g.state.found.adrift < LEFT {
+        g.state.found.adrift += 1;
+        tracing::info!(times = g.state.found.adrift, text = %g.state.progress().summary, "no way up to the Quest");
+        if g.state.view.prompt.is_none() {
+            g.play(Request::search(1)).await?;
+        }
         return Ok(true);
     }
     mend(g, 80).await?;

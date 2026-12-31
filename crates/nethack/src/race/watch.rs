@@ -626,6 +626,9 @@ pub fn moment(s: &State, kind: &str) -> Offer {
     }
 }
 
+/// Why a life ends that has no way up to its Quest.
+pub const AGROUND: &str = "it lacks a way up to its Quest";
+
 /// Why the seat had better go on from a point, though the hero lives. The engine keeps a game that is `seated` for as long as no
 /// point holds the relics it does, and no other.
 pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Option<String> {
@@ -678,6 +681,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         SHUT
     };
     let ringed = || (after.course.shut >= looks).then(|| "it is shut in on a plane".to_owned());
+    let aground = || after.aground().then(|| AGROUND.to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
@@ -687,6 +691,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
+        .or_else(aground)
         .or_else(unready)
 }
 
