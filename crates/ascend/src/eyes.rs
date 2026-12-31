@@ -1061,6 +1061,7 @@ mod tests {
             let mut eyes = Eyes::new(Memory::default(), true);
             (eyes.place, eyes.open) = (place, true);
             eyes.location = view.status.location.clone().expect("a level");
+            eyes.now.at = Square::new(18, 6);
             eyes.levels.insert(place, Arc::new(Ground::new(place)));
             let mut row = Row::new();
             eyes.glance(&view, &mut row);
