@@ -3136,6 +3136,38 @@ fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
     assert!(!robbed(-10, None, false) && robbed(-9, None, false));
 }
 
+/// Lives that held the Amulet were ended for want of the ring, as the ritual had taken the Candelabrum from their packs.
+#[test]
+fn a_hero_past_vlad_is_not_sent_back_for_the_ring_of_its_other_bodies() {
+    let robbed = |goals: &[Goal], relics: &[Kind]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, 9);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max) = (14, 90, 90);
+        s.reached.extend([Goal::Bell, Goal::Wand, Goal::Valley]);
+        s.reached.extend(goals.iter().copied());
+        s.pack.items = vec![Item {
+            letter: Some('w'),
+            spe: 6,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        }];
+        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
+        s.pack.items.extend(relics);
+        let ring = item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed);
+        s.pack.items.push(ring);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s.pack.items.pop();
+        s.past_saving().is_some_and(|why| why.contains("robbed of the ring"))
+    };
+    let (bell, vlads) = (Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION);
+    assert!(robbed(&[], &[bell]));
+    assert!(!robbed(&[Goal::Candelabrum], &[bell, vlads]));
+    let last = [Goal::Candelabrum, Goal::Book, Goal::Invocation, Goal::Amulet];
+    assert!(!robbed(&last[..3], &[]) && !robbed(&last, &[Kind::AMULET_OF_YENDOR]));
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]
