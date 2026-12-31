@@ -502,6 +502,12 @@ pub fn gathers(s: &State) -> bool {
     some && (!amulet || s.depth() == EARTH || s.foes_in(1).any(|m| m.glyph == UNSEEN))
 }
 
+/// Whether a cockatrice is worth one set of copies a level and no more: with the Amulet above Orcus' town, where 18 of 166 sets were rid of somebody,
+/// and on Earth, where 24 of 318 were.
+pub fn stones_once(s: &State) -> bool {
+    s.pack.relics().amulet && (s.depth() == EARTH || s.depth() > 0 && climb::above_town(s))
+}
+
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
 /// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
@@ -548,7 +554,8 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) {
+    let (once, place) = (stones_once(s), s.hero.place);
+    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || once && s.found.stoned.contains(&place) {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
@@ -581,7 +588,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let mut best = None;
-    for n in 0..SETS {
+    if once {
+        g.state.found.stoned.push(place);
+    }
+    for n in 0..if once { 1 } else { SETS } {
         let set = g.copies_from(n * COPIES, COPIES, "a cockatrice", move |i, c| {
             Box::pin(async move {
                 c.copy = true;

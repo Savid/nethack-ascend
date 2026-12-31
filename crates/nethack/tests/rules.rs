@@ -1679,6 +1679,25 @@ fn armor_leaves_two_sheets_for_what_frees_a_relic() {
     assert_eq!(s.withholds(), 0, "those that charge are paper enough");
 }
 
+/// Above Orcus' town and on Earth hardly a set of copies was rid of anybody.
+#[test]
+fn a_cockatrice_is_tried_once_a_level_above_the_town_and_on_earth() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let mut once = |dn, dl, dep, amulet: bool| {
+        let hero = format!(r#""whole":1,"hero":{{"x":20,"y":5,"dn":{dn},"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+        s.pack.items = Vec::from_iter(amulet.then(|| item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)));
+        past::stones_once(&s)
+    };
+    assert!(once(7, 5, -1, true), "on Earth");
+    assert!(once(1, 9, 35, true), "above the town");
+    assert!(!once(1, 16, 42, true), "below it");
+    assert!(!once(1, 9, 35, false), "without the Amulet");
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {

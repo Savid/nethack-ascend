@@ -367,6 +367,11 @@ fn town(s: &State) -> Option<u8> {
     named.or(s.found.town)
 }
 
+/// Whether it stands above Orcus' town, by where that may be if nobody has seen it.
+pub fn above_town(s: &State) -> bool {
+    !s.in_gehennom() || s.hero.place.level < town(s).unwrap_or(TOWN)
+}
+
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
     let seen = || s.sighting(Species::ORCUS).map(|seen| seen.at.place.level);
