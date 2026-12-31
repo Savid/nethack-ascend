@@ -186,6 +186,9 @@ pub struct Notes {
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,
+    /// Its tries for the way on that brought it no nearer.
+    #[serde(default)]
+    pub tries: Option<vain::Tries>,
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,

@@ -441,6 +441,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let granted =
         granted || after.ruleset.finds_gear && after.in_branch(Branch::Vlad) && candles(after) > candles(before);
     let arrived = after.hero.place != before.hero.place;
+    if arrived {
+        after.found.tries = None;
+    }
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
@@ -492,7 +495,15 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         .bottom(Branch::Gehennom)
         .and_then(|p| after.dungeon.level(p));
     let visited = above && !slain && sanctum.is_some_and(|l| l.known().next().is_some());
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || visited || poor || mobbed || bare;
+    // Nor further into the Valley than where it came in: of 44 lives begun there five came up, and of 98 from its stairs 20.
+    let further = climb::in_valley(after) && after.course.kept == Some(after.depth());
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet
+        || visited
+        || poor
+        || mobbed
+        || bare
+        || further
+        || after.strays();
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
@@ -880,6 +891,9 @@ impl State {
         let there = self.found.balked == BALKED && sanctum::inside(self);
         if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
             return Some("every copy of its way to the Amulet dies".to_owned());
+        }
+        if let Some(why) = self.in_vain() {
+            return Some(why);
         }
         // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
         let bitten = h.lycanthrope && !self.pack.relics().amulet;

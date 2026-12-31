@@ -75,10 +75,13 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         if g.state.depth() == EARTH && !told {
             look::map_told(g).await;
         }
+        let (from, began) = (g.state.hero.at, g.clock.now());
         let went = scout(g, TRIES, "a look for the portal", |g, t| {
             Box::pin(sweep(g, t, Vec::new()))
         })
         .await;
+        let took = g.clock.now().saturating_sub(began);
+        g.state.tried(from, &[], took, g.state.hero.place != place);
         let bare = &g.state.course.bare;
         let fits = |s: &Square| bare.against(*s) == 0;
         let fits: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(fits).collect();

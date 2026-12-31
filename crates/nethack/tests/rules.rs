@@ -997,6 +997,41 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
 }
 
+/// Tries that bring a hero no nearer end its life where a new one does better: by their number in the Valley with the Amulet, by their time after the
+/// ritual, and nowhere on other levels of the climb.
+#[test]
+fn tries_in_vain_end_a_life_where_a_new_one_does_better() {
+    let mut s = hall(19);
+    let up = Square::new(39, 8);
+    let ends = |s: &mut State, way: &[(u8, u8)]| {
+        s.found.tries = None;
+        for (x, to) in way {
+            s.hero.at = Square::new(*to, 8);
+            s.tried(Square::new(*x, 8), &[up], Duration::from_secs(8), false);
+        }
+        s.past_saving().is_some_and(|why| why.contains("brings it nearer"))
+    };
+    let vain = [(10, 10), (10, 9), (9, 10)];
+    assert!(!ends(&mut s, &vain), "another level");
+    let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    known["met"][0]["special"] = "valley".into();
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    assert!(ends(&mut s, &vain[..2]) && s.strays());
+    assert!(!ends(&mut s, &[(10, 10), (10, 14), (14, 14)]), "nearer in between");
+    assert!(ends(&mut s, &[(10, 14), (14, 10), (10, 13)]), "back and forth");
+    s.tried(Square::new(10, 8), &[up], Duration::ZERO, true);
+    assert!(!s.strays() && s.in_vain().is_none(), "there");
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!ends(&mut s, &vain), "on its way down");
+    // After the ritual, on the lowest level.
+    let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    known["met"][0]["special"] = "sanctum".into();
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(!ends(&mut s, &vain[..2]), "after 16 seconds");
+    assert!(ends(&mut s, &vain), "after 24");
+}
+
 /// What failed for a hero with no more for it than before is asked again after some lives.
 #[test]
 fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
