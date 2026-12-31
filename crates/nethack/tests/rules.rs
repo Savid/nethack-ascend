@@ -4942,20 +4942,41 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     assert!(!maze.submerged());
 }
 
-/// A harp that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
+/// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
 #[test]
-fn a_harp_that_only_twangs_is_known_for_a_plain_one() {
-    let harp = Item {
-        id: 7,
-        name: "a harp".to_owned(),
-        ..item(Kind::MAGIC_HARP, 1, Bless::Uncursed)
-    };
-    let mut s = State::default();
-    s.pack.items.push(harp);
-    s.take(says(1, "Your harp produces very attractive music."));
-    assert!(s.found.toneless.is_empty());
-    s.take(says(2, "Your harp produces a lilting melody."));
-    assert!(s.found.toneless.contains(&7));
+fn an_instrument_that_only_sounds_is_known_for_a_plain_one() {
+    for (kind, name, magic, plain) in [
+        (
+            Kind::MAGIC_HARP,
+            "a harp",
+            "Your harp produces very attractive music.",
+            "Your harp produces a lilting melody.",
+        ),
+        (
+            Kind::MAGIC_FLUTE,
+            "a flute",
+            "The flute produces soft music.",
+            "The flute toots.",
+        ),
+        (
+            Kind::MAGIC_FLUTE,
+            "a flute",
+            "The flute produces soft music.",
+            "The flute trills.",
+        ),
+    ] {
+        let one = Item {
+            id: 7,
+            name: name.to_owned(),
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        let mut s = State::default();
+        s.pack.items.push(one);
+        s.take(says(1, magic));
+        assert!(s.found.toneless.is_empty(), "{magic}");
+        s.take(says(2, plain));
+        assert!(s.found.toneless.contains(&7), "{plain}");
+    }
 }
 
 /// What nobody named tells itself by the words of who fumbles, and comes off again.
