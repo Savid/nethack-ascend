@@ -1027,7 +1027,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     const TRIES: u8 = 2;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
-    if Box::pin(coat(g)).await? || Box::pin(cobble(g)).await? {
+    if Box::pin(coat(g)).await? {
         return Ok(true);
     }
     if g.state.reached.contains(&Goal::Wand) {
