@@ -1392,6 +1392,7 @@ impl State {
         // A whole one of the kind that it is in, which it chose for where it is.
         let form = match self.hero.form {
             _ if planes => past::suits(self.depth()),
+            _ if climb::burrowed(self) || climb::shut_in(self) => Form::Xorn,
             _ if self.veiled() => Form::Flayer,
             _ if amulet && self.swaps_body() => climb::body(self),
             Some(form) if form.hands() || form == Form::Air => form,
@@ -1431,6 +1432,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
     let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes || s.keeps_for_town();
+    // Nothing but a xorn's body leads out of the rock.
+    let shut_in = climb::shut_in(s);
+    let kept = kept && !shut_in;
     if !bound && hands && !g.copy && molt(g, form).await? {
         return Ok(true);
     }
@@ -1440,7 +1444,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
     // Where it gets no further it is in need: beside a crowd that ring was not asked while it had a charge, nor the charge used.
-    let needs = s.pressed(2) && (s.hero.below(40) || s.swaps_body());
+    let needs = s.pressed(2) && (s.hero.below(40) || s.swaps_body()) || shut_in;
     let waits = !g.copy && !ill && s.morphs() && common && few && !needs;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
@@ -1994,6 +1998,12 @@ async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
     const ZAPS: usize = 100;
     /// The turns that a copy of something else wears the ring for.
     const WAITS: u8 = 8;
+    // Inside of the rock a xorn becomes nothing else, but a tengu, whose copies are at the stairs before the game plays them.
+    let s = &g.state;
+    let fits = [Form::Xorn, Form::Tengu].iter().any(|f| s.hero.body(*f) == Some(body));
+    if climb::burrowed(s) && !fits && !s.hero.is(ILL) {
+        return Ok(false);
+    }
     let waits = g.state.found.waits;
     if g.state.morphs() && (waits > 0 || g.state.shifter().is_none()) {
         return wears(g, body, if waits > 0 { waits } else { WAITS }).await;
