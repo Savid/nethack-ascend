@@ -29,6 +29,8 @@ use crate::text::Conditions;
 /// The copies that go, and how often anew from what the last ones saw.
 const COPIES: usize = 16;
 pub const SETS: usize = 3;
+/// The new squares that make the next set worth its while.
+const NEW: i64 = 20;
 /// The copies that go for the first fountain, on which all else waits.
 const FIRST: usize = 64;
 /// How many stretches one walks, and how often it searches once all is seen.
@@ -75,8 +77,13 @@ where
         if g.machine().room("a look about") == 0 {
             return roam(g, 0, STRETCHES, None, found, |_| false).await;
         }
+        let known = g.state.mapped();
         about(g, found.clone()).best(first).await;
         g.hear();
+        // From the same square the next copies see the same: in Gehennom 33 of 515 first sets found the way on, and 7 of 482 second ones.
+        if g.state.ruleset.finds_gear && g.state.in_gehennom() && g.state.mapped() < known + NEW {
+            break;
+        }
     }
     if found(&g.state) {
         return Ok(());
