@@ -694,11 +694,11 @@ fn left(s: &State, to: Square) -> u32 {
     if !s.ruleset.finds_gear {
         return straight;
     }
-    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &s.way(&[])));
+    let far = s.level().and_then(|l| Reach::of(l, s.hero.at, to, &s.way(&[])));
     // Fifteen charges went on hops that each ended a little nearer, and none where the stairs could be walked to.
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0;
     let apart = if hops { 200 } else { 2 * straight };
-    reach.and_then(|r| r.cost(to)).unwrap_or(apart).min(200)
+    far.unwrap_or(apart).min(200)
 }
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
@@ -1541,8 +1541,8 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     };
     let plain = Way { avoid: &[], ..round };
     let cost = |way: &Way| {
-        let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, way));
-        reach.and_then(|r| r.cost(up))
+        let level = g.state.level();
+        level.and_then(|l| Reach::of(l, g.state.hero.at, up, way))
     };
     let way = match (cost(&round), cost(&plain)) {
         (Some(far), Some(near)) if far > near + ROUND => plain,
