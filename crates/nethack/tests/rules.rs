@@ -1068,12 +1068,19 @@ fn two_scrolls_of_charging_are_kept_for_bodies() {
 
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
-fn each_life_sends_copies_down_to_the_sanctum_first() {
+fn lives_send_copies_down_to_the_sanctum_first_while_some_come_near() {
     let mut line = State::default();
     line.notes_dud(DOWN_FIRST);
     assert!(line.is_dud(DOWN_FIRST));
     let mut next = State::default();
     next.learns_from(&line);
+    assert!(!next.is_dud(DOWN_FIRST));
+    // Where nobody came near they are left out for some lives, but not once there is a scroll to teleport by.
+    line.gives_up(DOWN_FIRST, true);
+    let mut next = State::default();
+    next.learns_from(&line);
+    assert!(next.is_dud(DOWN_FIRST));
+    next.pack.items = vec![item(Kind::SCR_TELEPORTATION, 1, Bless::Uncursed)];
     assert!(!next.is_dud(DOWN_FIRST));
 }
 

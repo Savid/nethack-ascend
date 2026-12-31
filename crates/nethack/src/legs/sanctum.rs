@@ -4,6 +4,7 @@
 //! hold the Amulet is the one the game plays, which draws a good arrival with no rule for what one is.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
@@ -617,6 +618,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const BLINKS: usize = 6;
     /// The zaps of an empty wand.
     const WRINGS: usize = 24;
+    /// The sets that show whether any gets near the altar, and one copy in how many has to. Of 28 calls where so many did 25 came off, and of 24 others one.
+    const SHOWS: usize = 2;
+    const NEAR: usize = 25;
     let s = &g.state;
     let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
     // The level that it has been on is made no more.
@@ -629,6 +633,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let near = AtomicUsize::new(0);
+    let barren = |sets: usize| NEAR * near.load(Ordering::Relaxed) < sets * COPIES;
     let mut judge = |t: &Tried<Option<Step>>| {
         let s = &t.state;
         let lifts = matches!(t.out, Ok(Some(_))) || s.pack.relics().amulet || stock::asked(s);
@@ -639,6 +645,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             Ok(_) => "stands",
             Err(halt) => &format!("{halt:?}").chars().take(50).collect::<String>(),
         };
+        near.fetch_add(usize::from(off < 5), Ordering::Relaxed);
         let jumps = s.found.crossed + s.found.strayed;
         let end = format!(
             "{end} jumps {} in {} {}",
@@ -699,19 +706,22 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 Ok(None)
             })
         });
-        if set.better(&mut best, &mut judge).await || best.is_some() {
+        if set.better(&mut best, &mut judge).await || best.is_some() || sets >= SHOWS && barren(sets) {
             break;
         }
     }
-    let went = best.is_some();
+    let (went, barren) = (best.is_some(), barren(sets));
     if let Some((_, best)) = best {
         let mut log = best.log;
         log.extend(best.out.ok().flatten());
         g.replay(log).await?;
     }
     let took = g.clock.now().saturating_sub(began);
-    tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
-    if !went {
+    tracing::info!(went, sets, barren, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    // Those that nobody came near by have no way there, and the next lives go without them till there is more to teleport by.
+    if !went && barren {
+        g.state.gives_up(DOWN_FIRST, true);
+    } else if !went {
         g.state.notes_dud(DOWN_FIRST);
     }
     Ok(went)
