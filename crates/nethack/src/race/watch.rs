@@ -756,7 +756,7 @@ impl State {
     pub fn past_saving(&self) -> Option<String> {
         const BALKED: u8 = 2;
         // In a save from before its chest was opened it is in there still.
-        if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) {
+        if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) && self.unproven().is_none() {
             return Some(WANDLESS.to_owned());
         }
         let h = &self.hero;

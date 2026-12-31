@@ -2914,6 +2914,30 @@ fn no_copy_walls_up_a_corridor_of_the_castle() {
     assert_eq!(there(&s), Terrain::Floor, "and he goes by the map");
     let level = s.level().expect("the Castle");
     assert_eq!(level.terrain(wall), Terrain::Wall, "a true one");
+
+    // A kick sent the wand out of its chest, and a Ranger took it up among other things and besieged its tower for 538 s.
+    let wand = |id, letter, kind: Option<Kind>| Item {
+        id,
+        letter: Some(letter),
+        kind: kind.unwrap_or(Kind::unknown(Class::Wand)),
+        ..item(Kind::WAN_SLEEP, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        wand(11, 'k', None),
+        wand(82, 'm', None),
+        wand(141, 'B', None),
+        wand(150, 'C', Some(Kind::WAN_SLEEP)),
+    ];
+    s.found.bridge.brought = vec![11];
+    let next = |s: &State| s.unproven().map(|i| i.id);
+    assert_eq!(next(&s), None, "its chest may hold the wand yet");
+    s.found.bridge.robbed = true;
+    assert_eq!(next(&s), Some(141));
+    assert_eq!(s.past_saving(), None);
+    s.found.bridge.guessed.push(141);
+    assert_eq!(next(&s), Some(82));
+    s.found.bridge.guessed.push(82);
+    assert!(next(&s).is_none() && s.past_saving().is_some());
 }
 
 /// Taken while blind the Castle's wand is another thing by its number once the hero sees it, and has its letter still.
