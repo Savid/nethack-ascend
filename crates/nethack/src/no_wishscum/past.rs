@@ -975,6 +975,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
+    if Box::pin(scribe::frees_hand(g)).await? {
+        return Ok(true);
+    }
     // Before the scrolls of charging: on the cursed paper that he had a Caveman wrote two of those, which empty a wand, and had no ink left.
     if scribe::light(g).await? {
         return Ok(true);
