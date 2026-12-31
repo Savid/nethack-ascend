@@ -4553,3 +4553,34 @@ fn a_drained_wizard_no_longer_says_where_a_leap_goes() {
     s.take(says(2, "Goodbye level 17.  You feel uncontrolled!"));
     assert!(!s.has(Prop::TeleportControl));
 }
+
+/// What the game has not told the kind of weighs what its look says, and keeps a pack out of a gap that goes over 600 by it.
+#[test]
+fn an_unknown_tool_or_piece_of_armor_weighs_what_it_looks_like() {
+    let seen = |class, look: &str| Item {
+        look: look.to_owned(),
+        ..item(Kind::unknown(class), 1, Bless::Uncursed)
+    };
+    let weighs = |class, look| seen(class, look).weight();
+    assert_eq!(weighs(Class::Tool, "harp"), 30);
+    assert_eq!(weighs(Class::Tool, "horn"), 18);
+    assert_eq!(weighs(Class::Tool, "bag"), 15);
+    assert_eq!(weighs(Class::Armor, "wooden shield"), 30);
+    // One of the four pairs weighs 30, and any look may be its own.
+    for look in ["old gloves", "padded gloves", "riding gloves", "fencing gloves"] {
+        assert_eq!(weighs(Class::Armor, look), 10, "{look}");
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack
+        .items
+        .push(item(Kind::named("plate mail").expect("a kind"), 1, Bless::Uncursed));
+    s.pack
+        .items
+        .push(item(Kind::named("leather armor").expect("a kind"), 1, Bless::Uncursed));
+    assert!(s.way(&[]).slim);
+    s.pack.items.push(seen(Class::Tool, "horn"));
+    assert!(!s.way(&[]).slim);
+}
