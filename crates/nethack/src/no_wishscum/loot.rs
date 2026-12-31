@@ -1209,6 +1209,24 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     Ok(put)
 }
 
+/// Reads the scrolls of enchant armor that it has left, all dressed, as its last step before the Valley. Says nothing of those that no copy was better
+/// for.
+pub async fn reads_up(g: &mut Game) -> Result<(), Halt> {
+    const MOST: usize = 10;
+    let mine = |s: &State| s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
+    if g.copy || !g.state.gears_up() || !mine(&g.state) || g.state.pressed(3) {
+        return Ok(());
+    }
+    clothe(g).await?;
+    for _ in 0..MOST {
+        g.state.found.unread = 0;
+        if !mine(&g.state) || !enchants(g).await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Puts on all that it holds as it goes into the Valley, in a body that wears a suit and a cloak: of 63 heroes 16 came there with their cloak in the pack
 /// and 5 with what keeps magic off them, and 41 in 100 wore a suit where 62 had one.
 pub async fn clothe(g: &mut Game) -> Result<(), Halt> {

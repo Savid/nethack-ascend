@@ -490,6 +490,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
                 // The first step onto a door that it does not know of takes it down.
                 if !dressed && g.state.inside(castle) && !g.state.pressed(2) {
                     dressed = true;
+                    loot::reads_up(g).await?;
                     loot::clothe(g).await?;
                 }
                 trek::fall(g, door).await?;
@@ -533,6 +534,7 @@ async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(BELOW) {
         return Ok(false);
     }
+    Box::pin(loot::reads_up(g)).await?;
     let went = jump::leap(g, BELOW).await?;
     tracing::info!(went, long, charges, secs = (now - since).as_secs(), text = %g.state.progress().summary, "a leap to the Valley");
     g.state.found.falls = Some((here, since, !went));

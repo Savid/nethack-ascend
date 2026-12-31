@@ -257,6 +257,14 @@ impl State {
         self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
     }
 
+    /// Whether it has bodies enough to zap at its paper for anything but more of them. Those that made none of it armor came to the Valley with 21 in the
+    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least.
+    fn affords(&self) -> bool {
+        const KEPT: u32 = 16;
+        const FILL: u32 = 6;
+        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+    }
+
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
     fn lacks_kit(&self) -> Option<Kind> {
         let good = |k: &Kind| self.pack.count(*k) > self.pack.count_of(*k, Bless::Cursed);
@@ -814,6 +822,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // What armor left for a cursed relic goes for bodies only where no scroll is left that charges.
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
+        // What its armor wants of its paper it gets once there are bodies enough.
+        () if more && s.gears_up() => pile.saturating_sub(s.leap_sheets()),
         () if more => pile.saturating_sub(SPARE),
         () if plated => pile.saturating_sub(s.withholds()),
         () => pile,
@@ -913,7 +923,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
                 let way = !s.lacks_way().is_empty() && s.batch().is_some();
                 let calm = !s.pressed(2) && !s.in_shop();
                 let bound = s.sets_out() || s.in_branch(Branch::Quest);
-                let rich = s.fills() > 0 && s.shifter().is_some() && s.brews();
+                let rich = s.affords() && s.shifter().is_some() && s.brews();
                 if let Some(kind) = s.lacks_kit()
                     && !g.copy
                     && whole
@@ -925,7 +935,16 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
                 {
                     return change(g, Item::sound, 1, kind).await;
                 }
-                let paper = s.pile() > s.leap_sheets();
+                // With four pieces at three points a charge is too much for a sheet or two.
+                const GOOD: i16 = 3;
+                const MANY: u32 = 3;
+                let good = |i: &&Item| i.on() && loot::clings(i) && i.spe >= GOOD;
+                let few = if s.pack.items.iter().filter(good).count() >= 4 {
+                    MANY
+                } else {
+                    1
+                };
+                let paper = s.pile() >= few + s.leap_sheets();
                 whole && rich && paper && plain > 0 && calm && bound && !way
             } else {
                 let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
@@ -984,6 +1003,7 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
     // The last charge is a body, and in its own it takes one more to read.
     let reader = u32::from(s.hero.form.is_none() && !s.morphs());
     let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
+    let spare = spare && (!s.gears_up() || s.affords());
     if !spare || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
