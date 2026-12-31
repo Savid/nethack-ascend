@@ -16,6 +16,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::{apart, shifted};
+use crate::no_wishscum::vain::DOWN_FIRST;
 use crate::no_wishscum::{flee, jump as leap, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -623,7 +624,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         .dungeon
         .bottom(Branch::Gehennom)
         .is_some_and(|p| s.dungeon.level(p).is_none());
-    let due = s.ruleset.finds_gear && s.invoked() && !s.pack.relics().amulet && !s.is_dud("down first");
+    let due = s.ruleset.finds_gear && s.invoked() && !s.pack.relics().amulet && !s.is_dud(DOWN_FIRST);
     if g.copy || !due || !above || !new {
         return Ok(false);
     }
@@ -661,7 +662,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let (began, mut sets) = (g.clock.now(), 0);
     for n in 0..SETS {
         sets += 1;
-        let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
+        let set = g.copies_from(n * COPIES, COPIES, DOWN_FIRST, move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
@@ -711,7 +712,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let took = g.clock.now().saturating_sub(began);
     tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     if !went {
-        g.state.notes_dud("down first");
+        g.state.notes_dud(DOWN_FIRST);
     }
     Ok(went)
 }

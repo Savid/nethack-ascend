@@ -21,6 +21,7 @@ use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::vain::DOWN_FIRST;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
@@ -994,7 +995,7 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
 }
 
-/// Twelve sets for the way down to the Sanctum came to nothing in each of six lives from one save, 27 seconds each time.
+/// What failed for a hero with no more for it than before is asked again after some lives.
 #[test]
 fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
     let mut s = State::default();
@@ -1015,6 +1016,17 @@ fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
         next.hero.place.level -= 1;
         line = next;
     }
+}
+
+/// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
+#[test]
+fn each_life_sends_copies_down_to_the_sanctum_first() {
+    let mut line = State::default();
+    line.notes_dud(DOWN_FIRST);
+    assert!(line.is_dud(DOWN_FIRST));
+    let mut next = State::default();
+    next.learns_from(&line);
+    assert!(!next.is_dud(DOWN_FIRST));
 }
 
 /// In Orcus' town a Wizard was a cockatrice for nobody in 103 tries, with all copies dead in 38 of them.

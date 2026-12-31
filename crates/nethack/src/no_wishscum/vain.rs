@@ -12,6 +12,10 @@ use crate::state::State;
 /// The lives that go without a kind of set that came to nothing, after which one tries it again.
 const RESTS: u8 = 4;
 
+/// The copies that go down to the Sanctum before the hero does. No life goes without them: each has dice of its own, and of 47 later tries 14 brought the
+/// Amulet, one for every 70 seconds, where 6 of 80 lives that went down by themselves did, one for every 180.
+pub const DOWN_FIRST: &str = "down first";
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stale {
     /// The last look for a way on that found none, which the lives after it need not repeat.
@@ -201,7 +205,7 @@ impl State {
         self.found.stale.look.clone_from(&line.found.stale.look);
         let next = |d: &Dud| Dud {
             rests: match d.failed {
-                _ if d.once => 0,
+                _ if d.once || d.what == DOWN_FIRST => 0,
                 Some(_) => RESTS,
                 None => d.rests.saturating_sub(1),
             },
