@@ -1190,7 +1190,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     if s.hero.form.is_some() && !s.view.engulfed {
         // Its HP come back in the rock, one in twenty turns. By the Castle's moat sharks and eels came for the one that waited so.
-        let rests = s.in_gehennom()
+        // Nor does another body come above the Castle to one with no charge: a Ranger went up from there as a xorn with 4 to 13 HP of 42, and lost eight
+        // lives at the top of Medusa's stairs.
+        let rests = (s.in_gehennom() || s.burrows() && !s.alters())
             && (s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1));
         if rests {
             g.play(Request::search(20)).await?;
