@@ -4449,6 +4449,74 @@ fn stairs_that_the_game_denies_are_struck_off() {
     assert_eq!(ups(&s), [real]);
 }
 
+/// A Priest walked for 100 seconds among the dead of his third Quest level, up to forty steps from the stairs, with four scrolls of teleportation in
+/// his pack. He keeps those that his leaps to the ritual take, and four charges of the wand for the climb, but where no way leads on.
+#[test]
+fn a_hero_teleports_out_of_a_crowd_on_the_hard_levels_of_its_quest() {
+    let (wand, scroll) = (Kind::WAN_TELEPORTATION, Kind::SCR_TELEPORTATION);
+    for (level, role, foes, shut, means, control, keys) in [
+        (3, Role::Priest, 3, false, (wand, 5), false, Some("zp.")),
+        (3, Role::Priest, 3, false, (wand, 4), false, None),
+        (3, Role::Priest, 3, false, (wand, 1), true, Some("zp.")),
+        (3, Role::Priest, 0, false, (wand, 5), false, None),
+        (3, Role::Priest, 0, true, (wand, 1), false, Some("zp.")),
+        (3, Role::Priest, 3, false, (scroll, 4), false, Some("rp")),
+        (3, Role::Priest, 3, false, (scroll, 3), false, None),
+        (3, Role::Priest, 0, true, (scroll, 4), false, Some("rp")),
+        // Others are plain. Nobody teleports on the first, and on the last neither a Rogue nor a Samurai.
+        (4, Role::Priest, 3, false, (wand, 5), false, None),
+        (1, Role::Priest, 3, true, (wand, 5), false, None),
+        (6, Role::Priest, 0, true, (wand, 5), false, Some("zp.")),
+        (6, Role::Rogue, 0, true, (wand, 5), false, None),
+    ] {
+        let stairs = Square::new(40, 8);
+        let land: Vec<_> = (10..=40u8)
+            .filter(|x| !shut || *x != 30)
+            .map(|x| format!("[{},{FLOOR}]", Square::new(x, 8).cell()))
+            .collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let seen = format!(
+            r#""whole":1,"hero":{{"x":12,"y":8,"dn":3,"dl":{level},"dep":17}},"land":[{}],"ways":[{{"i":{},"up":{}}}]"#,
+            land.join(","),
+            stairs.cell(),
+            u8::from(level == 6)
+        );
+        s.take(view(5, &seen));
+        s.hero.role = role;
+        s.reached.extend([Goal::Xl, Goal::Wand]);
+        s.legs.quest.admitted = true;
+        if level == 6 {
+            Arc::make_mut(&mut s.dungeon).names(Place::new(Branch::Quest, 6), &format!("{}-goal", role.code()));
+            s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+        }
+        s.view.monsters = (0..foes)
+            .map(|n| Monster {
+                species: Species::named("ghoul"),
+                name: "ghoul".to_owned(),
+                glyph: 'Z',
+                at: Square::new(13 + n, 8),
+                mood: Mood::Hostile,
+                still: false,
+            })
+            .collect();
+        let (kind, n) = means;
+        let count = if kind == scroll { n } else { 1 };
+        s.pack.items.push(Item {
+            letter: Some('p'),
+            spe: i16::try_from(n).expect("a few"),
+            ..item(kind, count, Bless::Uncursed)
+        });
+        if control {
+            s.hero.own.insert(Prop::TeleportControl);
+        }
+        let case = format!("level {level} {role:?} {foes} foes, shut {shut}, {kind:?} {n}, control {control}");
+        assert_eq!(s.blinks().as_deref(), keys, "{case}");
+    }
+}
+
 /// Till the ritual a cursed relic comes before a potion that wants a curse, and gets the only scroll there is.
 #[test]
 fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
