@@ -625,6 +625,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         .bottom(Branch::Gehennom)
         .is_some_and(|p| s.dungeon.level(p).is_none());
     let due = s.ruleset.finds_gear && s.invoked() && !s.pack.relics().amulet && !s.is_dud(DOWN_FIRST);
+    let due = due && !s.goes_down_itself();
     if g.copy || !due || !above || !new {
         return Ok(false);
     }
@@ -712,7 +713,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let took = g.clock.now().saturating_sub(began);
     tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     if !went {
-        g.state.notes_dud(DOWN_FIRST);
+        g.state.sent_down_in_vain();
     }
     Ok(went)
 }

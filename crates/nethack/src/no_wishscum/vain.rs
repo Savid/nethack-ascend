@@ -7,14 +7,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
-use crate::state::State;
+use crate::state::{Form, State};
 
 /// The lives that go without a kind of set that came to nothing, after which one tries it again.
 const RESTS: u8 = 4;
 
-/// The copies that go down to the Sanctum before the hero does. No life goes without them: each has dice of its own, and of 47 later tries 14 brought the
-/// Amulet, one for every 70 seconds, where 6 of 80 lives that went down by themselves did, one for every 180.
+/// The copies that go down to the Sanctum before the hero does. Each life has dice of its own for them, and of 47 later tries 14 brought the Amulet, one
+/// for every 70 seconds, where 6 of 80 lives that went down by themselves did, one for every 180. But 23 more in two games brought nobody there, in 125
+/// seconds: from one save they are sent twice in one body.
 pub const DOWN_FIRST: &str = "down first";
+
+/// How often they came to nothing for the lives from one save, by the body that the hero had.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Downs {
+    /// Where and when that save was made.
+    save: Option<(Place, i64)>,
+    vain: Vec<(Option<Form>, u8)>,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stale {
@@ -33,6 +42,9 @@ pub struct Stale {
     /// The parts of the level that it dug for, with no way known to what it was after.
     #[serde(default)]
     pub dug: Option<(Place, Vec<Square>)>,
+    /// How often its copies went down to the Sanctum in vain.
+    #[serde(default)]
+    downs: Downs,
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,
@@ -147,6 +159,24 @@ impl State {
         here.any(|d| less(d) && (d.rests > 0 || d.failed == now))
     }
 
+    /// Whether copies went down to the Sanctum in vain so often from the save that this life began from, in the body that it has, that it goes by itself.
+    pub fn goes_down_itself(&self) -> bool {
+        const TRIES: u8 = 2;
+        let is = |(form, n): &(Option<Form>, u8)| *form == self.hero.form && *n >= TRIES;
+        self.found.stale.downs.vain.iter().any(is)
+    }
+
+    /// Notes that they did once more.
+    pub fn sent_down_in_vain(&mut self) {
+        self.notes_dud(DOWN_FIRST);
+        let form = self.hero.form;
+        let vain = &mut self.found.stale.downs.vain;
+        match vain.iter_mut().find(|(f, _)| *f == form) {
+            Some((_, n)) => *n = n.saturating_add(1),
+            None => vain.push((form, 1)),
+        }
+    }
+
     /// Notes that no copy of such sets came through.
     pub fn notes_dud(&mut self, what: &str) {
         let (place, turn, had) = (self.hero.place, self.hero.turn, self.means_held());
@@ -206,6 +236,11 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         self.holds_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
+        let save = Some((self.hero.place, self.hero.turn));
+        self.found.stale.downs = match &line.found.stale.downs {
+            downs if downs.save == save => downs.clone(),
+            _ => Downs { save, vain: Vec::new() },
+        };
         let next = |d: &Dud| Dud {
             rests: match d.failed {
                 _ if d.once || d.what == DOWN_FIRST => 0,

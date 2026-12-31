@@ -1066,15 +1066,33 @@ fn two_scrolls_of_charging_are_kept_for_bodies() {
     assert!(hero(&[(FILL, 2), (BODY, 1), (Kind::AMULET_OF_YENDOR, 1)]));
 }
 
-/// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
+/// Copies go down to the Sanctum before the hero does, with other dice in each life. After two times in vain from one save it goes by itself, till the save
+/// is another or the body is.
 #[test]
-fn each_life_sends_copies_down_to_the_sanctum_first() {
-    let mut line = State::default();
-    line.notes_dud(DOWN_FIRST);
-    assert!(line.is_dud(DOWN_FIRST));
-    let mut next = State::default();
-    next.learns_from(&line);
-    assert!(!next.is_dud(DOWN_FIRST));
+fn copies_go_down_to_the_sanctum_first_twice_from_one_save() {
+    let save = |turn| {
+        let mut s = State::default();
+        s.hero.turn = turn;
+        s
+    };
+    let begins = |turn, line: &State| {
+        let mut next = save(turn);
+        next.learns_from(line);
+        assert!(!next.is_dud(DOWN_FIRST));
+        next
+    };
+    let mut one = begins(100, &save(100));
+    one.sent_down_in_vain();
+    assert!(one.is_dud(DOWN_FIRST), "with the same dice");
+    let mut two = begins(100, &one);
+    assert!(!two.goes_down_itself());
+    two.sent_down_in_vain();
+    let mut three = begins(100, &two);
+    assert!(three.goes_down_itself());
+    assert!(begins(100, &three).goes_down_itself(), "and the lives after it");
+    assert!(!begins(200, &three).goes_down_itself(), "from another save");
+    three.hero.form = Some(Form::Xorn);
+    assert!(!three.goes_down_itself(), "in another body");
 }
 
 /// In Orcus' town a Wizard was a cockatrice for nobody in 103 tries, with all copies dead in 38 of them.
