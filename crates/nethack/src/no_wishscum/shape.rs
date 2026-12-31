@@ -8,8 +8,8 @@ use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Square};
 use crate::kit::{Goal, XL};
-use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
+use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
@@ -1020,6 +1020,13 @@ impl State {
         self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH)
     }
 
+    /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
+    pub fn browses(&self) -> bool {
+        let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
+        let said = || self.view.messages.iter().any(|m| m.contains(SENSED));
+        self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
+    }
+
     /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that.
     pub fn may_ask(&self) -> Option<&'static str> {
         let worn = self.ruleset.finds_gear && self.found.waits == 0 && self.pack.wearing(Kind::RIN_POLYMORPH);
@@ -1055,6 +1062,8 @@ impl State {
 const AGAIN: i64 = 15;
 
 const BECOMES: &str = "Become what kind of monster";
+/// What the game says as it opens the map of what is around the hero.
+const SENSED: &str = "You sense your surroundings";
 
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
 /// turns.
