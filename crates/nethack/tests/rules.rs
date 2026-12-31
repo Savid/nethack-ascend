@@ -3202,6 +3202,23 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         ..item(Kind::HELMET, 1, Bless::Uncursed)
     });
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
+    // Every copy that waited for the ring beside her died: on the shore others wait anew.
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    let failed = |s: &mut State, x| {
+        let at = Square::new(x, 11);
+        (s.found.stiff, s.found.stiff_at) = (
+            s.hero.turn,
+            Some(Spot {
+                place: s.hero.place,
+                at,
+            }),
+        );
+        s.molts()
+    };
+    assert!(failed(&mut s, 71), "by her stairs");
+    assert!(!failed(&mut s, 61), "on the shore itself");
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!failed(&mut s, 71), "on the way down");
 }
 
 /// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a

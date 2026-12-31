@@ -565,7 +565,7 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
             return Ok(());
         }
         // And its wings on Medusa's shore.
-        let bare = g.state.hero.form != Some(Form::Vampire) && g.state.molts();
+        let bare = g.state.hero.form != Some(g.state.takes_for(Form::Vampire)) && g.state.molts();
         if g.copy && g.state.hero.turn > begun && bare && soars(&g.state) {
             return Ok(());
         }
