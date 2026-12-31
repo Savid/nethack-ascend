@@ -762,11 +762,12 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     let due = s.found.plated < TRIES[usize::from(armed)] && !known && !s.in_shop();
     let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
     let able = match armed {
-        // What charges the wand comes first, and past the Book it needs all that it has for bodies.
+        // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
         true => {
             let relics = s.pack.relics();
             let paper = s.pile() >= LEAST + s.withholds() || s.beyond() >= LEAST;
-            let spare = whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.pressed(2);
+            let spare =
+                whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
             // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
             let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
             spare && leaps && (s.sets_out() || s.in_gehennom())
