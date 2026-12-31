@@ -890,6 +890,11 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     for (n, a) in lives.iter().enumerate() {
         assert!(lives[..n].iter().all(|b| a.abs_diff(*b) > 128), "life {n}");
     }
+    // With nothing to slip on it writes in the dust, and its copies up to 63 letters more.
+    let lives: Vec<usize> = (0..8)
+        .map(|nth| usize::from(nethack::call::full_lines(4 * nth)) * nethack::dice::LINE + 4 * usize::from(nth))
+        .collect();
+    assert!(lives.windows(2).all(|w| w[1] > w[0] + 63));
     let mut s = State {
         ruleset: &NO_WISHSCUM,
         ..State::default()

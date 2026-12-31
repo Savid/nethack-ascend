@@ -472,6 +472,12 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let came = match slip(g, slips).await {
         Ok(false) => {
             if g.state.ruleset.finds_gear {
+                for _ in 0..full_lines(owed) {
+                    let Some(line) = g.state.strewn(crate::dice::LINE) else {
+                        break;
+                    };
+                    g.replay(vec![typed(line)]).await?;
+                }
                 g.state.course.dice = owed.div_ceil(4);
             }
             g.replay(vec![typed(opening(&g.state, owed))]).await
@@ -585,6 +591,14 @@ impl State {
             })
             .or_else(|| on(key, "MasterKeyofThievery"))
     }
+}
+
+/// The lines in the dust, each as long as one can be, that a hero with nothing to slip on writes in calm before those four letters more a life: of 64
+/// copies 60 had the dice of one of the life before.
+pub fn full_lines(owed: u16) -> u16 {
+    /// The lives after which it begins again: a line takes some eight turns.
+    const ROUND: u16 = 8;
+    owed / 4 % ROUND
 }
 
 /// What a hero with nothing to slip on opens with.
