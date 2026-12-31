@@ -556,17 +556,20 @@ impl Ends {
 /// The copy to play with what it played, or why there is none.
 type Best = Option<Result<(Ran, Vec<Step>), Halt>>;
 
-/// How much longer better copies are waited for in the temple's level and on the way across a level, where the hero goes a stretch as the best of them and
-/// none has come through: a slow set there got no better for half of its time. Of 180 that took two seconds or more 2 had one that came through, both
-/// within a second and a half of the start, and at the most 18 found a better one later than this. For stairs up it is no rule: of 50 that came
-/// through 16 did so later than three seconds, most with none but the dead before them.
+/// How much longer better copies are waited for on the way to the temple of the Sanctum and across a level, where the hero goes a stretch as the best of
+/// them: a slow set got no better for half of its time. Of 279 that took two seconds or more, 1,100 in all, six had one that came through, all of them
+/// across a level and within 3.3 seconds. So this spares 188 of those seconds, and at the most 18 sets found a better one later. For stairs up it is no
+/// rule: of 50 sets with one that came through 16 had it later than three seconds, some with none but the dead before it.
 fn awaits(g: &Game, why: &str, best: &Best, ends: &Ends) -> Option<Duration> {
-    const LEGS: [&str; 2] = ["sanctum", "a crossing"];
-    const LIVES: Duration = Duration::from_secs(3);
     const DIES: Duration = Duration::from_secs(2);
+    let lives = Duration::from_secs(match why {
+        "sanctum" => 3,
+        "a crossing" => 4,
+        _ => return None,
+    });
     let (ran, _) = best.as_ref()?.as_ref().ok()?;
-    let due = g.state.ruleset.finds_gear && LEGS.contains(&why) && !ran.through;
-    let most = if ran.died { DIES } else { LIVES };
+    let due = g.state.ruleset.finds_gear && !ran.through;
+    let most = if ran.died { DIES } else { lives };
     due.then(|| (ends.bettered + most).saturating_sub(g.clock.now()))
 }
 
