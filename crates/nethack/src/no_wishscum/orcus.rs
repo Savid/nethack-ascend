@@ -26,8 +26,8 @@ pub const LONG: Duration = Duration::from_secs(60);
 const LIVES: u8 = 3;
 /// How often the game may come out other than the copy that slew him.
 const TRIES: u8 = 2;
-/// The levels that it goes up on foot for it, each by stairs that it knows.
-const FAR: u8 = 3;
+/// The levels that it goes up on foot for it, where it knows the stairs of each.
+const FAR: u8 = 4;
 
 /// How far it is with that, over its lives.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -82,11 +82,12 @@ impl State {
     /// Whether it is a short way up to that level, or a leap that is not its last.
     fn is_near(&self, to: Place) -> bool {
         let here = self.hero.place.level;
-        let up = |l: u8| {
+        // One whose stairs up nobody saw takes twice as long.
+        let cost = |l: u8| {
             let level = self.dungeon.level(Place::new(Branch::Gehennom, l));
-            level.is_some_and(|l| l.up().is_some())
+            if level.is_some_and(|l| l.up().is_some()) { 1 } else { 2 }
         };
-        let walks = here <= to.level + FAR && (to.level + 1..=here).all(up);
+        let walks = (to.level + 1..=here).map(cost).sum::<u8>() <= FAR;
         here >= to.level && (walks || self.leaps_held() > 1 && self.leaps(self.dungeon.depth(to)))
     }
 

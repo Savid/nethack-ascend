@@ -2605,7 +2605,10 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
         "no body"
     );
     assert!(!with(&|s| s.hero.place.level = 11), "above the town");
-    assert!(!with(&|s| s.hero.place.level = 15), "by stairs that it does not know");
+    assert!(
+        !with(&|s| s.hero.place.level = 16),
+        "too far by stairs that it does not know"
+    );
     let slain = Kill {
         species: Species::ORCUS,
         turn: 9,
@@ -2617,7 +2620,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     assert!(!with(&|s| s.kills.push(slain.clone())), "slain");
     let mut line = s.clone();
     line.found.stale.errand.begun = Some(Duration::from_secs(200));
-    line.hero.place.level = 15;
+    line.hero.place.level = 16;
     assert!(line.goes_for_orcus(), "on its way");
     s.learns_from(&line);
     assert!(s.goes_for_orcus() && s.found.stale.errand.on(), "in its next life");
