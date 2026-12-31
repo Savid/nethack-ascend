@@ -1812,9 +1812,9 @@ fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
     assert!(s.cloth().is_none(), "no part is bare");
 }
 
-/// Heroes came to the Valley with both rings, two scrolls of charging unread and two pieces of light armor under +3.
+/// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
 #[test]
-fn scrolls_that_charge_are_paper_for_armor_where_rings_are_the_bodies() {
+fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
     let mut s = State {
         ruleset: &NO_WISHSCUM,
         ..State::default()
@@ -1829,20 +1829,25 @@ fn scrolls_that_charge_are_paper_for_armor_where_rings_are_the_bodies() {
         spe,
         ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
     };
-    s.pack.items = vec![
-        wand(5),
-        item(Kind::SCR_CHARGING, 3, Bless::Uncursed),
-        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
-        helm(0),
-    ];
-    assert_eq!(s.spare_fills(), 0, "each body is a charge");
-    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
-    assert_eq!(s.spare_fills(), 1, "one low piece");
-    s.pack.items.push(helm(2));
-    s.pack.items.push(helm(2));
-    assert_eq!(s.spare_fills(), 2, "one stays");
-    s.pack.items[0] = wand(3);
-    assert_eq!(s.spare_fills(), 1, "with few charges two stay");
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![wand(5), item(Kind::SCR_CHARGING, 6, Bless::Uncursed), helm(0)];
+    assert_eq!((s.body_floor(), s.spare_fills()), (24, 1), "one low piece");
+    s.pack.items.extend([helm(2), helm(2), helm(2)]);
+    assert_eq!(s.spare_fills(), 3, "28 bodies stay");
+    s.pack.items[0] = wand(8);
+    assert_eq!(
+        s.spare_fills(),
+        3,
+        "and with three charges more 31, as two scrolls would leave 23"
+    );
+    s.pack.items[0] = wand(9);
+    assert_eq!(s.spare_fills(), 4);
+    s.pack.items[1].count = 2;
+    assert_eq!((s.affords(), s.spare_fills()), (true, 0));
+    s.pack.items[0] = wand(8);
+    assert!(!s.affords(), "a zap would leave it 23");
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!((s.body_floor(), s.affords()), (13, true));
 }
 
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
@@ -1954,6 +1959,10 @@ fn ink_goes_into_the_armor_before_the_valley() {
             worn: Worn(4),
             spe: 3,
             ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+        Item {
+            spe: 14,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
         },
     ];
     assert!(!s.inks_armor(), "nothing to write on");
