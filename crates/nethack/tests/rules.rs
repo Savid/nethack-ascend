@@ -440,6 +440,53 @@ fn who_keeps_dry_goes_round_water() {
     assert!(!s.may_become("arch-lich") && !s.may_become("human") && s.may_become("xorn"));
 }
 
+/// What nobody named tells itself by the words of who fumbles, and comes off again.
+#[test]
+fn a_hero_that_stumbles_knows_its_gloves() {
+    let worn = |id, look: &str| {
+        let mut i = item(Kind::unknown(Class::Armor), 1, Bless::Uncursed);
+        (i.id, i.letter, i.look, i.worn) = (id, Some((b'a' + id as u8) as char), look.to_owned(), Worn(1));
+        i
+    };
+    let wears = |donned| {
+        let mut s = State::default();
+        s.pack.items = vec![worn(1, "snow boots"), worn(2, "riding gloves"), worn(3, "hard shoes")];
+        s.found.donned = Some(donned);
+        s
+    };
+    let kinds = |s: &State| s.pack.items.iter().map(|i| i.kind).collect::<Vec<_>>();
+    let unknown = Kind::unknown(Class::Armor);
+    for said in [
+        "You trip over your own feet.  You make a lot of noise!",
+        "You stumble.",
+        "You fumble and drop your pick-axe.",
+    ] {
+        let mut s = wears(2);
+        s.take(says(5, "You miss wildly and stumble forwards."));
+        assert!(s.hampered().is_none());
+        s.take(says(6, said));
+        assert_eq!(kinds(&s), [unknown, Kind::GAUNTLETS_OF_FUMBLING, unknown], "{said}");
+        assert_eq!(s.hampered(), Some('c'));
+        s.take(says(7, said));
+        assert_eq!(kinds(&s)[0], unknown, "while it has them on");
+    }
+    let mut s = wears(1);
+    s.take(says(6, "You flounder."));
+    assert_eq!(kinds(&s), [Kind::FUMBLE_BOOTS, unknown, unknown]);
+    // Whoever crosses ice slips in the same words.
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..wears(2)
+    };
+    let ice = Square::new(20, 5).cell();
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{{"x":5,"y":5,"dn":0,"dl":8,"dep":8}},"land":[[{ice},39,1]]"#),
+    ));
+    s.take(says(6, "You stumble."));
+    assert!(s.hampered().is_none());
+}
+
 /// A cursed scroll of remove curse says the same as any, and lifts nothing. What the hero read before it tells nothing of this one.
 #[test]
 fn a_cursed_scroll_lifts_no_curse() {
