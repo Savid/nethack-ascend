@@ -324,7 +324,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
         (None, Some(pair)) => pair.to_vec(),
         (None, None) => return Ok(false),
     };
-    let portal = g.state.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
+    let portal = g.state.door().map(|p| p.level);
     let from = g.state.hero.place;
     // With that ring on it comes to the portal's level itself, and has the ring for each leap after this one.
     let steers = g.state.molds_control() || g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);

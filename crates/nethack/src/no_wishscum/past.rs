@@ -60,15 +60,20 @@ impl State {
 
     /// Whether it will come back up from the level below, and so has to come to that by the stairs.
     pub fn returns(&self) -> bool {
-        let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
+        let portal = self.door().map(|p| p.level);
         self.in_branch(Branch::Doom) && self.quests() && portal.is_some_and(|p| self.hero.place.level >= p)
+    }
+
+    /// The level of the Quest's portal, or where it goes to look for that. One that fell past it knows of two at the most, once it has seen the Oracle.
+    pub fn door(&self) -> Option<Place> {
+        self.dungeon.quest_door(u8::try_from(self.depth()).unwrap_or_default())
     }
 
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
         let back = self.jumps();
         let due = self.quests() && (back || self.reached.contains(&Goal::Xl));
-        let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
+        let outside = self.door().filter(|_| due)?;
         // One that turned back in the Valley was taken for thrown out of Gehennom, and sent there again from a save.
         (back || !self.past_medusa() && !self.in_gehennom()).then_some(outside)
     }
@@ -193,7 +198,7 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     let spare = s.remakes() > 1 || s.charges();
     // One that fell into the Valley with the scroll for the way up to the Quest read it to go further down, and there is no ritual without
     // the Bell.
-    let portal = s.dungeon.way_into(Branch::Quest).map(|(from, _)| s.dungeon.depth(from));
+    let portal = s.door().map(|from| s.dungeon.depth(from));
     let back = here.branch == Branch::Gehennom && !s.pack.relics().candelabrum && s.quests() && s.chooses() && spare;
     if let Some(depth) = portal.filter(|d| back && !g.copy && s.leaps(*d)) {
         let went = jump::leap(g, depth).await?;
