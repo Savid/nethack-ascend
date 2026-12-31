@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde_json::json;
 
 use crate::conduct::body;
@@ -207,7 +208,12 @@ impl Move {
         }
     }
 
-    pub async fn play(self, g: &mut Game) -> Result<(), Halt> {
+    /// Plays it. It is on the heap: as a part of each call all legs of the game together left the tests no room on a thread's stack.
+    pub fn play(self, g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+        Box::pin(self.plays(g))
+    }
+
+    async fn plays(self, g: &mut Game) -> Result<(), Halt> {
         // The one, then the other.
         for _ in 0..2 {
             body::ready(g).await?;

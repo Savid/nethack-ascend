@@ -695,7 +695,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if Box::pin(shape::fetch(g)).await? {
         return Ok(());
     }
-    if loot::lace(g).await? || clads && Box::pin(loot::don(g)).await? {
+    if Box::pin(loot::lace(g)).await? || clads && Box::pin(loot::don(g)).await? {
         return Ok(());
     }
     if scribe::unhex(g).await? {

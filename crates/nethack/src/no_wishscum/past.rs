@@ -997,7 +997,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (below || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
-    if loot::lace(g).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
+    if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
