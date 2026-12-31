@@ -1092,6 +1092,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::through(g).await? {
         return Ok(true);
     }
+    climb::fathom(g).await?;
     let at_stairs = g.state.level().and_then(Level::up) == Some(g.state.hero.at);
     let wears = match () {
         _ if climb::wades(&g.state) => Some(Form::Titan),

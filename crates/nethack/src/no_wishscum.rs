@@ -278,6 +278,9 @@ pub struct Notes {
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
+    /// The level from whose stairs up copies looked last whether Juiblex' swamp is above, and whether it is.
+    #[serde(default)]
+    pub fen: Option<(Place, bool)>,
     /// The level from which no copy came up to look, and when that was.
     #[serde(default)]
     pub unseen: Option<(Place, i64)>,
