@@ -36,7 +36,7 @@ use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
-use crate::legs::stock;
+use crate::legs::{climb, stock};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
@@ -240,6 +240,9 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// How it gets on to the stairs up of its level, with the Amulet.
+    #[serde(default)]
+    pub held: Option<climb::Held>,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,

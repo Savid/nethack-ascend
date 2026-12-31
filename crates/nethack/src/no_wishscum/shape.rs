@@ -1013,6 +1013,7 @@ pub async fn freshen(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     match s.hero.form.filter(lasts) {
         Some(form) if !g.copy && shown && s.morphs() && s.hero.below(if s.pressed(3) { WORN } else { REST }) => {
+            let form = if s.held_up() { climb::body(s) } else { form };
             remake(g, form).await
         }
         _ => Ok(false),
@@ -1231,6 +1232,7 @@ impl State {
         let form = match self.hero.form {
             _ if planes => past::suits(self.depth()),
             _ if self.veiled() => Form::Flayer,
+            _ if amulet && self.held_up() => climb::body(self),
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),

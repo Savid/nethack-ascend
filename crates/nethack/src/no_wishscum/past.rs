@@ -812,6 +812,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let walled = g.state.found.walled == Some(g.state.hero.place);
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
+        true if g.state.held_up() => climb::body(&g.state),
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
         true => climb::body(&g.state),
@@ -866,6 +867,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
+        Some(form) if s.held_up() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
         // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
@@ -1014,6 +1016,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let (asked, said) = (g.state.view.prompt.clone(), g.state.view.messages.clone());
     if !matches!(went, Err(Halt::Over(_))) {
         trek::closes(g).await?;
+        let round = |s: &State| s.found.held.as_ref().map_or(0, |h| h.round);
+        let was = round(&g.state);
+        g.state.holds_up();
+        if g.state.held_up() && round(&g.state) != was {
+            tracing::info!(form = ?g.state.hero.form, next = ?climb::body(&g.state), foes = %g.state.about(), text = %g.state.progress().summary, "gets no further in this body");
+        }
     }
     let maps = g.state.pack.count(Kind::SCR_MAGIC_MAPPING);
     let charges = g.state.pack.charges(Kind::WAN_POLYMORPH);
