@@ -401,6 +401,9 @@ pub struct Notes {
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
+    /// The gloves or boots that it put on last.
+    #[serde(default)]
+    pub donned: Option<u32>,
     /// The helmets that did a copy harm.
     #[serde(default)]
     pub hats: BTreeSet<u32>,
