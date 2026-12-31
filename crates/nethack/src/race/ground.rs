@@ -521,11 +521,11 @@ impl<'a> Record<'a> {
         })
     }
 
-    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::poor_aloft`]) up to the
-    /// Plane of Air, and any that lies in Gehennom, where nobody goes back to who was out of it. In recorded games 490 lives began from such poor ones,
-    /// 1,737 s, and none came past Air: a Monk began some 40 with 4 HP on Earth and had 165 on Dlvl 10, seventeen seconds before. The way
-    /// back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in 8 s, from the ten levels below once in 14 and 21 s, and from the next
-    /// five once in 43. Further on than Air the poor ones do as well as others.
+    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::poor_aloft`]) up
+    /// to the Plane of Air, and any that lies in Gehennom, where nobody goes back to who was out of it. In recorded games 533 lives began from such poor
+    /// ones after the first came to a plane, 1,953 s, and none came past Air; from the better ones 5 of 169 did, in 1,095 s. A Monk began ten with 4 to 23
+    /// HP of his own and had 165 on Dlvl 10, seventeen seconds before. The way back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in
+    /// 8 s, from the ten levels below once in 14 and 21 s, and from the next five once in 43. Further on than Air the poor ones do as well as others.
     fn poor_up_there(&self, p: &State) -> bool {
         let left = match p.hero.place.branch {
             Branch::Planes => p.depth() >= AIR && p.poor_aloft(),
@@ -994,8 +994,9 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + 4 * self.fills()
     }
 
-    /// Whether it has a charge for another body, or what puts one into its wand. The ring of polymorph is none in hand, as it changes whoever wears it one
-    /// turn in a hundred: nearly all of the 490 poor lives held it, and with it the one that says into what.
+    /// Whether it has a charge for another body, or what puts one into its wand. The ring of polymorph is none in hand up there: with a foe beside the
+    /// hero 4 sets of copies in 202 that wore it on the Plane of Air changed him and 59 in 425 on that of Earth, with nobody near 33 in 78 and 50 in 212.
+    /// Nearly all poor lives held it, and with it the one that says into what.
     fn holds_body(&self) -> bool {
         self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
     }
@@ -1005,12 +1006,11 @@ impl State {
         self.hero.own_hp().0 < WEAK && !self.holds_body()
     }
 
-    /// Whether a save out of Gehennom with the Amulet is one to go back to: with many HP of its own, or with some and another body in hand. With a body and
-    /// fewer than some 1 of 48 lives came past Air.
+    /// Whether a save out of Gehennom with the Amulet is one to go back to: with many HP of its own, or with another body in hand.
     fn whole_aloft(&self) -> bool {
         let own = self.hero.own_hp().0;
         let out = self.in_branch(Branch::Doom) || self.in_branch(Branch::Planes);
-        out && (own >= HALE || own >= WEAK && self.holds_body()) && self.pack.relics().amulet && self.fit()
+        out && (own >= HALE || self.holds_body()) && self.pack.relics().amulet && self.fit()
     }
 
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.

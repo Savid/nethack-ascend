@@ -2630,7 +2630,7 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");
 }
 
-/// A Monk came to the Plane of Earth with 4 HP of his own and began some 40 lives there and on Air, for 230 s, and none from Dlvl 10, where he had had 165
+/// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
 /// seventeen seconds before.
 #[test]
 fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
@@ -2699,6 +2699,12 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     assert_eq!(begins(&water, &[&whole, &earth, &water]), 3, "past Air it goes on");
     let charged = stood(plane(-1), 1200, 4, 1);
     assert_eq!(begins(&charged, &[&whole, &charged]), 2, "a body in hand");
+    let filled = stood(doom(4), 1080, 10, 1);
+    assert_eq!(
+        begins(&earth, &[&filled, &worn, &earth]),
+        1,
+        "back to one with a body in hand"
+    );
     let some = stood(plane(-1), 1200, 40, 0);
     assert_eq!(begins(&some, &[&whole, &some]), 2, "some HP");
     let less = stood(doom(5), 1050, 70, 0);
