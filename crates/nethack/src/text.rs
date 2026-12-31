@@ -246,6 +246,8 @@ pub enum Said {
     HardWall,
     /// The wand is empty, or the thing does nothing.
     NothingHappens,
+    /// The instrument of this name has no magic in it, or none left.
+    Plain(&'static str),
     /// A scroll of charging gave the wand of polymorph its charges.
     Recharged,
     ThinAir,
@@ -344,6 +346,12 @@ const WORDS: &[(&str, Said)] = &[
     ("glows then fades", Said::HardWall),
     ("The tree shudders but is unharmed", Said::HardWall),
     ("Nothing happens", Said::NothingHappens),
+    // One with magic in it "produces very attractive music" or "soft music" (`music.c` `do_improvisation`).
+    ("Your harp twangs", Said::Plain("harp")),
+    ("Your harp produces a lilting melody", Said::Plain("harp")),
+    ("Your harp produces a familiar, lilting melody", Said::Plain("harp")),
+    ("Your flute toots", Said::Plain("flute")),
+    ("Your flute trills", Said::Plain("flute")),
     ("Your wand of polymorph glows", Said::Recharged),
     ("You attack thin air", Said::ThinAir),
     ("This door is locked", Said::DoorLocked),
