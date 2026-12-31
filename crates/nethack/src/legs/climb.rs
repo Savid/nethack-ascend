@@ -167,11 +167,10 @@ impl State {
     pub fn holds_up(&mut self) {
         const VAIN: u8 = 3;
         let place = self.hero.place;
-        let up = self
-            .level()
-            .and_then(Level::up)
-            .filter(|_| self.in_gehennom() && self.chooses());
-        let Some(up) = up.filter(|_| self.pack.relics().amulet && self.alters()) else {
+        // What has no hands waits for its own body instead.
+        let able = self.chooses() && self.alters() || self.hero.form.is_some_and(|f| !f.hands());
+        let up = self.level().and_then(Level::up).filter(|_| self.in_gehennom() && able);
+        let Some(up) = up.filter(|_| self.pack.relics().amulet) else {
             return;
         };
         let (now, form) = (left(self, up), self.hero.form);
@@ -762,7 +761,13 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         let s = &t.state;
         if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
             let bodies = i64::from(s.remakes()) + 4 * i64::from(s.fills());
-            return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
+            // With its last charge gone a dragon is one for some 750 turns, and the lairs above have walls that it does not get through.
+            let bound = if s.hero.form == Some(Form::Dragon) && !s.alters() {
+                100
+            } else {
+                0
+            };
+            return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies - bound);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
         let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
