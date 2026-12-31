@@ -1999,6 +1999,26 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
     assert!(!climb::flees(&s), "with the last one");
 }
 
+/// Without a potion a hero keeps its last charge for him, if the ring gives it its other bodies.
+#[test]
+fn the_last_charge_is_for_orcus_where_no_potion_is_left() {
+    let mut s = hall(19);
+    (s.hero.place.level, s.found.town) = (14, Some(13));
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 1;
+    s.pack.items.push(wand);
+    assert!(s.keeps_for_town());
+    s.hero.place.level = 13;
+    assert!(!s.keeps_for_town(), "in the town");
+    s.hero.place.level = 14;
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(!s.keeps_for_town(), "with a potion");
+    s.pack
+        .items
+        .retain(|i| i.kind != Kind::POT_GAIN_LEVEL && i.kind != Kind::RIN_POLYMORPH);
+    assert!(!s.keeps_for_town(), "without the ring");
+}
+
 /// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
 #[test]
 fn orcus_may_be_above_a_hero_that_fell_past_his_town() {
