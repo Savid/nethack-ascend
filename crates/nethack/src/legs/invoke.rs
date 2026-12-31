@@ -469,6 +469,9 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
             took => _ = took?,
         }
     }
+    if scroll(&g.state).is_none() && bathe(g).await? {
+        return Ok(true);
+    }
     if scroll(&g.state).is_none() && !g.copy {
         if g.state.blanks() == 0 {
             scribe::wash(g).await?;
@@ -505,6 +508,34 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
         g.state.hero.cursed_turn = None;
     }
     Ok(true)
+}
+
+/// Dips a relic that it knows to be cursed into holy water, which lifts that (`potion.c` `H2Opotion_dip`). A Priest carried four of those past Vlad, and
+/// spent a sheet and a charge on a scroll. Says whether it did.
+async fn bathe(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let bound = s.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
+    let (relic, water) = (bound.and_then(|i| i.letter), s.pack.holy());
+    let (Some(relic), Some(water)) = (relic, water.filter(|_| s.ruleset.finds_gear)) else {
+        return Ok(false);
+    };
+    let held = s.pack.count_of(Kind::POT_WATER, Bless::Blessed);
+    g.keys(r"#dip\r").await?;
+    g.answer("want to dip?", relic).await?;
+    // A fountain or a pool underfoot is asked about first.
+    g.answer(" into the ", "n").await?;
+    g.answer("into?", water).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    let freed = g.state.pack.count_of(Kind::POT_WATER, Bless::Blessed) < held;
+    g.state.pack.learn(|i| {
+        if freed && i.letter == Some(relic) {
+            i.bless = Bless::Uncursed;
+        }
+    });
+    tracing::info!(freed, said = ?g.state.view.messages, "dipped a relic into holy water");
+    Ok(freed)
 }
 
 /// Charges a Bell that has none left, by a wished scroll. Each ring at the square spends one of three.
