@@ -931,6 +931,39 @@ fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
     }
 }
 
+/// In Orcus' town a Wizard was a cockatrice for nobody in 103 tries, with all copies dead in 38 of them.
+#[test]
+fn a_set_that_kills_every_copy_or_finds_nobody_twice_is_given_up_over_lives() {
+    let what = "a cockatrice, Orcus";
+    let next = |line: &State| {
+        let mut s = State::default();
+        s.hero.turn = 90;
+        s.learns_from(line);
+        s
+    };
+    let mut s = State::default();
+    s.hero.turn = 100;
+    s.gives_up(what, false);
+    s.hero.turn = 101;
+    assert!(!s.is_dud(what), "once is chance");
+    let mut second = next(&s);
+    assert!(!second.is_dud(what));
+    second.gives_up(what, false);
+    second.hero.turn = 101;
+    assert!(second.is_dud(what) && !second.is_dud("a cockatrice, arch-lich"));
+    let mut line = second.clone();
+    for life in 0..5 {
+        line = next(&line);
+        assert_eq!(line.is_dud(what), life < 4, "life {life}");
+    }
+    second.clears_dud(what);
+    assert!(!next(&second).is_dud(what), "it came off");
+    s.clears_dud(what);
+    s.gives_up(what, true);
+    s.hero.turn = 102;
+    assert!(s.is_dud(what) && next(&s).is_dud(what), "all died");
+}
+
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
 #[test]
 fn a_line_knows_what_another_saw_of_its_level() {
