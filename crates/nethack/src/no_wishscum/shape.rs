@@ -1501,11 +1501,15 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
 /// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
 pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
-    const COPIES: usize = 16;
     // It is its own body that it has anew.
     if g.state.stays() {
-        return Box::pin(freely(g, |g| Box::pin(renew(g)))).await;
+        return freely(g, |g| Box::pin(renews(g))).await;
     }
+    renews(g).await
+}
+
+async fn renews(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
     let s = &g.state;
     let spare = s.remakes() > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
     // After the ritual it is for the rest that a body of its own takes.
@@ -1586,6 +1590,13 @@ const SPARE: u32 = 4;
 /// levels, and one vain set kept heroes at level 16 till the Valley. One that `rests` goes down next: it beats off who is near and leaves another body
 /// for that, and then gets its HP back, eight times as fast as in any other. Says whether it did something.
 pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
+    if g.state.stays() {
+        return freely(g, move |g| Box::pin(matures(g, rests))).await;
+    }
+    matures(g, rests).await
+}
+
+async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The sets at the most, and those of them that take a charge.
     const SETS: usize = 12;
@@ -1610,9 +1621,6 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     let again = if rests { SOON } else { AGAIN };
     if g.copy {
         return Ok(false);
-    }
-    if g.state.stays() {
-        return Box::pin(freely(g, move |g| Box::pin(mature(g, rests)))).await;
     }
     let (begun, xl, own) = (g.state.hero.turn, g.state.hero.xl, g.state.hero.own_hp());
     let mut fights = 0;
@@ -2849,6 +2857,13 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) ->
 /// levels less to two more, and fed (`polyself.c` `newman`), and copies zap first. What its kills earn takes a hundred of them for as
 /// much. With no ring to choose by one zap in five does it all the same. Says whether it became one.
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.stays() {
+        return freely(g, |g| Box::pin(grows(g))).await;
+    }
+    grows(g).await
+}
+
+async fn grows(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
     let starves = s.hero.hunger >= Hunger::Weak && !s.has_food();
@@ -2859,9 +2874,6 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let small = xl < XL && (s.saves_charges() || spare) && bare && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
-    }
-    if s.stays() {
-        return Box::pin(freely(g, |g| Box::pin(grow(g)))).await;
     }
     let set = g.copies(64, "a new hero", |i, c| {
         Box::pin(async move {
