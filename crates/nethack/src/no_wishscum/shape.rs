@@ -614,10 +614,9 @@ pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
     let Some((place, at, names)) = s.found.shed.clone() else {
         return Ok(false);
     };
-    let whole = s
-        .hero
-        .form
-        .map_or(!s.hero.polymorphed, |f| f.hands() || matches!(f, Form::Worm | Form::Dragon));
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, |f| {
+        f.hands() || matches!(f, Form::Worm | Form::Dragon)
+    });
     let shut = s.view.engulfed || s.view.prompt.is_some();
     if (s.hero.place, s.hero.at) != (place, at) || !whole || shut {
         return Ok(false);
