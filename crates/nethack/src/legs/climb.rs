@@ -105,7 +105,8 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
     let way = Way {
         floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && (s.burrows() || !entombed(s)),
         phases: false,
-        wet: form == Some(Form::Lich) && s.fords(),
+        wet: form == Some(Form::Lich) && s.fords()
+            || matches!(form, Some(Form::Lich | Form::Vampire)) && s.in_watery_maze(),
         handless: form == Some(Form::Air),
         // Only what these levels' own maps hide is there for certain: the Valley's stairs from below are in a closet with a locked door, and on
         // one of Medusa's four levels those up are behind a hidden one.
@@ -126,6 +127,16 @@ pub fn body(s: &State) -> Form {
     // that as a vampire, and died in it in every line.
     if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
         return Form::Xorn;
+    }
+    // Never a xorn's where there is no rock.
+    if s.in_watery_maze() {
+        let round = s.found.held.as_ref().filter(|h| h.place == s.hero.place);
+        let next = round.is_some_and(|h| h.round % 2 == 1);
+        return if s.remakes() < 2 || next {
+            Form::Vampire
+        } else {
+            Form::Lich
+        };
     }
     let shut = !open(s, Some(Form::Vampire)) || entombed(s);
     // Juiblex swallows a vampire, and what a titan flies over a xorn has to wade.
@@ -176,7 +187,7 @@ impl State {
     /// Whether it takes another body here than it would, as it got no further in that.
     pub fn swaps_body(&self) -> bool {
         let here = |h: &Held| h.place == self.hero.place && !h.round.is_multiple_of(3);
-        self.found.held.as_ref().is_some_and(here)
+        self.found.held.as_ref().is_some_and(here) || self.hero.form == Some(Form::Xorn) && self.in_watery_maze()
     }
 
     /// Whether somebody stands beside it to whom the touch of an arch-lich, which is cold and nothing else, does no harm (`monsters.h`). A hero that is

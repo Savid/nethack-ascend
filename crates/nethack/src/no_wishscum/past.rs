@@ -855,7 +855,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
-    let walled = g.state.found.walled == Some(g.state.hero.place);
+    let walled = g.state.found.walled == Some(g.state.hero.place) && !g.state.in_watery_maze();
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     // On its bottom a xorn came no further than the swamp's first water: a look in vain is no reason to take one there.
     let swamp = deep && lair == Some(Form::Titan);

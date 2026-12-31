@@ -157,6 +157,18 @@ impl State {
         here && self.hero.form == Some(Form::Lich) && self.pack.relics().amulet && self.ruleset.finds_gear
     }
 
+    /// Whether it climbs through a maze with walls of water. All who do not breathe walk through those, wings or none, and wet all that they carry
+    /// (`hack.c` `switch_terrain`, `trap.c` `drown`). In them each third step or so goes astray (`hack.c` `water_friction`), and a xorn finds no rock to
+    /// keep to: near the stairs up of one of a Barbarian's 5 of 47 sets of copies took him up as a xorn, and 10 of 11 as an arch-lich.
+    pub fn in_watery_maze(&self) -> bool {
+        self.climbs_gehennom() && self.level().is_some_and(crate::map::Level::watery)
+    }
+
+    /// Whether it is on its way up through Gehennom with the Amulet.
+    fn climbs_gehennom(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && self.in_branch(Branch::Gehennom)
+    }
+
     /// Whether it is a body that does not breathe.
     pub fn breathless(&self) -> bool {
         matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
@@ -171,6 +183,7 @@ impl State {
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
+        let watery = self.in_watery_maze();
         let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon | Form::Hulk));
         Way {
             floats: self.hero.floats(),
@@ -179,7 +192,11 @@ impl State {
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
             wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks())
                 || self.wades()
-                || self.fords(),
+                || self.fords()
+                || watery && self.breathless(),
+            // Water washes scrolls blank, and makes water of the potion that is kept for Orcus: the first time dilutes it, the second spoils it.
+            dry: self.climbs_gehennom(),
+            bold: watery,
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,

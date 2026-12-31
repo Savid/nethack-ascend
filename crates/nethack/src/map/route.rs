@@ -15,6 +15,8 @@ pub struct Way<'a> {
     pub floats: bool,
     /// It walks through water, and carries nothing that water spoils.
     pub wet: bool,
+    /// It goes round water where it can, though it could walk through.
+    pub dry: bool,
     /// It digs through rock and walls that can be.
     pub digs: bool,
     /// It walks through rock, walls and doors, and keeps to them where it can.
@@ -48,6 +50,8 @@ const BARE: u32 = 9;
 const EDGE: u32 = 6;
 const SWIM: u32 = 4;
 const WALL: u32 = 15;
+/// What a step through water costs more to one that keeps dry.
+const SOAK: u32 = 60;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
 const SEARCH: u32 = 12;
@@ -129,7 +133,14 @@ impl Way<'_> {
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
+        let soaks = self.dry
+            && match cell.terrain() {
+                Terrain::WaterWall => true,
+                Terrain::Water | Terrain::Raised => !self.floats,
+                _ => false,
+            };
         let step = step
+            + if soaks { SOAK } else { 0 }
             // What lives in it bites a xorn too, and an eel drowns it: the Castle's took four of one Valkyrie's bodies.
             + if self.shy && !self.floats && shore() {
                 SHORE

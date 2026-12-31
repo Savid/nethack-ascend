@@ -147,6 +147,10 @@ impl State {
                 Said::Message(turn, text) => {
                     self.welcome(text);
                     self.count(*turn);
+                    // "Your potions of gain level dilute further." (`trap.c` `water_damage`)
+                    if text.contains("of gain level dilute") && text.contains(" further") {
+                        self.found.stale.washed = true;
+                    }
                     let helps = text.contains("someone is helping you") || text.contains("Universal Oneness");
                     if !vain || !helps {
                         self.hear(*turn, text);
