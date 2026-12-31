@@ -1006,7 +1006,7 @@ impl State {
         // Its own HP wait under the other body as they are, and no potion and no rest reaches them there (`allmain.c` `regen_hp`): with 19 of 137 left
         // nobody could go back.
         const LOW: i32 = 40;
-        // Where those about it take half of that in a turn, the next look finds it with a few HP or dead: seven of ten were saved with under 13 left.
+        // Where those about it take half of that in a turn, the next look finds it with a few HP or dead: of 22 that were saved nine had under 13 left.
         const HALF: i32 = 55;
         const HARD: i64 = 100;
         const ASKED: i64 = 25;

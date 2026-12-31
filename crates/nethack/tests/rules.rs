@@ -4871,9 +4871,7 @@ fn a_hero_of_its_own_body_makes_armor_of_its_paper() {
         s.hero.place = Place::new(Branch::Doom, 13);
         s.reached.insert(Goal::Wand);
         s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
-        s.pack
-            .items
-            .push(item(Kind::named("destroy armor").expect("a kind"), 9, Bless::Uncursed));
+        s.pack.items.push(item(Kind::SCR_BLANK_PAPER, 9, Bless::Uncursed));
         s.pack.items.push(Item {
             worn: Worn::ARMOR,
             ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
