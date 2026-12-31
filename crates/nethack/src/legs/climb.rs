@@ -117,6 +117,15 @@ pub fn body(s: &State) -> Form {
         return Form::Xorn;
     }
     let shut = !open(s, Some(Form::Vampire)) || entombed(s);
+    // Juiblex swallows a vampire, and what a titan flies over a xorn has to wade.
+    let wings = if s.level().is_some_and(Level::swamp) {
+        Form::Titan
+    } else {
+        Form::Vampire
+    };
+    // A xorn sinks into what it hovers over, and lava ends it there.
+    let hovers = s.hero.floats() && matches!(s.underfoot(), Terrain::Water | Terrain::Raised | Terrain::Lava);
+    let over = hovers || !shut && !open(s, None);
     match s
         .found
         .held
@@ -124,15 +133,17 @@ pub fn body(s: &State) -> Form {
         .filter(|h| h.place == s.hero.place)
         .map(|h| h.round % 3)
     {
+        Some(1) if over => return Form::Titan,
+        Some(2) if over => return wings,
         Some(1) => return Form::Xorn,
-        Some(2) => return if shut { Form::Xorn } else { Form::Vampire },
+        Some(2) => return if shut { Form::Xorn } else { wings },
         _ => {}
     }
     // The last charge is for that one: it outlasts any crowd that it can leave.
     if s.remakes() > 1 && open(s, None) {
         Form::Lich
     } else {
-        Form::Vampire
+        wings
     }
 }
 
