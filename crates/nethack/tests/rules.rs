@@ -1812,6 +1812,47 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     assert_eq!(walks(24, xorn), Form::Vampire);
 }
 
+/// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
+#[test]
+fn the_last_potion_is_for_the_town_of_orcus() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    s.found.town = Some(13);
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(!climb::flees(&s), "below it");
+    s.hero.place.level = 13;
+    assert!(climb::flees(&s), "in it, whoever is in sight");
+    s.hero.place.level = 38;
+    assert!(climb::spares(&s), "where the Amulet was lifted");
+    s.course.balked = 3;
+    assert!(!climb::spares(&s), "where line after line comes to nothing");
+    s.pack.items.clear();
+    assert!(!climb::flees(&s), "with none left");
+}
+
+/// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
+#[test]
+fn a_climb_goes_on_from_where_it_had_its_potion() {
+    let up = |level, held: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.found.town = Some(13);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if held {
+            s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+        }
+        s.rank()
+    };
+    assert!(up(21, true) > up(13, false), "the potion before eight levels");
+    assert!(up(12, false) > up(14, true), "the town behind it before the potion");
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {

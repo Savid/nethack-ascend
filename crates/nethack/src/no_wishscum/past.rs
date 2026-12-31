@@ -748,7 +748,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
-    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
+    climb::spots_town(&mut g.state);
+    let rises = below && !climb::spares(&g.state);
+    if (rises || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
