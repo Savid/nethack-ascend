@@ -488,9 +488,11 @@ impl<'a> Record<'a> {
         let spent = self.spent.get(&id).copied().unwrap_or(0);
         let rank = p.rank();
         if p.ruleset.finds_gear {
-            // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
+            // The way up is walked in bodies, a charge of the wand each, which take it some two levels. All of them count for less than one level, as they do
+            // not make up for the way back: of 142 lives that began lower for the sake of bodies 19 came three levels above the highest save, one in 136 s, and
+            // of 335 from the highest one in the same games 75, one in 62 s. So it was also where that one had none left.
             let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.remakes().min(20))
+                i64::from(p.remakes().min(19) / 2)
             } else {
                 0
             };

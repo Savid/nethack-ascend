@@ -3663,6 +3663,26 @@ fn six_lives_in_vain_send_a_climb_back_to_a_lower_save() {
     };
     assert_eq!(begins(&saves[1], 20), [2, 2, 2, 2, 2, 2, 1]);
     assert_eq!(begins(&saves[1], 19), [2, 2, 2, 2, 2, 2, 1]);
+    // Bodies do not make up for a level, and of two saves on one level the richer comes first.
+    let rich = |s: &State| {
+        let mut s = s.clone();
+        s.pack.items.push(item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed));
+        s.pack.items.last_mut().expect("the wand").spe = 15;
+        s
+    };
+    let first = |lower: &State, upper: &State| {
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), dies(3, 20))]),
+            points: BTreeMap::from([(PointId(1), point(lower)), (PointId(2), point(upper))]),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point.0
+    };
+    assert_eq!(first(&rich(&saves[0]), &saves[1]), 2);
+    assert_eq!(first(&rich(&stood(20, 9003)), &saves[1]), 1);
     // An experience level that such a life won is no progress.
     let grown = |n| {
         let mut line = dies(2, 20);
