@@ -157,6 +157,11 @@ impl Game {
             let request = answer.json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
+        // The rest of the keys would answer it, and an Escape takes whatever comes: heroes who wrote in the dust became an ant, a horse or a golem, and
+        // a quarter of what fell off them fell so. The next request answers it instead.
+        if let Some(asks) = self.state.may_ask() {
+            r.stops_before(asks);
+        }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }

@@ -135,6 +135,15 @@ impl Request {
         }
     }
 
+    /// Has keys that answer nothing stop before a question whose text holds `prompt`, too.
+    pub fn stops_before(&mut self, prompt: &str) {
+        if let Request::Send { guard, at, .. } = self
+            && at.is_empty()
+        {
+            guard.push(prompt.to_owned());
+        }
+    }
+
     /// `turns` waits, then `keys`: how a copy comes to other dice than its game's.
     pub fn after(turns: u16, keys: impl Into<String>) -> Request {
         let repeat = (turns > 0).then(|| Repeat {
