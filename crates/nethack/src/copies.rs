@@ -71,7 +71,7 @@ struct Fate {
 /// How a set of copies ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fared {
-    /// Whether one came back alive, or too few came back to tell.
+    /// Whether one came back alive.
     pub lived: bool,
     pub took: Duration,
 }
@@ -81,11 +81,12 @@ impl Drop for Fate {
         /// A few copies that try a trifle tell nothing.
         const FEW: usize = 16;
         let (lived, died) = *self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.forked < FEW || lived + died == 0 {
+        // Nor does a set that was let go of before half of it had died.
+        if self.forked < FEW || lived == 0 && 2 * died < self.forked {
             return;
         }
         let fared = Fared {
-            lived: lived > 0 || 4 * died < 3 * self.forked,
+            lived: lived > 0,
             took: self.clock.now().saturating_sub(self.began),
         };
         self.sets.lock().unwrap_or_else(PoisonError::into_inner).push(fared);
