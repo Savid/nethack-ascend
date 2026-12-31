@@ -5232,6 +5232,14 @@ fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
     s.hero.deeds.insert(Deed::Invoked);
     assert!(!s.stays() && s.chooses() && s.remakes() > 0);
     assert!(s.perishes(), "a fresh body before its own gives out");
+    let leaps = |bless, charges| {
+        let mut s = s.clone();
+        s.pack.items[0].spe = charges;
+        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+        s.pack.items.push(item(Kind::SCR_TELEPORTATION, 3, bless));
+        s.leaps_as_lich()
+    };
+    assert!(leaps(Bless::Uncursed, 4) && !leaps(Bless::Cursed, 4) && !leaps(Bless::Uncursed, 0));
     let mut higher = s.clone();
     higher.hero.place.level -= 1;
     assert!(higher.stays(), "on another level");

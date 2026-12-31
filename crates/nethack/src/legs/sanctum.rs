@@ -750,7 +750,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
-    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
+    let jumps = g.state.leaps_as_lich();
     for n in 0..if jumps { 2 * SETS } else { SETS } {
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
