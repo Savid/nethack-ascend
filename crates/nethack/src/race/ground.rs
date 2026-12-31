@@ -598,6 +598,18 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     if line.ruleset.finds_gear {
         restore.state.learns_from(line);
     }
+    // Any line before it may have gone through the portal of the plane that it comes back to, not only the last. Of 128 such lives that looked on an Earth
+    // that one had left 60 did not know where: the line between had begun on another, or on none.
+    let here = &restore.state;
+    if line.ruleset.finds_gear && here.in_branch(Branch::Planes) {
+        let mut lines = run.games.values().rev();
+        let told = lines.find_map(|g| g.state.course.bare.tells(&g.state, here));
+        if told.is_some() {
+            let mut bare = here.course.bare.clone().from(here);
+            bare.portal = told;
+            restore.state.course.bare = bare;
+        }
+    }
     Some(restore)
 }
 
