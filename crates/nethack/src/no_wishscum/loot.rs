@@ -2325,9 +2325,13 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
 pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     let s = &g.state;
     let welded = s.pack.items.iter().any(|i| i.cursed() && i.worn.has(Worn::WIELDED));
+    // A Samurai laid down all twelve of his wafers to be light enough for a stair, and starved three minutes on.
+    const MEALS: u32 = 2;
+    let snack = |i: &Item| i.kind.class() == Class::Food && i.kind.info().weight <= 10;
     let spare = |i: &&Item| {
         let held = i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) || welded && i.slot() == Some(Slot::Gloves);
         let used = match i.kind.class() {
+            Class::Food if snack(i) => i.count <= MEALS,
             Class::Coin => i.count < 2 * TOLL,
             Class::Amulet | Class::Ring => true,
             Class::Potion => i.cursed(),
@@ -2353,6 +2357,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
         let count = match i.count {
             1 => String::new(),
             n if i.kind == Kind::GOLD_PIECE => (n - TOLL).to_string(),
+            n if snack(i) => (n - MEALS).to_string(),
             n => n.to_string(),
         };
         let frees = unwields(s, i);
