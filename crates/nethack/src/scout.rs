@@ -13,6 +13,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
+use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
@@ -333,6 +334,10 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
+            cost += 250;
+        }
+        // The last cursed potion of gain level is the way over Orcus' town, and there is hardly another.
+        if climb::spilt(before, now) {
             cost += 250;
         }
         // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
