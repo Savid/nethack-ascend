@@ -558,6 +558,13 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     s.pack.items.push(wand(8, 'r', Kind::WAN_WISHING));
     (s.found.bridge.wand, s.found.bridge.dry) = (Some(8), true);
     assert!(s.granter().is_some_and(|w| w.id == 8) && refuse(&s, &zap('r')).is_none());
+    // Nor did the one that it took there grant any, once a zap told what it is.
+    assert!(!s.mistakes());
+    let mut other = s.clone();
+    if let Some(w) = other.pack.items.iter_mut().find(|i| i.id == 8) {
+        w.kind = Kind::WAN_SECRET_DOOR_DETECTION;
+    }
+    assert!(other.mistakes());
     assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
 }
 

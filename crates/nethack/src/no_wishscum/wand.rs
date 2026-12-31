@@ -26,6 +26,9 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(id, castle = ?s.found.bridge.wand, text = %s.progress().summary, "a wand of wishing it does not use: it is not the Castle's");
         g.state.found.strays.push(id);
     }
+    if g.state.mistakes() && another(g).await? {
+        return Ok(true);
+    }
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
@@ -104,7 +107,9 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
 async fn another(g: &mut Game) -> Result<bool, Halt> {
     let aims = g.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction"));
     let empty = g.state.view.messages.iter().any(|m| m.contains("othing happens"));
-    if !aims && !empty {
+    // One that lights, detects or makes something asks for nothing, and the game names it then.
+    let known = g.state.mistakes();
+    if !aims && !empty && !known {
         return Ok(false);
     }
     if aims {
@@ -113,20 +118,21 @@ async fn another(g: &mut Game) -> Result<bool, Halt> {
     let pack = &g.state.pack;
     let held = |id: &u32| pack.find(|i| i.id == *id && !i.on()).is_some();
     let next = g.state.found.bridge.others.iter().copied().find(held);
-    // One that found no other there wrests it after all, unless it is one that is aimed: a Valkyrie took a wand of digging for the Castle's after one
-    // of cold, wrested it and fell into the Valley, with no wish and no Bell.
-    if next.is_none() && g.state.found.bridge.missed && !aims {
+    // One that found no other there wrests it after all, unless it is known for another or aimed: a Valkyrie took a wand of digging for the Castle's
+    // after one of cold, wrested it and fell into the Valley, with no wish and no Bell.
+    if next.is_none() && g.state.found.bridge.missed && !aims && !known {
         return Ok(false);
     }
     let found = &mut g.state.found;
     let was = found.bridge.wand;
     found.bridge.others.retain(|id| Some(*id) != next);
     (found.wished, found.bridge.wand) = (false, next);
+    (found.charged, found.bridge.dry) = (false, false);
     if next.is_none() {
         found.bridge.missed = true;
         g.state.reached.remove(&Goal::Wand);
     }
-    tracing::info!(?was, ?next, aims, said = ?g.state.view.messages, "it was not the Castle's wand");
+    tracing::info!(?was, ?next, aims, known, said = ?g.state.view.messages, "it was not the Castle's wand");
     Ok(true)
 }
 
