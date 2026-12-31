@@ -1,17 +1,37 @@
-//! Sets of copies that came to nothing, for the hero and for the lives after it. Each is asked for again after some time.
+//! What came to nothing, for the hero and for the lives after it: a look about from where its copies have just looked, and sets of copies that no dice
+//! help. Each is asked again after some time.
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::{Class, Kind};
-use crate::geom::Place;
+use crate::geom::{Place, Square};
 use crate::state::State;
 
 /// What came to nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stale {
+    /// The last look for a way on that found none, which the lives after it need not repeat.
+    #[serde(default)]
+    look: Option<Look>,
+    /// The part of the level that it goes to through the rock to look for the stairs up.
+    #[serde(default)]
+    pub aim: Option<(Place, Square)>,
     /// The sets of copies that no copy came through, in this life or the ones before it.
     #[serde(default)]
     duds: Vec<Dud>,
+}
+
+/// The last look of its copies about a level for a way on that found none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Look {
+    place: Place,
+    /// Whether it was for a way up.
+    up: bool,
+    at: Square,
+    /// The squares of the level that were known after it.
+    seen: i64,
+    /// How often it was not repeated since.
+    spared: u8,
 }
 
 /// A kind of set that no copy came through on a level, and what the hero had for it.
@@ -27,6 +47,34 @@ struct Dud {
 }
 
 impl State {
+    /// Whether its copies looked for a way up or down in vain from about here, and next to nothing was seen since. Then the hero goes on its way first.
+    /// Counts how often that was so, as other dice may do in the end.
+    pub fn looked_here(&mut self, up: bool) -> bool {
+        const NEAR: u8 = 10;
+        const NEW: i64 = 20;
+        const SPARED: u8 = 6;
+        let (place, at, seen) = (self.hero.place, self.hero.at, self.mapped());
+        let same = |l: &&mut Look| {
+            (l.place, l.up) == (place, up) && l.at.dist(at) <= NEAR && seen < l.seen + NEW && l.spared < SPARED
+        };
+        let Some(look) = self.found.stale.look.as_mut().filter(same) else {
+            return false;
+        };
+        look.spared += 1;
+        true
+    }
+
+    /// Notes that they did.
+    pub fn looks_in_vain(&mut self, up: bool) {
+        self.found.stale.look = Some(Look {
+            place: self.hero.place,
+            up,
+            at: self.hero.at,
+            seen: self.mapped(),
+            spared: 0,
+        });
+    }
+
     /// What it has for new wands and bodies, and to teleport by.
     fn means_held(&self) -> [u32; 5] {
         let p = &self.pack;
@@ -67,6 +115,9 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         /// The lives that go without such a set, after which one tries it again.
         const RESTS: u8 = 4;
+        // Where that life found the stairs up after all, the next one looks for them at once.
+        let found = |l: &Look| l.up && line.dungeon.level(l.place).is_some_and(|l| l.up().is_some());
+        self.found.stale.look = line.found.stale.look.clone().filter(|l| !found(l));
         let next = |d: &Dud| Dud {
             rests: if d.failed.is_some() {
                 RESTS

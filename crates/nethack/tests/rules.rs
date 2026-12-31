@@ -2757,6 +2757,24 @@ fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
     }
 }
 
+/// Of 391 looks for unknown stairs from where the last one had found none 13 found them, and they took four seconds in five.
+#[test]
+fn a_hero_goes_on_before_its_copies_look_again() {
+    let mut s = State::default();
+    s.hero.at = Square::new(30, 10);
+    assert!(!s.looked_here(true));
+    s.looks_in_vain(true);
+    assert!(!s.looked_here(false), "for the way down");
+    s.hero.at = Square::new(41, 10);
+    assert!(!s.looked_here(true), "eleven squares on");
+    let mut next = State::default();
+    next.hero.at = Square::new(38, 10);
+    next.learns_from(&s);
+    for n in 0..8 {
+        assert_eq!(next.looked_here(true), n < 6, "time {n} in the next life");
+    }
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {
