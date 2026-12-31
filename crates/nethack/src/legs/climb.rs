@@ -894,9 +894,11 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
     };
     let able = !hunted(s) && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place);
     // Heroes whose wand was empty after 20 s stood in crowds with up to 15 scrolls.
-    let keys = wand
-        .map(|l| format!("z{l}."))
-        .or_else(|| s.hopper().map(|l| format!("r{l}")));
+    // And the scrolls go first: a stroke of a curse took them all at once from three of four, and does a wand no harm.
+    let keys = s
+        .hopper()
+        .map(|l| format!("r{l}"))
+        .or_else(|| wand.map(|l| format!("z{l}.")));
     let Some(keys) = keys.filter(|_| far && able && *hops < most) else {
         return Ok(false);
     };
