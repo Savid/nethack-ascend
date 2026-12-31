@@ -199,7 +199,12 @@ impl State {
         // Past the leader, he has let the hero in.
         let Place { branch, level } = self.hero.place;
         if branch == Branch::Quest && !self.legs.quest.admitted {
-            self.legs.quest.admitted = level > 1;
+            // Nor does the hero ever stand on the square of a leader who lives: he never leaves it.
+            let leader = self.hero.role.info().leader;
+            let gone = self
+                .sighting(leader)
+                .is_some_and(|s| s.at.place == self.hero.place && s.at.at == self.hero.at);
+            self.legs.quest.admitted = level > 1 || self.ruleset.finds_gear && gone;
         }
         self.see(a.view);
         crate::map::Dungeon::treads(&mut self.dungeon, self.hero.place, self.hero.at);
@@ -808,6 +813,11 @@ impl State {
             at = seen.at;
         }
         self.legs.felled(species, at);
+        // The way down is open once he is dead, whoever killed him (`quest.c` `ok_to_quest`): a dragon's breath did, and a Healer waited on his square
+        // to the end of her game.
+        if self.ruleset.finds_gear && species == self.hero.role.info().leader {
+            self.legs.quest.admitted = true;
+        }
         let his = self.taken.extract_if(.., |(thief, _)| *thief == species);
         self.dropped.extend(his.map(|(_, lost)| (at, lost)));
         self.kills.push(Kill { species, turn, at });
