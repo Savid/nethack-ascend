@@ -2187,6 +2187,24 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
     assert!(!climb::flees(&s), "with the last one");
 }
 
+/// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
+#[test]
+fn orcus_may_be_above_a_hero_that_fell_past_his_town() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    let above = Some(Place::new(Branch::Gehennom, 13));
+    assert_eq!(climb::looms(&s), above);
+    s.found.town = Some(13);
+    assert_eq!(climb::looms(&s), above);
+    s.found.town = Some(12);
+    assert_eq!(climb::looms(&s), None, "his town is another level");
+    (s.found.town, s.hero.place.level) = (None, 10);
+    assert_eq!(climb::looms(&s), None, "too high for it");
+}
+
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
 #[test]
 fn a_climb_goes_on_from_where_it_had_its_potion() {
