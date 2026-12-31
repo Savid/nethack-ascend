@@ -794,7 +794,7 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
     (s.hero.hp, s.hero.hp_max) = (16, 16);
     s.pack.items = vec![
         item(1, 'a', Kind::POT_SEE_INVISIBLE, "smoky"),
-        item(2, 'b', Kind::SCR_IDENTIFY, ""),
+        item(2, 'b', Kind::SCR_FIRE, ""),
     ];
     assert!(s.pack.items[0].smoky());
     let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
