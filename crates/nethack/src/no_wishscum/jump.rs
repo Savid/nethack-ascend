@@ -507,8 +507,8 @@ const AIM: &str = "In what direction";
 fn slips(s: &State) -> Vec<String> {
     let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
-    let scroll =
-        scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    // Whoever knows its look reads it blind too (`read.c` `doread`). A Priest beside the stairs to the Sanctum was blind, and never read his in 364 s.
+    let scroll = scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions::CONFUSED));
     let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
     power
         .into_iter()
