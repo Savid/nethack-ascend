@@ -158,6 +158,13 @@ impl State {
         self.pack.find(|i| self.found.bridge.wand == Some(i.id))
     }
 
+    /// Whether what it took for the Castle's wand is known to be another. A Barbarian zapped one of secret door detection empty for his wishes, and asked
+    /// for it 12,189 times more.
+    pub fn mistakes(&self) -> bool {
+        self.granter()
+            .is_some_and(|i| !i.kind.is_unknown() && i.kind != Kind::WAN_WISHING)
+    }
+
     /// Whether a thing is a wand of wishing that is not the Castle's. One monster in some 15,000 leaves one in Gehennom as it dies (`mon.c`), and of the
     /// copies of a stretch the one it fell to was played on: a Monk had two wishes of it. Nobody uses such a wand.
     pub fn stray(&self, i: &Item) -> bool {
@@ -1477,11 +1484,10 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             tipped |= out.is_some();
             g.keys(keys).await?;
         }
-        let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
-        let mut wands: Vec<&Item> = g.state.pack.items.iter().filter(new).collect();
-        // Nobody knows a wand of wishing by its look.
-        wands.sort_by_key(|i| i.kind != Kind::WAN_WISHING && !i.kind.is_unknown());
-        let mut wands: Vec<u32> = wands.into_iter().map(|i| i.id).collect();
+        // Nobody knows a wand of wishing by its look, and one that it knows for another kind is none.
+        let may = |i: &Item| i.kind == Kind::WAN_WISHING || i.kind.is_unknown();
+        let new = |i: &&Item| i.kind.class() == Class::Wand && may(i) && !had.contains(&i.id);
+        let mut wands: Vec<u32> = g.state.pack.items.iter().filter(new).map(|i| i.id).collect();
         if dropped && lies {
             (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
