@@ -631,9 +631,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (Kind::SCR_CONFUSE_MONSTER, 2, priests && !leap),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
-        // The last paper is for the scroll of confuse monster beside the one of taming.
-        (Kind::SCR_GOLD_DETECTION, 1, up && !(priests && leap)),
-        (Kind::SCR_CONFUSE_MONSTER, 1, up),
+        // The last paper is for the scroll of confuse monster beside the one of taming. With the Amulet the two wait till the sea lies behind it
+        // ([`light`]).
+        (TRAPS, 1, up && !(priests && leap) && !s.pack.relics().amulet),
+        (DAZE, 1, up && !s.pack.relics().amulet),
     ];
     let next = wants
         .into_iter()
@@ -642,6 +643,106 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return ink::write(g, kind).await;
     }
     if up { curse(g).await } else { Ok(false) }
+}
+
+impl State {
+    /// Which of the two scrolls that show it the portals of the Planes it lacks and has the ink for, once no water is left on its way up: the moat
+    /// of the Castle and Medusa's sea wash three scrolls in four blank (`trap.c` `water_damage`), and of 21 heroes on the Plane of Earth two held
+    /// what to read there.
+    pub fn lights(&self) -> Option<Kind> {
+        // With bad Luck one that nobody has read is written 1 time in 570 (`rnd.c` `rnl`), and with the Amulet a point of that goes every 300 turns.
+        const LAST: i16 = 4;
+        /// Medusa lives no higher (`dungeon.lua`).
+        const HIGHEST: u8 = 21;
+        let medusa = self.dungeon.special("medusa").map_or(HIGHEST, |p| p.level);
+        let above = self.in_branch(Branch::Doom) && self.hero.place.level < medusa;
+        let lucky = self.luck() > -2 || self.depth() <= LAST;
+        let kind = match () {
+            () if !self.pack.holds(TRAPS) => TRAPS,
+            // Whoever reads one that is cursed sees them (`read.c` `seffect_gold_detection`).
+            () if self.pack.count_of(TRAPS, Bless::Cursed) == 0 && !self.pack.holds(DAZE) && self.dazes() == 0 => DAZE,
+            () => return None,
+        };
+        (self.pack.relics().amulet && above && lucky && self.inks(kind)).then_some(kind)
+    }
+
+    /// The fountain that is least out of its way up.
+    fn font(&self) -> Option<Square> {
+        /// The squares that it goes aside for one.
+        const ASIDE: u32 = 4;
+        let level = self.level()?;
+        let boulders = self.boulders();
+        let reach = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let up = level.up().and_then(|up| Some((up, reach.cost(up)?)));
+        let aside = |q: Square| {
+            let cost = reach.cost(q)?;
+            Some(up.map_or(cost, |(up, all)| (cost + u32::from(q.dist(up))).saturating_sub(all)))
+        };
+        let free = |q: &Square| {
+            let new = !self.found.waters.contains(&(self.hero.place, *q));
+            new && (*q == self.hero.at || self.monster_at(*q).is_none())
+        };
+        let all = level.squares(Terrain::Fountain).filter(free);
+        let near = all.filter_map(|q| Some((aside(q)?, q))).min();
+        near.filter(|(aside, _)| *aside <= ASIDE).map(|(_, q)| q)
+    }
+}
+
+/// Writes what shows it the portals of the Planes, above Medusa's level and before all else that takes ink: of 26 heroes that came past the moat 14
+/// had ink for it, and five of those a sheet. Says whether it did something.
+pub async fn light(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    match s.lights().filter(|_| !g.copy && s.brews()) {
+        Some(kind) if s.blanks() > 0 => ink::write(g, kind).await,
+        Some(_) => rinse(g).await,
+        None => Ok(false),
+    }
+}
+
+/// Dips a scroll that it can do without into a fountain by the way, which leaves it blank whatever its Luck (`fountain.c` `dipfountain`). Copies
+/// go there and dip first, as something may come out of the water. Says whether it has paper of it.
+async fn rinse(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let spare = |i: &&Item| {
+        let used = i.blank() || i.charges() || [TRAPS, DAZE].contains(&i.kind);
+        i.kind.class() == Class::Scroll && !used && !i.name.contains("unpaid")
+    };
+    // On cursed paper it writes one that wants no confused reader.
+    let scroll = s.pack.items.iter().filter(spare).max_by_key(|i| (i.cursed(), i.old()));
+    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(s.font()) else {
+        return Ok(false);
+    };
+    let (place, form) = (s.hero.place, s.hero.form);
+    let set = g.copies(COPIES, "a fountain", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            walk(c, at, "a fountain").await?;
+            c.keys(r"#dip\r").await?;
+            c.answer("want to dip?", scroll).await?;
+            c.answer(" into the fountain", "y").await?;
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        let came = t.out.is_ok() && !t.died() && s.view.prompt.is_none() && s.hero.place == place;
+        if came && s.blanks() > 0 && s.pack.relics().amulet && s.hero.form == form {
+            Verdict::Worth(s.hero.hp.into())
+        } else {
+            Verdict::Never
+        }
+    };
+    if let Some(best) = set.best(judge).await {
+        g.replay(best.log).await?;
+    }
+    let washed = g.state.blanks() > 0;
+    if !washed {
+        g.state.found.waters.push((place, at));
+    }
+    tracing::info!(washed, ?at, said = ?g.state.view.messages, text = %g.state.progress().summary, "a scroll into a fountain");
+    Ok(washed)
 }
 
 /// Makes scrolls of charging of its old and blank ones by one zap, the last charge too: each of them gives the wand more. Heroes came to the

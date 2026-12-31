@@ -2406,6 +2406,36 @@ fn a_hero_past_vlad_is_not_sent_back_for_the_ring_of_its_other_bodies() {
     assert!(!robbed(&last[..3], &[]) && !robbed(&last, &[Kind::AMULET_OF_YENDOR]));
 }
 
+/// The Castle's moat washed what heroes held to find the portals of the Planes by, and the ink that was left them went into other scrolls.
+#[test]
+fn a_hero_with_the_amulet_writes_for_the_planes_above_medusas_sea() {
+    let writes = |dl, held: &[(Kind, Bless)], dry| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, dl);
+        s.found.dry = dry;
+        let own = [
+            (Kind::AMULET_OF_YENDOR, Bless::Uncursed),
+            (Kind::MAGIC_MARKER, Bless::Uncursed),
+        ];
+        let all = own.iter().chain(held);
+        s.pack.items.extend(all.map(|(k, b)| item(*k, 1, *b)));
+        s.lights()
+    };
+    let (gold, daze) = (Kind::SCR_GOLD_DETECTION, Kind::SCR_CONFUSE_MONSTER);
+    assert_eq!(writes(25, &[], None), None, "the sea is before it");
+    assert_eq!(writes(20, &[], None), Some(gold));
+    assert_eq!(writes(20, &[], Some(8)), None, "too little ink");
+    assert_eq!(writes(20, &[(gold, Bless::Uncursed)], None), Some(daze));
+    assert_eq!(
+        writes(20, &[(gold, Bless::Cursed)], None),
+        None,
+        "nobody has to be confused for it"
+    );
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]

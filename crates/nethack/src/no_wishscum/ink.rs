@@ -34,14 +34,19 @@ impl State {
         self.pack.items.iter().filter(|i| i.blank()).map(|i| i.count).sum()
     }
 
+    /// Whether its marker may do for a scroll of a kind, had it one to write on.
+    pub fn inks(&self, kind: Kind) -> bool {
+        let inked = self.found.dry.is_none_or(|dry| costs(kind) < dry) && !self.found.unwritten.contains(&kind);
+        let pen = self.pack.find(|i| i.kind == Kind::MAGIC_MARKER);
+        inked && pen.is_some_and(|pen| !pen.cursed() || serves(kind))
+    }
+
     /// The marker and the scroll it can write one of a kind with, the `nth` of those that are not known to be cursed.
     fn pen(&self, kind: Kind, nth: usize) -> Option<(char, char)> {
         let s = self;
         let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
         let sees = !s.hero.is(Conditions::BLIND);
-        let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry) && !s.found.unwritten.contains(&kind);
-        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?;
-        let pen = pen.letter.filter(|_| !pen.cursed() || serves(kind))?;
+        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?.letter?;
         let blanks = s.pack.items.iter().filter(|i| i.blank());
         let (cursed, sound): (Vec<&Item>, Vec<&Item>) = blanks.partition(|i| i.cursed());
         // One of remove curse on cursed paper alone would free nothing.
@@ -51,7 +56,7 @@ impl State {
             sound
         };
         let paper = papers.get(nth % papers.len().max(1))?;
-        (hands && sees && inked).then_some((pen, paper.letter?))
+        (hands && sees && s.inks(kind)).then_some((pen, paper.letter?))
     }
 
     pub fn writes(&self, kind: Kind) -> bool {
