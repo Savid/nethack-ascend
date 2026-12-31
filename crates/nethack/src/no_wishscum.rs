@@ -37,6 +37,7 @@ use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
+use crate::legs::climb;
 use crate::legs::stock;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
