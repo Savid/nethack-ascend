@@ -491,13 +491,15 @@ fn potions_that_broke_on_the_ground_are_no_longer_hers() {
 fn stumps_are_no_candles_for_the_ritual() {
     let thing = |n: u32, name: &str, count: u32, lit: u8| {
         let letter = (b'a' + n as u8) as char;
-        let kind = if name.contains("candelabrum") {
-            Kind::CANDELABRUM_OF_INVOCATION
-        } else {
-            Kind::TALLOW_CANDLE
+        let kind = match name.split(' ').nth(1) {
+            Some("candelabrum") => Kind::CANDELABRUM_OF_INVOCATION,
+            Some("papyrus") => Kind::SPE_BOOK_OF_THE_DEAD,
+            _ => Kind::TALLOW_CANDLE,
         };
         let kind = kind.0;
-        format!(r#"{{"n":{n},"let":"{letter}","name":"{name}","cls":"(","kind":{kind},"quan":{count},"lit":{lit}}}"#)
+        format!(
+            r#"{{"n":{n},"let":"{letter}","name":"{name}","cls":"(","kind":{kind},"look":{kind},"quan":{count},"lit":{lit}}}"#
+        )
     };
     let stick = |on: u32| thing(1, &format!("a candelabrum ({on} of 7 candles attached)"), 1, 0);
     let mut s = State {
@@ -510,6 +512,15 @@ fn stumps_are_no_candles_for_the_ritual() {
     ));
     assert!(s.candled() && s.wick(&s.pack.items[1]) == i64::MAX);
     s.take(says(300, "Your candles are getting short."));
+    s.take(view(334, r#""gone":[]"#));
+    assert!(s.candled(), "41 turns are left");
+    s.take(view(335, r#""gone":[]"#));
+    assert!(!s.candled());
+    // With the Book it is not far to the square.
+    s.take(view(
+        335,
+        &format!(r#""inv":[{}]"#, thing(4, "a papyrus spellbook", 1, 0)),
+    ));
     s.take(view(359, r#""gone":[]"#));
     assert!(s.candled(), "sixteen turns are left");
     s.take(view(360, r#""gone":[]"#));
