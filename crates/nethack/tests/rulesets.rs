@@ -674,6 +674,34 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     }
 }
 
+/// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
+/// that is closed first. An answer to a question goes to that question.
+#[test]
+fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
+    let said = |text: &str| vec![text.to_owned()];
+    for (messages, first) in [
+        (said("You sense your surroundings."), r"\e"),
+        (said("You hear the splashing."), "l"),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.messages = messages;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys("l"));
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"].as_str(), Some(first));
+    }
+}
+
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
 /// random, after five more questions.
 #[test]

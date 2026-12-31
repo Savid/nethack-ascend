@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -1001,16 +1001,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
     let went = climb::rise(g).await;
+    // The copy that got the furthest may stand before a question, and with that open no save is made.
+    let (asked, said) = (g.state.view.prompt.clone(), g.state.view.messages.clone());
+    if !matches!(went, Err(Halt::Over(_))) {
+        trek::closes(g).await?;
+    }
     let maps = g.state.pack.count(Kind::SCR_MAGIC_MAPPING);
     let charges = g.state.pack.charges(Kind::WAN_POLYMORPH);
     let hops = g.state.pack.charges(Kind::WAN_TELEPORTATION);
     let (load, weight) = (g.state.hero.load, g.state.pack.weight());
-    tracing::info!(maps, charges, hops, form = ?g.state.hero.form, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up");
+    tracing::info!(maps, charges, hops, form = ?g.state.hero.form, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), ?said, ?asked, text = %g.state.progress().summary, "up");
     // It can neither break a boulder nor get by it, and has no hands to change with: whoever comes ends the body.
-    let vain = g
-        .state
-        .view
-        .messages
+    let vain = said
         .iter()
         .any(|m| m.contains("boulder, but in vain") || m.contains("why you cannot move it"));
     // Nor does any other body past two of them in the one passage, but for the xorn beside it: a Monk pushed there till her line was over.

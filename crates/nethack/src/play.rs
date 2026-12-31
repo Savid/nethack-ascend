@@ -153,6 +153,12 @@ impl Game {
             let request = Request::answer(PRICE, format!(r"{price}\r")).json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
+        // To whoever has the Amulet the game shows the level every 30 turns or so, and waits with a cursor for what it likes to look at (`detect.c`
+        // `do_vicinity_map`). Steps moved that cursor to the stairs, a Rogue took it for himself 44 times, and no save was made meanwhile.
+        if self.state.browses() && !r.answers() {
+            let request = Request::keys(r"\e").json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         if let Some(answer) = self.state.becomes().filter(|a| !r.answers_as(a)) {
             let request = answer.json();
             self.step(vec![Step { request, expect: None }]).await?;

@@ -935,8 +935,8 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
 /// Declines the question that a step on its way ended at, as before a trap that it knows ("Really step onto that dart trap?"). Copies decline it
 /// for themselves, and nobody did for the hero: with the question open it took no other body and read nothing, and a Caveman with the ring of
 /// polymorph on, whole and alone, stood beside a trap for 41 crossings.
-async fn closes(g: &mut Game) -> Result<(), Halt> {
-    if g.state.view.prompt.is_none() || stock::asked(&g.state) {
+pub async fn closes(g: &mut Game) -> Result<(), Halt> {
+    if g.state.view.prompt.is_none() && !g.state.browses() || stock::asked(&g.state) {
         return Ok(());
     }
     // What a ring on its hand asks is answered before any key ([`State::becomes`]).
