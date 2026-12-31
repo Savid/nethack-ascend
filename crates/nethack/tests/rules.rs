@@ -619,6 +619,24 @@ fn shortest(block: &[u8], from: usize, to: usize) {
     let (whole, most) = (Reach::new(level, from, &Way::default()), 6);
     let near = Reach::within(level, from, most, &Way::default());
     assert_eq!(Reach::of(level, from, to, &Way::default()), whole.cost(to));
+    // Through rock every square is a way, and what stands about is gone round.
+    let held: Vec<Square> = (0..CELLS)
+        .step_by(7)
+        .map(Square::of_cell)
+        .filter(|q| *q != to)
+        .collect();
+    for avoid in [&[][..], &held] {
+        for (phases, bold) in [(false, false), (true, false), (true, true)] {
+            let way = Way {
+                phases,
+                bold,
+                avoid,
+                ..Way::default()
+            };
+            let whole = Reach::new(level, from, &way).cost(to);
+            assert_eq!(Reach::of(level, from, to, &way), whole);
+        }
+    }
     for q in (0..CELLS).map(Square::of_cell) {
         let within = |r: &Reach| r.cost(q).filter(|c| *c <= most);
         assert_eq!(within(&near), within(&whole));
