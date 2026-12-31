@@ -348,6 +348,9 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     }
     riot(g).await?;
     refill(g).await?;
+    if Box::pin(singe(g)).await? {
+        return Ok(true);
+    }
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
     if g.state.hero.is(Conditions::SLIMED) && !g.copy {
@@ -442,6 +445,22 @@ impl State {
     fn flits(&self) -> bool {
         let is = |t: &&str| self.view.text.contains(*t);
         self.hero.polymorphed && [" the Vampire B", " the Fog C", " the Wolf"].iter().any(is)
+    }
+
+    /// How well it came out of the fire that burned slime off it, in HP: a body is worth some, and a scroll of charging, which is eight bodies, more.
+    fn singed(&self, from: &State) -> i64 {
+        const DEAR: [(Kind, i64); 5] = [
+            (Kind::SCR_CHARGING, 80),
+            (Kind::SCR_TELEPORTATION, 40),
+            (Kind::POT_GAIN_LEVEL, 40),
+            (Kind::SCR_GENOCIDE, 40),
+            (Kind::SCR_REMOVE_CURSE, 20),
+        ];
+        let lost = |kind: Kind| i64::from(from.pack.count(kind).saturating_sub(self.pack.count(kind)));
+        let burnt: i64 = DEAR.iter().map(|(kind, worth)| worth * lost(*kind)).sum();
+        let body = if self.hero.polymorphed { 100 } else { 0 };
+        let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
+        i64::from(self.hero.hp) + body + 20 * kills - burnt
     }
 
     /// Whether a change of shape where it is loses what it has: a bat and a cloud wear nothing and carry no load, and the lava below takes all of that. A
@@ -768,6 +787,51 @@ async fn physic(g: &mut Game) -> Result<bool, Halt> {
     };
     g.replay(best.log).await?;
     Ok(true)
+}
+
+/// Burns slime off by a wand or a scroll of fire: ten turns make a green slime of the hero, and no body but one of flames ends it. A zap at itself always
+/// does (`zap.c` `zapyourself`), and burns up to nine stacks of scrolls and potions, each sheet one time in three. A ray that a wall sends back burns the
+/// pack one time in three, and a scroll one stack at the most. So copies try them all, and what they lost counts. Says whether it did.
+pub async fn singe(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 60;
+    let s = &g.state;
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    if g.copy || !hands || !s.hero.is(Conditions::SLIMED) {
+        return Ok(false);
+    }
+    let letter = |kind: Kind| {
+        let fit = |i: &Item| i.kind == kind && (kind == Kind::SCR_FIRE || i.spe > 0) && !i.name.contains("unpaid");
+        s.pack.find(fit).and_then(|i| i.letter)
+    };
+    let sees = !s.hero.is(Conditions::BLIND);
+    let mut ways: Vec<String> = Vec::new();
+    ways.extend(letter(Kind::SCR_FIRE).filter(|_| sees).map(|l| format!(r"r{l}\e")));
+    if let Some(l) = letter(Kind::WAN_FIRE) {
+        ways.push(format!("z{l}."));
+        ways.extend(Dir::ALL.iter().map(|d| format!("z{l}{}", d.key())));
+    }
+    if ways.is_empty() {
+        return Ok(false);
+    }
+    let from = s.clone();
+    let count = ways.len();
+    let set = g.copies(COPIES, "slime burnt off", move |i, c| {
+        let way = ways[i % count].clone();
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i / count).await?;
+            c.keys(way).await
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() && !t.state.hero.is(Conditions::SLIMED) => Verdict::Worth(t.state.singed(&from)),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(cured = best.is_some(), copy = ?best.as_ref().map(|b| b.index % count), text = %from.progress().summary, "slime burnt off");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(!g.state.hero.is(Conditions::SLIMED))
 }
 
 /// The turns that a zap of a wand of speed monster at itself makes it very fast for, or some more (`zap.c` `zapyourself`): it acts five times in
