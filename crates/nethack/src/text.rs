@@ -164,6 +164,7 @@ pub enum Said {
     Deafening,
     /// The hero has it for good.
     Gained(Prop),
+    Lost(Prop),
     /// An amulet of life saving went: the hero had died.
     LifeSaved,
     /// The hero killed it.
@@ -296,6 +297,8 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel a strange mental acuity", Said::Gained(Prop::Telepathy)),
     ("You feel in control of yourself", Said::Gained(Prop::TeleportControl)),
     ("You feel controlled", Said::Gained(Prop::TeleportControl)),
+    // A Wizard or a Monk drained under the 17th level (`attrib.c`).
+    ("You feel uncontrolled", Said::Lost(Prop::TeleportControl)),
     ("You feel healthy", Said::Gained(Prop::PoisonResistance)),
     ("You feel especially healthy", Said::Gained(Prop::PoisonResistance)),
     ("You feel wide awake", Said::Gained(Prop::SleepResistance)),

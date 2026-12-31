@@ -4520,3 +4520,13 @@ fn a_hero_goes_up_with_care_where_no_copy_came_past_a_lord() {
     next.hero.place.level = 5;
     assert!(!climb::beneath_foes(&next) && !climb::flees(&next));
 }
+
+/// A drain under the 17th level takes back the teleport control that it gave a Wizard (`attrib.c` `adjabil`).
+#[test]
+fn a_drained_wizard_no_longer_says_where_a_leap_goes() {
+    let mut s = State::default();
+    s.take(says(1, "You feel controlled!"));
+    assert!(s.has(Prop::TeleportControl));
+    s.take(says(2, "Goodbye level 17.  You feel uncontrolled!"));
+    assert!(!s.has(Prop::TeleportControl));
+}
