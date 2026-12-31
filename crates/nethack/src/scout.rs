@@ -40,7 +40,9 @@ const PASSED: Duration = Duration::from_secs(5);
 
 fn longest(s: &State) -> Duration {
     let bare = s.swore(Conduct::Nudist) && s.in_branch(Branch::Planes) && s.depth() < EARTH;
-    if bare || s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
+    // Of 483 sets that found the way off a plane 15 took longer than so, and those that did not find it took 5,000 seconds past it.
+    let planes = s.in_branch(Branch::Planes) && !s.at_special("astral");
+    if bare || s.ruleset.finds_gear && (s.in_branch(Branch::Doom) || planes) {
         PASSED
     } else {
         LONGEST

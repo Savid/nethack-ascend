@@ -446,6 +446,8 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
 
 /// The most squares of a run.
 const RUN: u8 = 12;
+/// The turns that a copy may take the hero on over Air at a time.
+const AWAY: u32 = 100;
 
 /// The squares of a straight run between two squares, without either. None where it went another way.
 pub fn crossed(from: Square, to: Square) -> Vec<Square> {
@@ -557,7 +559,14 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         } else {
             marks.len() as u32
         };
-        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
+        // On Air nothing is near while the Amulet is silent, and the squares left only grow in number as copies learn more: the best moment was the first,
+        // and half of 1,358 looks took the hero a turn on or none. There the longest way goes on.
+        let lost = plane == AIR && g.state.ruleset.finds_gear && seen.is_none() && !warm;
+        let steps = match lost {
+            true => 2 * AWAY - u32::try_from(turn - t.before.hero.turn).unwrap_or(0).min(AWAY),
+            false => u32::from(at.dist(to)) + rest,
+        };
+        t.mark(g, ahead(plane) + steps).await?;
         // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
         // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
         // dizzy: some copy gets the last charge out. An elemental goes blind, and finds the portals by where copies walked.
@@ -654,10 +663,18 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || g.state.view.messages.iter().any(blocked)) {
             let mut near: Vec<(Dir, Square)> = at.around().collect();
             near.sort_by_key(|(_, s)| s.dist(to));
-            let nth = (t.index + g.log().len()) % 4;
+            // Every other copy keeps to one way, and strikes there till it is through: each blow at another square moved none of the 64 that a Samurai
+            // on Air's edge sent off three times, for 97 seconds.
+            let keeps = t.index.is_multiple_of(2);
+            let nth = match keeps {
+                true => t.index / 2 % 4,
+                false => (t.index + g.log().len()) % 4,
+            };
+            let met = g.state.view.messages.iter().any(blocked);
             if let Some((dir, _)) = near.get(nth) {
                 match nth {
-                    0 => strike(g, *dir, 2).await?,
+                    _ if keeps && met => strike(g, *dir, 4).await?,
+                    0 if !keeps => strike(g, *dir, 2).await?,
                     _ => step(g, dir.key().to_string()).await?,
                 }
                 continue;
