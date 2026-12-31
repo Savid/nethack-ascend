@@ -94,7 +94,14 @@ pub async fn by_potions(g: &mut Game, n: u32) -> Result<(), Halt> {
 
 /// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
 pub async fn rise(g: &mut Game) -> Result<(), Halt> {
-    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    // With both hands cursed to what they hold it opens no bag, and has only those outside of it. A Barbarian with eleven in there for three levels
+    // was sent up by them, set after set, till her time was up: nobody looked for the stairs.
+    let pack = &g.state.pack;
+    let held = if pack.free_hand() {
+        pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+    } else {
+        pack.items.iter().filter(|i| lifts(i)).map(|i| i.count).sum()
+    };
     let left = (g.state.depth() - 1) as u32;
     if held >= left {
         return scout(g, COPIES, "climb", |g, t| Box::pin(to_astral(g, t)))
