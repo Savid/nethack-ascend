@@ -2163,6 +2163,64 @@ fn walks_up(symbol: u8) -> impl FnMut(u8, Form) -> Form {
     }
 }
 
+/// A Rogue took the Bell in a part of his last level that no way leads out of, with no say in his bodies, and made scrolls of charging there.
+#[test]
+fn a_hero_shut_in_with_the_bell_makes_a_leap_of_its_paper() {
+    let land: Vec<String> = (5..20).map(|x| format!("[{},19]", Square::new(x, 8).cell())).collect();
+    let way = format!(r#"{{"i":{},"up":1}}"#, Square::new(39, 8).cell());
+    let hero = r#"{"x":10,"y":8,"dn":3,"dl":6,"dep":20}"#;
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Rogue;
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}],"ways":[{way}]"#, land.join(",")),
+    ));
+    assert_eq!(s.next_way_out(), None, "it has no Bell yet");
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(s.penned());
+    assert_eq!(s.next_way_out(), Some((Kind::SCR_TELEPORTATION, false)));
+    let with = |kind, bless| {
+        let mut s = s.clone();
+        s.pack.items.push(item(kind, 1, bless));
+        s.next_way_out()
+    };
+    assert_eq!(
+        with(Kind::SCR_IDENTIFY, Bless::Cursed),
+        Some((Kind::SCR_TELEPORTATION, true)),
+        "a cursed sheet is a leap by itself"
+    );
+    assert_eq!(
+        with(Kind::SCR_TELEPORTATION, Bless::Uncursed),
+        Some((Kind::SCR_CONFUSE_MONSTER, false))
+    );
+    assert_eq!(with(Kind::SCR_TELEPORTATION, Bless::Cursed), None);
+    assert_eq!(
+        with(Kind::RIN_POLYMORPH_CONTROL, Bless::Uncursed),
+        None,
+        "a xorn walks out"
+    );
+}
+
+/// A Valkyrie's ring of polymorph control slipped off onto Vlad's throne a turn after its grease, and was cleared away as litter.
+#[test]
+fn what_slipped_off_on_the_throne_is_the_heros_own() {
+    let thing = |id, name: &str| Item {
+        id,
+        name: name.to_owned(),
+        ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.pack.items = vec![thing(7, "a silver ring (on right hand)"), thing(8, "a twisted ring")];
+    assert!(s.slipped().is_empty(), "it has not sat yet");
+    s.found.seated = nethack::no_wishscum::shape::holds(&s);
+    assert!(s.slipped().is_empty());
+    s.pack.items.remove(0);
+    assert_eq!(s.slipped(), [(7, "a silver ring (on right hand)".to_owned())]);
+}
+
 fn hall(symbol: u8) -> State {
     let symbol = |x: u8| if (20..24).contains(&x) { symbol } else { 19 };
     let land: Vec<String> = (5..40)
