@@ -354,9 +354,6 @@ pub struct Notes {
     /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
     #[serde(default)]
     pub led: u32,
-    /// The levels whose stairs it knew only from a line before it, as it began again from a save: a win tells of them.
-    #[serde(default)]
-    pub recalled: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,

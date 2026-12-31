@@ -884,62 +884,6 @@ fn a_charge_counts_for_the_wand_that_was_named() {
     assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), None);
 }
 
-/// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
-#[test]
-fn a_line_knows_what_another_saw_of_its_level() {
-    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
-    let mut saved = State::default();
-    let here = Square::new(30, 10).cell();
-    saved.take(view(
-        5,
-        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
-    ));
-    let mut other = saved.clone();
-    let there = Square::new(40, 10).cell();
-    other.take(view(6, &format!(r#""land":[[{there},{FLOOR}]]"#)));
-    let sees = |s: &State| {
-        s.level()
-            .is_some_and(|l| l.terrain(Square::new(40, 10)) == Terrain::Floor)
-    };
-    assert!(sees(&other) && !sees(&saved));
-    let told = Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
-    assert!(sees(&saved) && told.is_empty());
-    // A win tells of the levels whose stairs one line knew only from another, each once.
-    let (place, up) = (other.hero.place, Square::new(50, 10));
-    Arc::make_mut(&mut other.dungeon).stands(place, up, true);
-    let mut tells = || Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
-    assert_eq!((tells(), tells()), (vec![place], Vec::new()));
-    assert_eq!(saved.level().and_then(|l| l.up()), Some(up));
-}
-
-/// The stairs that the ritual opens are there for no line that begins before it.
-#[test]
-fn the_stairs_of_the_ritual_are_told_to_no_line_before_it() {
-    let hero = r#"{"x":30,"y":10,"dn":1,"dl":25,"dep":50}"#;
-    let (here, up) = (Square::new(30, 10), Square::new(40, 10));
-    let mut saved = State::default();
-    saved.take(view(
-        5,
-        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, here.cell()),
-    ));
-    let place = saved.hero.place;
-    Arc::make_mut(&mut saved.dungeon).deepest(place);
-    let mut other = saved.clone();
-    let spot = other.spot();
-    let dungeon = Arc::make_mut(&mut other.dungeon);
-    dungeon.stands(place, up, true);
-    dungeon.opens(spot);
-    let knows = |s: &State, at| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
-    assert!(knows(&other, here) && knows(&other, up));
-    let mut next = saved.clone();
-    Arc::make_mut(&mut next.dungeon).recall(&other.dungeon);
-    assert!(knows(&next, up) && !knows(&next, here));
-    // Who tried the square before the ritual takes them from nobody after it.
-    Arc::make_mut(&mut saved.dungeon).no_stairs(place, here);
-    Arc::make_mut(&mut other.dungeon).recall(&saved.dungeon);
-    assert!(knows(&other, here));
-}
-
 /// A Knight with the Amulet went to and fro through a maze whose eight parts he had seen, but for the column at its end, where the stairs up were.
 #[test]
 fn the_columns_that_nobody_saw_are_looked_at_first() {
@@ -975,33 +919,6 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
     assert_eq!(looks(&|x, _| x > 72), [(73, 5), (73, 15)]);
     // Of a wide one its near side is looked at, as far as the sight goes.
     assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
-}
-
-/// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
-#[test]
-fn stairs_that_are_none_are_told_of_no_more() {
-    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
-    let at = Square::new(40, 10);
-    let mut saved = State::default();
-    let here = Square::new(30, 10).cell();
-    saved.take(view(
-        5,
-        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
-    ));
-    let mut other = saved.clone();
-    other.take(view(6, &format!(r#""ways":[{{"i":{},"up":1}}]"#, at.cell())));
-    let knows = |s: &State| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
-    assert!(knows(&other) && !knows(&saved));
-    let mut stood = other.clone();
-    Arc::make_mut(&mut stood.dungeon).no_stairs(Place::new(Branch::Gehennom, 8), at);
-    assert!(!knows(&stood));
-    for lines in [vec![&other], vec![&other, &stood], vec![&stood, &other]] {
-        let mut next = saved.clone();
-        for line in &lines {
-            Arc::make_mut(&mut next.dungeon).recall(&line.dungeon);
-        }
-        assert_eq!(knows(&next), lines.len() == 1);
-    }
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took

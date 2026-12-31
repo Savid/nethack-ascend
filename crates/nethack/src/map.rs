@@ -186,43 +186,17 @@ impl Dungeon {
             }
             any |= self.meet(m);
         }
-        self.shares(told, false);
-        self.names_towers();
-        any
-    }
-
-    /// Takes in what another line of the same game saw of the levels that this one knows. They were made once, before both.
-    /// Says on which of them it told of stairs that this one did not know.
-    pub fn recall(&mut self, told: &Dungeon) -> Vec<Place> {
-        self.shares(told, true)
-    }
-
-    /// The same of another line, or of a copy, which was made of this very moment.
-    fn shares(&mut self, told: &Dungeon, line: bool) -> Vec<Place> {
-        let (mut news, mut stairs) = (Vec::new(), Vec::new());
-        if told.root != self.root {
-            return stairs;
-        }
-        let last = told.vibrating();
+        let mut news = Vec::new();
         for (place, level) in &mut self.levels {
-            // The bubbles of the Plane of Water drift, and its portal with them.
-            let drifts = line && place.branch == Branch::Planes && place.level == 2;
-            let of = told.levels.get(place).filter(|_| !drifts);
-            let of = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id);
-            // The ritual opened the stairs down there, and before it there are none.
-            let rite = |t: &Arc<Level>| line && Some(*place) == last && t.stairs.iter().any(|w| !w.up);
-            let of = of.map(|t| if rite(t) { Arc::new(t.unopened()) } else { t.clone() });
-            if let Some(told) = of.filter(|t| level.lacks(t)) {
-                let had = level.stairs.len();
-                Arc::make_mut(level).hear(&told);
+            let of = told.levels.get(place);
+            if let Some(told) = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id && level.lacks(t)) {
+                Arc::make_mut(level).hear(told);
                 news.push(*place);
-                if level.stairs.len() > had {
-                    stairs.push(*place);
-                }
             }
         }
         news.into_iter().for_each(|place| self.look(place, |_| {}));
-        stairs
+        self.names_towers();
+        any
     }
 
     /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least
@@ -245,9 +219,6 @@ impl Dungeon {
         self.look(place, |level| {
             level.stairs.retain(|s| s.at != at);
             level.ways.retain(|w| w.0 != at);
-            if !level.shams.contains(&at) {
-                level.shams.push(at);
-            }
         });
     }
 
@@ -796,9 +767,6 @@ pub struct Level {
     pub stairs: Vec<Stairs>,
     /// Where those that someone has taken lead, and the portals.
     ways: Vec<(Square, Place)>,
-    /// The squares that passed for stairs till somebody stood there and found none. One line of a game told the next of them again.
-    #[serde(default)]
-    shams: Vec<Square>,
     /// Its shops, each by the floor round its keeper that was seen.
     shops: Vec<Room>,
     /// The squares of rock that would not let a xorn through.
@@ -1118,7 +1086,6 @@ impl Level {
             boulders: Vec::new(),
             stairs: Vec::new(),
             ways: Vec::new(),
-            shams: Vec::new(),
             shops: Vec::new(),
             firm: BTreeSet::new(),
             sent: Vec::new(),
@@ -1143,14 +1110,7 @@ impl Level {
         (0..CELLS).any(more)
             || told.found().any(|t| self.trap(t.at).is_none())
             || told.ways.iter().any(|w| !self.ways.contains(w))
-            || told
-                .shams
-                .iter()
-                .any(|at| !self.shams.contains(at) && !self.shows_stairs(*at))
-            || told
-                .stairs
-                .iter()
-                .any(|w| self.stairs.iter().all(|k| k.at != w.at) && !self.shams.contains(&w.at))
+            || told.stairs.iter().any(|w| self.stairs.iter().all(|k| k.at != w.at))
             || !told.hard.is_subset(&self.hard)
             || self.special.is_empty() && !told.special.is_empty() && !told.special.starts_with("wizard")
     }
@@ -1171,16 +1131,9 @@ impl Level {
         }
         let new = told.found().filter(|t| self.traps.iter().all(|k| k.at != t.at));
         self.heard.extend(new.copied().collect::<Vec<_>>());
-        let shams = told
-            .shams
-            .iter()
-            .filter(|at| !self.shams.contains(at) && !self.shows_stairs(**at));
-        let shams: Vec<Square> = shams.copied().collect();
-        self.shams.extend(shams);
         let new = told.stairs.iter().filter(|w| self.stairs.iter().all(|k| k.at != w.at));
         let new: Vec<_> = new.copied().collect();
         self.stairs.extend(new);
-        self.stairs.retain(|s| !self.shams.contains(&s.at));
         told.ways.iter().for_each(|(at, to)| self.may_lead(*at, *to));
         let new = told.shops.iter().filter(|r| !self.shops.contains(r));
         let new: Vec<_> = new.copied().collect();
