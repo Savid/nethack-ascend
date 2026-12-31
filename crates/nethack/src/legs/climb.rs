@@ -247,6 +247,43 @@ pub fn beneath_orcus(s: &State) -> bool {
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
+/// Whether the rock shuts it in on all sides in a body that does not go through it.
+fn walled_up(s: &State) -> bool {
+    let solid = |q| {
+        let walls = [
+            Terrain::Rock,
+            Terrain::Wall,
+            Terrain::SecretDoor,
+            Terrain::SecretCorridor,
+        ];
+        s.level().is_some_and(|l| walls.contains(&l.terrain(q)))
+    };
+    let sees = !s.hero.is(Conditions::BLIND) && !s.view.engulfed;
+    sees && !s.burrows() && solid(s.hero.at) && s.hero.at.around().all(|(_, q)| solid(q))
+}
+
+impl State {
+    /// Whether it leaves this level by a potion as it gets no further on it. Of two one goes where three sets of copies or three lives in a row came to
+    /// nothing: a Ranger stood below Orcus' town for 272 s and kept both of his. The last one goes only where three lives did or the rock shuts it in: a
+    /// Samurai was held on one level for 170 s with it in his pack. A set of copies that all died beside a crowd is no reason yet: a Ranger drank hers nine
+    /// times for that. Nor does it go right below the town, where it would set the hero in that with none: of 14 visits that began so three got over it.
+    pub fn rises_on(&self) -> bool {
+        const SETS: u8 = 3;
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && beneath_orcus(self);
+        // Off the lowest level it has a rule of its own ([`spares`]).
+        if !climbs || self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) {
+            return false;
+        }
+        let under = town(self).is_some_and(|town| town + 1 == self.hero.place.level);
+        let vain = self.course.vain >= SETS || self.course.doomed >= SETS;
+        match self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) {
+            0 => false,
+            1 => self.balked() && !under || walled_up(self),
+            _ => self.balked() || vain || walled_up(self),
+        }
+    }
+}
+
 /// Notes which level is Orcus' town, by those who live there: shades are made nowhere else, and no human zombie so deep (`orcus.lua`,
 /// `makemon.c`). Some follow whoever goes back down, so it is the first level where one is seen. The Wizard's Tower has graves too.
 pub fn spots_town(s: &mut State) {
@@ -265,18 +302,21 @@ fn in_town(s: &State) -> bool {
 }
 
 /// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
-/// half a minute, three or four lives in. Two never came out, so it is for where three lives in a row came to nothing.
+/// half a minute, three or four lives in. Two never came out, so it is for where three lives in a row came to nothing, or two sets of any kind in one
+/// life of which nobody lived: a Valkyrie stood in the crowd there for 170 seconds and lost no life, and was up at once when she drank.
 pub fn spares(s: &State) -> bool {
+    const SETS: u8 = 2;
     let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
-    s.ruleset.finds_gear && last && beneath_orcus(s) && !s.balked()
+    s.ruleset.finds_gear && last && beneath_orcus(s) && !s.balked() && s.course.doomed < SETS
 }
 
 /// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
-/// Sanctum 18 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps.
+/// Sanctum 18 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps. One that drinks it as
+/// nothing else leads on pays nothing for that.
 pub fn spilt(before: &State, now: &State) -> bool {
     let held = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
     let below = now.hero.place.level >= town(now).unwrap_or(TOWN);
-    beneath_orcus(before) && now.in_gehennom() && below && held(before) && !held(now)
+    beneath_orcus(before) && now.in_gehennom() && below && held(before) && !held(now) && !before.found.drunk
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
@@ -285,7 +325,7 @@ pub fn flees(s: &State) -> bool {
     // Of 57 tries to drink one in the town 45 took the hero over it, and of 1,955 visits without one 25 came through. Heroes that waited till Orcus was
     // in sight died there with it, 260 times of 328. The last is for nowhere else below the town: of 18 that were drunk on the level under it, where
     // he had followed, two brought the hero past.
-    if held > 0 && in_town(s) {
+    if held > 0 && in_town(s) || s.rises_on() {
         return true;
     }
     let crowd = s.foes_in(1).count();

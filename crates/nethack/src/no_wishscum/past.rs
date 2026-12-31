@@ -996,8 +996,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     climb::spots_town(&mut g.state);
     let rises = below && !climb::spares(&g.state);
+    // Said before it drinks, as a save may be made the moment that it is up.
+    let last = held == 1 && climb::beneath_orcus(&g.state) && (rises || g.state.rises_on());
+    g.state.found.drunk |= last;
     if (rises || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
+    }
+    if last && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
+        g.state.found.drunk = false;
     }
     if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);

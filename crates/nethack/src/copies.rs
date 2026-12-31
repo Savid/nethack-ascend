@@ -3,7 +3,7 @@
 
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -54,6 +54,42 @@ pub struct Copies<T> {
     hurried: bool,
     longest: Duration,
     end: BoxFuture<'static, ()>,
+    /// Told to the game once the set is over.
+    _fate: Fate,
+}
+
+/// Counts the copies of a set that came back alive and those that died.
+struct Fate {
+    forked: usize,
+    clock: Arc<dyn Clock>,
+    began: Duration,
+    /// Those that lived, and those that died.
+    seen: Arc<Mutex<(usize, usize)>>,
+    sets: Arc<Mutex<Vec<Fared>>>,
+}
+
+/// How a set of copies ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fared {
+    /// Whether one came back alive, or too few came back to tell.
+    pub lived: bool,
+    pub took: Duration,
+}
+
+impl Drop for Fate {
+    fn drop(&mut self) {
+        /// A few copies that try a trifle tell nothing.
+        const FEW: usize = 16;
+        let (lived, died) = *self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.forked < FEW || lived + died == 0 {
+            return;
+        }
+        let fared = Fared {
+            lived: lived > 0 || 4 * died < 3 * self.forked,
+            took: self.clock.now().saturating_sub(self.began),
+        };
+        self.sets.lock().unwrap_or_else(PoisonError::into_inner).push(fared);
+    }
 }
 
 /// How long the copies of a set play at most. A seat that shows no turn for 60 s goes on from a point.
@@ -83,10 +119,12 @@ impl Game {
         let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
         let mut coming = Vec::with_capacity(forks.len());
+        let seen: Arc<Mutex<(usize, usize)>> = Arc::default();
         let play = |(index, fork): (usize, Fork)| {
             let (fork, stop) = abortable(fork);
             coming.push(stop);
             let (leg, clock, stands, heard) = (leg.clone(), self.clock.clone(), stands.clone(), self.heard.clone());
+            let seen = seen.clone();
             let (done, came) = oneshot::channel();
             let work = self.machine().apart(Box::pin(async move {
                 // One that never came is one try fewer.
@@ -94,6 +132,11 @@ impl Game {
                 let mut game = Game::new(machine, clock, (*stands).clone());
                 game.thrown = true;
                 let out = leg(index, &mut game).await;
+                {
+                    let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                    seen.0 += usize::from(!game.died);
+                    seen.1 += usize::from(game.died);
+                }
                 let copy = game.machine().clone();
                 copy.lands();
                 let (state, log) = game.into_log();
@@ -116,8 +159,9 @@ impl Game {
         };
         let playing: FuturesUnordered<_> = (from..).zip(forks).map(play).collect();
         self.tries.fetch_add(playing.len() as u64, Ordering::Relaxed);
+        let forked = playing.len();
         Copies {
-            forked: playing.len(),
+            forked,
             came: 0,
             playing,
             coming,
@@ -127,6 +171,13 @@ impl Game {
             hurried: false,
             longest: LONGEST,
             end: self.clock.sleep(LONGEST),
+            _fate: Fate {
+                forked,
+                clock: self.clock.clone(),
+                began: self.clock.now(),
+                seen,
+                sets: self.sets.clone(),
+            },
         }
     }
 }

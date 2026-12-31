@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::conduct::Conduct;
+use crate::copies::Fared;
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::prayer_heard;
@@ -137,6 +138,9 @@ pub struct Course {
     /// The calls in which every copy of a fight died, since it last had half its HP.
     #[serde(default)]
     pub beaten: u8,
+    /// How many sets of copies in a row, of any kind, brought none back alive since it came to its level. One that took long counts for two.
+    #[serde(default)]
+    pub doomed: u8,
     /// How many stretches in a row none of its copies came through, and it played up to a moment of one that died, or not a turn.
     #[serde(default)]
     pub vain: u8,
@@ -315,6 +319,17 @@ impl Bare {
 }
 
 impl Course {
+    /// Counts a set of copies for [`Course::doomed`].
+    pub fn fares(&mut self, set: Fared) {
+        const LONG: Duration = Duration::from_secs(5);
+        let counts = if set.took > LONG { 2 } else { 1 };
+        self.doomed = if set.lived {
+            0
+        } else {
+            self.doomed.saturating_add(counts)
+        };
+    }
+
     /// Counts on from `tries` copies.
     pub fn goes_on(&mut self, tries: u64) {
         (self.tries, self.begun_tries, self.gained_tries) = (tries, tries, tries);
@@ -344,6 +359,7 @@ impl Course {
             failed: 0,
             tried: 0,
             beaten: 0,
+            doomed: 0,
             vain: 0,
             balked: state.course.balked,
             bare: state.course.bare.clone(),

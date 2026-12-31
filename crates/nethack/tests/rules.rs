@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::Fared;
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
@@ -2762,6 +2763,34 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     s.hero.place.level = 19;
     assert!(climb::spares(&s), "on another level");
     assert!(!climb::spares(&below_the_town(20, 2)), "one of two");
+    let spares = |sets: &[(bool, u64)]| {
+        let mut s = below_the_town(20, 1);
+        for (lived, secs) in sets {
+            let took = Duration::from_secs(*secs);
+            s.course.fares(Fared { lived: *lived, took });
+        }
+        climb::spares(&s)
+    };
+    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
+    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
+    assert!(!spares(&[(false, 6)]), "after a long one");
+    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
+}
+
+/// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
+#[test]
+fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
+    let stuck = |level, potions, lives, sets| {
+        let mut s = below_the_town(level, potions);
+        s.course.balked = Some((s.hero.place, lives));
+        s.course.vain = sets;
+        climb::flees(&s)
+    };
+    assert!(stuck(17, 1, 3, 0), "after three lives");
+    assert!(!stuck(17, 1, 2, 3), "the last one stays after sets in vain");
+    assert!(stuck(17, 2, 0, 3), "and one of two goes");
+    assert!(!stuck(14, 1, 3, 0), "right below the town the last one stays");
+    assert!(stuck(14, 2, 3, 0), "and one of two goes there too");
 }
 
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
@@ -2770,6 +2799,11 @@ fn a_climb_goes_on_from_where_it_had_its_potion() {
     let up = |level, potions| below_the_town(level, potions).rank();
     assert!(up(21, 1) > up(13, 0), "the potion before eight levels");
     assert!(up(12, 0) > up(14, 1), "the town behind it before the potion");
+    // One that drank it as nothing else led on is not called back for it.
+    let mut drank = below_the_town(16, 0);
+    assert!(drank.rank() < up(17, 1));
+    drank.found.drunk = true;
+    assert!(drank.rank() >= up(17, 1));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

@@ -274,6 +274,9 @@ pub struct Notes {
     /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
     #[serde(default)]
     pub town: Option<u8>,
+    /// It drank its last cursed potion of gain level below that town, as nothing else led on ([`State::rises_on`]).
+    #[serde(default)]
+    pub drunk: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
@@ -652,7 +655,9 @@ pub fn rank(s: &State) -> Vec<i64> {
         // Below his town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
         // through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an
         // earlier save of the same climb had it.
-        let strands = s.ruleset.finds_gear && lifts == 0 && climb::beneath_orcus(s);
+        // One that drank it where nothing else led on would only do so again: a Ranger was moved back to the save that held hers from every level that she
+        // came to by it, for 426 s.
+        let strands = s.ruleset.finds_gear && lifts == 0 && climb::beneath_orcus(s) && !s.found.drunk;
         let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + 10 * lifts - 100 * i64::from(strands);
         return vec![s.reached.len() as i64, up];
     }
