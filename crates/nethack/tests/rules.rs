@@ -4452,6 +4452,29 @@ fn a_xorn_with_little_left_takes_another_body_beside_the_portal_of_earth() {
     assert!(not(|s| s.course.slips = true), "a second time");
 }
 
+/// Till the ritual a cursed relic comes before a potion that wants a curse, and gets the only scroll there is.
+#[test]
+fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
+    for (bell, scrolls, spares) in [
+        (Bless::Cursed, 1, false),
+        (Bless::Cursed, 2, true),
+        (Bless::Uncursed, 1, true),
+        (Bless::Uncursed, 0, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, bell));
+        if scrolls > 0 {
+            s.pack
+                .items
+                .push(item(Kind::SCR_REMOVE_CURSE, scrolls, Bless::Uncursed));
+        }
+        assert_eq!(s.spares_cure(), spares, "{bell:?} {scrolls}");
+    }
+}
+
 /// Orcus' ghosts stand by the stairs into his town, and a hero makes ready for them below. It knows the town by where it slew him, if by nothing else.
 #[test]
 fn the_town_of_a_dead_orcus_is_right_above() {
