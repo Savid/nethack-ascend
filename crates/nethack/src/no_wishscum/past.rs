@@ -1006,6 +1006,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if lighten(g).await? {
         return Ok(true);
     }
+    // What a tengu carries is seen to there.
+    let had = g.state.hero.turn;
+    if g.state.hero.load >= Load::Stressed && g.state.hero.form != Some(Form::Tengu) {
+        Box::pin(shape::unload(g)).await?;
+        if g.state.hero.turn > had {
+            return Ok(true);
+        }
+    }
     if g.state.in_gehennom()
         && g.state.dungeon.bottom(Branch::Gehennom) != Some(g.state.hero.place)
         && scribe::wing(g).await?

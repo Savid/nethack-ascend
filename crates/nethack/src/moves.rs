@@ -2042,6 +2042,7 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     let from = g.state.hero.place;
     if up {
         lighten(g).await?;
+        Box::pin(shape::unload(g)).await?;
     }
     cross(g, at, "the stairs").await?;
     // Afloat, the hero goes up stairs but not down.

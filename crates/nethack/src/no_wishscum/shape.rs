@@ -1003,6 +1003,31 @@ pub async fn unbow(g: &mut Game) -> Result<bool, Halt> {
     Ok(changed)
 }
 
+/// Gets its load down to what the game lets up a stair or a ladder, which is less than Stressed (`do.c` `doup`): what is of no use to it goes, then a
+/// borrowed body gives way to one that carries more, and then what it wears. A wand of make invisible made a Rogue's arch-lich too heavy, and he stood under
+/// a ladder of Vlad's Tower for 60 s and 143 tries.
+pub async fn unload(g: &mut Game) -> Result<(), Halt> {
+    const MOST: usize = 40;
+    for _ in 0..MOST {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        if !s.ruleset.finds_gear || s.hero.load < Load::Stressed || !shown || s.in_shop() {
+            break;
+        }
+        let (had, borrowed) = (s.pack.weight(), s.hero.form.is_some() && s.chooses());
+        if loot::shed(g).await? || loot::ease(g).await? {
+            continue;
+        }
+        if borrowed && !g.copy && turn(g, Form::Vampire).await? {
+            continue;
+        }
+        if !loot::pare(g, had.saturating_sub(1), true).await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {

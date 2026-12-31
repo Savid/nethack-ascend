@@ -137,6 +137,9 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if lay_picks(g).await? {
             continue;
         }
+        if aim == Aim::Up {
+            Box::pin(shape::unload(g)).await?;
+        }
         let known = ways(&g.state, aim);
         // One that fell into a part of the level it had not seen knew the stairs and no way to them, and stood there for minutes.
         let shut = stood > 0 && aim == Aim::Down && !known.iter().any(|w| near(&g.state, *w));

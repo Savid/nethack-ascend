@@ -2088,6 +2088,24 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Drops the heaviest thing that is of no use to it, whatever its load. Says whether it did.
+pub async fn ease(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let idle = |i: &&Item| s.junk(i) > 0 && !s.laid_by(i);
+    let heavy = s.pack.items.iter().filter(idle).max_by_key(|i| i.weight());
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+        return Ok(false);
+    };
+    let (had, at) = (s.pack.weight(), s.hero.at.cell() as u16);
+    let count = if n > 1 { n.to_string() } else { String::new() };
+    match g.keys(format!(r"d{count}{l}\e")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        went => went?,
+    }
+    g.state.found.dropped.insert(at);
+    Ok(g.state.pack.weight() < had)
+}
+
 impl State {
     /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
     fn laid_by(&self, i: &Item) -> bool {
