@@ -2093,6 +2093,7 @@ impl State {
             || i.kind.digs()
             || plays(i)
             || i.candle()
+            || self.lifts_hand(i)
         {
             return 0;
         }
@@ -2333,6 +2334,35 @@ pub async fn take_back(g: &mut Game) -> Result<bool, Halt> {
         g.keys(r"\e").await?;
     }
     tracing::info!(from = weight, to = g.state.pack.weight(), load = ?g.state.hero.load, "it takes its load up again");
+    Ok(true)
+}
+
+/// Lays down a heavy suit that is no dragon's, for a hero in its own body whom the load slows by half: a Tourist went through the Valley so in splint mail,
+/// and kicked at a locked door 22 times, which nobody does under such a load. Says whether it did something.
+pub async fn unmail(g: &mut Game) -> Result<bool, Halt> {
+    const HEAVY: u32 = 200;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let own = s.stays() && s.hero.form.is_none_or(Form::dresses) && !s.hero.polymorphed;
+    let slowed = s.hero.load > Load::Burdened && s.reached.contains(&Goal::Wand);
+    let suit = s.pack.armor(Slot::Suit).filter(|i| i.weight() >= HEAVY && !i.cursed());
+    let cloak = s.pack.armor(Slot::Cloak);
+    let Some((id, l)) = suit.and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(false);
+    };
+    if g.copy || !shown || !own || !slowed || s.pressed(5) || cloak.is_some_and(Item::cursed) || s.in_shop() {
+        return Ok(false);
+    }
+    if let Some(cloak) = cloak.and_then(|i| i.letter) {
+        g.keys(format!(r"T{cloak}\e")).await?;
+    }
+    g.keys(format!(r"T{l}\e")).await?;
+    if g.state.pack.armor(Slot::Suit).is_none() {
+        g.keys(format!(r"d{l}\e")).await?;
+        // It takes that up no more. The cloak goes on again as any piece that it holds.
+        g.state.found.unfit.insert(id);
+    }
+    tracing::info!(load = ?g.state.hero.load, ac = g.state.hero.ac, weight = g.state.pack.weight(), text = %g.state.progress().summary, "laid a heavy suit down");
     Ok(true)
 }
 
@@ -2762,43 +2792,70 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    /// Whether what a hero of its own body digs with sticks to its hand by a curse, and a real weapon stays in the pack for it. A Valkyrie came through the
-    /// Valley so, a cursed pick-axe in hand and a sword beside it.
+    /// Whether a curse keeps the hand of a hero in its own body from what it needs that for: a real weapon in the pack while it holds what it digs with, or
+    /// something to dig with while it holds a weapon. A Valkyrie came through the Valley with a cursed pick-axe in hand and a sword beside it, and a
+    /// Priest stood on one level for 210 s with a cursed mace in hers and a pick-axe beside that.
     pub fn sticks(&self) -> bool {
-        const AGAIN: i64 = 300;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let own = self.stays() && self.hero.form.is_none_or(Form::hands) && !self.hero.polymorphed;
-        let held = self.pack.wielded().is_some_and(|w| w.cursed() && w.kind.digs());
-        let arm = |i: &Item| real(i) && !i.cursed() && !i.name.contains("unpaid") && self.cuts(i) > 1;
-        let due = self.found.pried.is_none_or(|t| self.hero.turn >= t + AGAIN);
-        shown && own && held && due && !self.pressed(3) && self.pack.items.iter().any(arm)
+        let Some(held) = self.pack.wielded().filter(|w| w.cursed()) else {
+            return false;
+        };
+        let arm = |i: &Item| real(i) && self.cuts(i) > 1;
+        let lacks = |i: &Item| if held.kind.digs() { arm(i) } else { i.kind.digs() };
+        let sound = |i: &Item| i.id != held.id && !i.cursed() && !i.name.contains("unpaid") && lacks(i);
+        shown && own && !self.pressed(2) && self.pack.items.iter().any(sound)
+    }
+
+    /// What frees the hand at once: holy water, or a scroll that no cursed relic waits for.
+    fn frees_hand(&self) -> bool {
+        let holds = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        self.pack.items.iter().any(|i| i.is(Kind::POT_WATER, Bless::Blessed))
+            || self.pack.items.iter().any(holds) && self.spares_cure()
+    }
+
+    /// Whether a hero of its own body keeps this for its hand: the last of what lifts a curse.
+    fn lifts_hand(&self, i: &Item) -> bool {
+        let lifts = |i: &Item| i.is(Kind::POT_WATER, Bless::Blessed) || i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        self.ruleset.own_body && lifts(i) && !self.pack.items.iter().any(|o| o.id < i.id && lifts(o))
     }
 }
 
-/// Frees its hand of that: by a scroll that no cursed relic waits for, or by one that a zap makes of old paper. Says whether it did something.
+/// Frees its hand of that: by holy water, by a scroll, or by one that a zap makes of old paper. Says whether it did something.
 pub fn pry(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     Box::pin(pries(g))
 }
 
 async fn pries(g: &mut Game) -> Result<bool, Halt> {
-    if g.copy || !g.state.sticks() {
+    /// The turns till it tries again, with something in the pack for it and without.
+    const SOON: i64 = 20;
+    const AGAIN: i64 = 300;
+    let turn = g.state.hero.turn;
+    let holds = g.state.frees_hand();
+    let wait = if holds { SOON } else { AGAIN };
+    let due = g.state.found.pried.is_none_or(|t| turn >= t + wait);
+    if g.copy || !due || !g.state.sticks() {
         return Ok(false);
     }
-    let holds = |s: &State| {
-        s.pack
-            .items
-            .iter()
-            .any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
-    };
-    if !holds(&g.state) {
-        g.state.found.pried = Some(g.state.hero.turn);
+    g.state.found.pried = Some(turn);
+    if !holds {
         return Box::pin(super::scribe::lifter(g)).await;
     }
-    if !g.state.spares_cure() {
-        return Ok(false);
+    let water = g.state.pack.find(|i| i.is(Kind::POT_WATER, Bless::Blessed));
+    let held = g.state.pack.wielded().and_then(|w| w.letter);
+    let (Some(water), Some(held)) = (water.and_then(|i| i.letter), held) else {
+        return unbind(g).await;
+    };
+    g.keys(r"#dip\r").await?;
+    g.answer("want to dip?", held).await?;
+    // A fountain or a pool underfoot is asked about first.
+    g.answer(" into the ", "n").await?;
+    g.answer("into?", water).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
     }
-    g.state.found.pried = Some(g.state.hero.turn);
-    unbind(g).await
+    tracing::info!(held = ?g.state.pack.wielded().map(|i| &i.name), said = ?g.state.view.messages, "holy water for its hand");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Frees its hand of a cursed weapon by a scroll, as one of remove curse does and one of enchant weapon (`wield.c` `chwepon`): each copy reads another

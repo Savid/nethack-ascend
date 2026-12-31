@@ -733,7 +733,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if leaves && jump::up(g).await? {
         return Ok(());
     }
-    if loot::pry(g).await? || loot::beg(g).await? || loot::thin(g).await? {
+    if loot::pry(g).await? || Box::pin(loot::unmail(g)).await? || loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
     if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {

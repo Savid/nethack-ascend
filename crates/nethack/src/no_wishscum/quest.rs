@@ -366,7 +366,7 @@ impl State {
     /// stood on one at full health for 15,000 turns, and starved.
     pub fn marooned(&self) -> bool {
         let leaves = || {
-            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.alters();
+            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.alters() || self.bears_change();
             ring || self.pack.holds(Kind::SCR_TELEPORTATION) || self.pack.holds(Kind::POT_LEVITATION)
         };
         let Some(level) = self
@@ -623,7 +623,11 @@ impl State {
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
 /// that floats him over, or a body that flies.
 pub fn walks(s: &State) -> bool {
-    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.alters() && s.chooses())
+    !s.quits()
+        && (s.hero.role != Role::Healer
+            || s.pack.ring(Kind::RIN_LEVITATION)
+            || s.alters() && s.chooses()
+            || s.bears_change())
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long. Of 16 heroes that were let in without

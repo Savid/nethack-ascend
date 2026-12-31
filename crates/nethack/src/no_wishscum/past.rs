@@ -1411,7 +1411,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     // All that a cockatrice wore fell off it, and is in the pack at best.
-    if (depth == 1 || depth == EARTH) && !portal && Box::pin(loot::don(g)).await? {
+    // In its own body what it packed for the rock goes on again in the next one.
+    let packed = g.state.ruleset.own_body && g.state.hero.form.is_none_or(Form::dresses) && !g.state.pressed(3);
+    if (depth == 1 || depth == EARTH || packed) && !portal && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.

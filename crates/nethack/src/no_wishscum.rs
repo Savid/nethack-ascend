@@ -835,7 +835,11 @@ fn lasting(s: &State, last: bool) -> Wish {
         _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,
         _ if !warded && s.martial() => COAT,
+        // Without seven of them there is no ritual: an Archeologist had no wish left for them, and 13 lives ended for it. What keeps magic off it another way
+        // needs no mail for that.
+        _ if warded && !s.candled() => CANDLES,
         _ if !has(MAIL.kind) && !s.martial() => MAIL,
+        _ if !s.candled() => CANDLES,
         _ if !has(FREE.kind) && sound => FREE,
         _ if !has(FLIES.kind) && sound => FLIES,
         _ => LIFE,

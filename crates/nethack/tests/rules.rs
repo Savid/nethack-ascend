@@ -4695,8 +4695,47 @@ fn a_cursed_pick_axe_is_pried_out_of_the_hand_for_a_weapon() {
         ..item(Kind::LONG_SWORD, 1, Bless::Uncursed)
     });
     assert!(own.sticks());
+    // Nor does a weapon that sticks let it dig.
+    let mut mace = own.clone();
+    let n = mace.pack.items.len();
+    mace.pack.items[n - 1].worn = Worn::WIELDED;
+    mace.pack.items[n - 1].bless = Bless::Cursed;
+    mace.pack.items[n - 2].worn = Worn::default();
+    assert!(!mace.sticks(), "both are cursed");
+    mace.pack.items[n - 2].bless = Bless::Uncursed;
+    assert!(mace.sticks());
     own.ruleset = &NO_WISHSCUM;
     assert!(!own.sticks());
+}
+
+/// A Healer in his own body went down without the Bell, as his Quest is all islands. He crosses that water in another one.
+#[test]
+fn a_healer_of_its_own_body_goes_on_his_quest() {
+    let mut own = changer(&NO_WISHSCUM_OWN);
+    own.hero.role = Role::Healer;
+    own.reached.insert(Goal::Wand);
+    assert!(own.quests());
+    own.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+    assert!(!own.quests(), "with nothing to cross it by");
+}
+
+/// Through Earth it goes as a xorn, and over Air on wings that its armor stays on under.
+#[test]
+fn a_hero_of_its_own_body_changes_for_the_planes() {
+    let on = |level, form| {
+        let mut s = changer(&NO_WISHSCUM_OWN);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.hero.place = Place::new(Branch::Planes, level);
+        s.hero.form = form;
+        s.ferries()
+    };
+    let at = |depth: i16| {
+        let d = State::default();
+        (1..=5).find(|l| d.dungeon.depth(Place::new(Branch::Planes, *l)) == depth)
+    };
+    let (earth, air) = (at(-1).expect("Earth"), at(-2).expect("Air"));
+    assert!(on(earth, None) && !on(earth, Some(Form::Xorn)));
+    assert!(on(air, Some(Form::Xorn)) && !on(air, Some(Form::Vampire)));
 }
 
 /// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.

@@ -9,6 +9,7 @@ use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way, drowns};
@@ -1027,6 +1028,10 @@ impl State {
     fn parted_by(&self) -> bool {
         let climbs = self.pack.relics().amulet;
         let hers = climb::by_medusa(self);
+        // Earth is rock, and there is no ground on Air and Fire.
+        if climbs && self.in_branch(Branch::Planes) {
+            return self.crosses_in().is_some_and(|f| self.hero.form != Some(f));
+        }
         let seen = || {
             self.around
                 .nearest(Species::MEDUSA, self.hero.at)
@@ -1039,14 +1044,28 @@ impl State {
         self.hangs_over()
     }
 
+    /// The body for a crossing: wings, which leave all its armor on, and through the rock of Earth a xorn's, with cloak and suit in the pack.
+    fn crosses_in(&self) -> Option<Form> {
+        match self.depth() {
+            EARTH => Some(Form::Xorn),
+            AIR | FIRE => Some(Form::Vampire),
+            _ if self.in_branch(Branch::Planes) => None,
+            _ => Some(Form::Vampire),
+        }
+    }
+
     /// The second emergency of a hero that stays in its own body, beside [`State::perishes`]: it stands before a place that it cannot pass otherwise. A
     /// Samurai with the Amulet stood on the west bank of the Castle's moat for 356 s. In the body that crosses it all armor stays on.
     pub fn ferries(&self) -> bool {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
+        let planes = self.in_branch(Branch::Planes);
+        // Out of Earth's rock it comes to Air as a xorn, which falls there.
+        let own = self.hero.form.is_none() || planes && self.hero.form == Some(Form::Xorn);
+        let own = own && !self.hero.polymorphed && !self.hero.floats();
         let ring = self.pack.ring(Kind::RIN_LEVITATION);
         let rises = self.pack.relics().amulet && self.pack.all().any(climb::lifts);
-        shown && own && !ring && !rises && self.bears_change() && !self.pressed(2) && self.parted_by()
+        let calm = planes || !ring && !rises && !self.pressed(2);
+        shown && own && calm && self.bears_change() && self.parted_by()
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
@@ -1124,7 +1143,7 @@ pub fn keeps_whole(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     Box::pin(async move { Ok(rescue(g).await? || ferry(g).await? || revert(g).await? || brace(g).await?) })
 }
 
-/// Takes wings before a place that its feet do not pass ([`State::ferries`]). Says whether it changed.
+/// Takes another body before a place that its own does not pass ([`State::ferries`]). Says whether it changed.
 async fn ferry(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !g.state.ferries() {
         return Ok(false);
@@ -1139,14 +1158,17 @@ async fn ferry(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     g.state.found.ferried = Some((place, turn));
-    let went = freely(g, |g| Box::pin(turn_to_wings(g))).await?;
-    tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "wings for a crossing");
+    let Some(body) = g.state.crosses_in() else {
+        return Ok(false);
+    };
+    let went = freely(g, move |g| Box::pin(turn_for(g, body))).await?;
+    tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "another body for a crossing");
     Ok(went)
 }
 
-async fn turn_to_wings(g: &mut Game) -> Result<bool, Halt> {
+async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
     refill(g).await?;
-    turn(g, Form::Vampire).await
+    turn(g, body).await
 }
 
 /// Leaves another body for its own where it is calm, and rests there in copies. Says whether it did. To rest on in the game itself cost a Samurai 72 of 95 HP,
