@@ -583,8 +583,9 @@ impl State {
     }
 
     /// Notes what of the light armor that it `had` on is gone from its pack: a worm, a cockatrice, a dragon, a bat and whatever else the ring makes
-    /// of it drop that where they are (`polyself.c` `break_armor`). `stood` is where it was before. Says whether something is.
-    pub fn sheds(&mut self, had: &[(u32, String)], stood: (Place, Square)) -> bool {
+    /// of it drop that where they are (`polyself.c` `break_armor`). `stood` is where it was before, and `asked`
+    /// whether it was answering a question there. Says whether something is.
+    pub fn sheds(&mut self, had: &[(u32, String)], stood: (Place, Square), asked: bool) -> bool {
         const LEAVES: [&str; 3] = ["You materialize", "You rise up", "You fall through"];
         let gone = had.iter().filter(|(id, _)| self.pack.items.iter().all(|i| i.id != *id));
         let gone: Vec<String> = gone.map(|(_, name)| name.clone()).collect();
@@ -595,9 +596,10 @@ impl State {
             return false;
         };
         // That word stops a walk of several steps, so it lies on the square that the hero has come to: an Archeologist who walked back into his Quest
-        // became a worm there, and looked for his armor where he had set out. Only one that left in the same breath stands elsewhere.
+        // became a worm there, and looked for his armor where he had set out. One that chose its body changed where
+        // it stood, and a blow may have knocked it from there since, or it left in the same breath.
         let left = |m: &String| LEAVES.iter().any(|w| m.contains(w));
-        let (place, at) = match self.view.messages[n..].iter().any(left) {
+        let (place, at) = match asked || self.view.messages[n..].iter().any(left) {
             true => stood,
             false => (self.hero.place, self.hero.at),
         };
