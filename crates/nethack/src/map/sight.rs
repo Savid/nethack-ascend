@@ -194,7 +194,7 @@ impl Level {
                 };
             }
         }
-        self.drawn.retain(|i| !now.contains(i));
+        now.iter().for_each(|i| self.undraws(*i));
         let on = |s: Square| now.contains(&(s.cell() as u16));
         self.boulders.retain(|b| !on(b.1));
         self.boulders.extend(self.sight.boulders.iter().filter(|b| on(b.1)));

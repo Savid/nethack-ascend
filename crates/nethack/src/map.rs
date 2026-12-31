@@ -712,8 +712,9 @@ pub struct Level {
     inner: Room,
     #[serde(with = "as_text")]
     cells: Vec<Cell>,
-    /// Those of them that nobody has seen, and that NetHack's own map of it tells.
-    drawn: BTreeSet<u16>,
+    /// Those of them that nobody has seen, and that NetHack's own map of it tells: a thousand and more, shared by all copies of the level till
+    /// one of them is seen.
+    drawn: Arc<BTreeSet<u16>>,
     pub traps: Vec<Trap>,
     /// Those only copies found.
     heard: Vec<Trap>,
@@ -1035,7 +1036,7 @@ impl Level {
             special: String::new(),
             outline: (0, 0),
             cells: vec![Cell::UNSEEN; CELLS],
-            drawn: BTreeSet::new(),
+            drawn: Arc::default(),
             traps: Vec::new(),
             heard: Vec::new(),
             boulders: Vec::new(),
@@ -1082,7 +1083,7 @@ impl Level {
             } else {
                 continue;
             }
-            self.drawn.remove(&(i as u16));
+            self.undraws(i as u16);
         }
         let new = told.found().filter(|t| self.traps.iter().all(|k| k.at != t.at));
         self.heard.extend(new.copied().collect::<Vec<_>>());
@@ -1240,6 +1241,13 @@ impl Level {
         self.fill(&[]);
     }
 
+    /// Takes in that a cell is no longer known by NetHack's own map alone.
+    fn undraws(&mut self, i: u16) {
+        if self.drawn.contains(&i) {
+            Arc::make_mut(&mut self.drawn).remove(&i);
+        }
+    }
+
     fn fill(&mut self, fits: &[published::Laid]) {
         let told: Vec<Option<Terrain>> = (0..CELLS)
             .map(|i| published::agreed(fits, Square::of_cell(i)))
@@ -1261,9 +1269,11 @@ impl Level {
             }
             self.cells[i] = Cell::drawn(told);
             if told.is_some() {
-                self.drawn.insert(i as u16);
+                if !self.drawn.contains(&(i as u16)) {
+                    Arc::make_mut(&mut self.drawn).insert(i as u16);
+                }
             } else {
-                self.drawn.remove(&(i as u16));
+                self.undraws(i as u16);
             }
         }
         for (thing, up) in [("up", true), ("down", false)] {

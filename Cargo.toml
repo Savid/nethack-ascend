@@ -38,6 +38,9 @@ todo = "warn"
 
 [profile.release]
 lto = "thin"
+# Half of the time of a copy goes into reading its screen and into the rules, in small functions that call each other. In 16 units, or in the
+# 256 of an incremental build, few of them are put into one another.
+codegen-units = 1
 
 # What draws and reads pictures is tried on thousands of them.
 [profile.dev.package.ascend]
