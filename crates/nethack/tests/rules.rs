@@ -2168,6 +2168,14 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(left(1, 1), [true; 4], "both");
     let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
     assert_eq!(poor, [true; 4], "no older one has more");
+    let mut bookless = stood(900, false, 4, 0);
+    bookless.reached.remove(&Goal::Book);
+    bookless.pack.items.retain(|i| i.kind != Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(
+        begins(bookless, stood(1000, true, 0, 3)),
+        [true, true, false, false],
+        "from before the Book"
+    );
     let mut wished = stood(1000, true, 0, 0);
     wished.hero.wishes = 1;
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");

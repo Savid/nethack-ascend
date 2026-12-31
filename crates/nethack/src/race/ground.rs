@@ -35,6 +35,8 @@ const SUDDEN: Duration = Duration::from_secs(3);
 const WORN: usize = 15;
 /// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
 const BARREN: usize = 2;
+/// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
+const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
@@ -359,24 +361,28 @@ impl<'a> Record<'a> {
         }
         let failed = self.failed.get(&id).copied().unwrap_or(0);
         let poor = match (p.bodies_held() > 0, p.jumps_below()) {
-            (true, true) => false,
             (false, false) => true,
-            _ => p.invoked() && failed >= BARREN,
+            // The same want would come down with it by another ritual.
+            (false, true) => !p.invoked() || failed >= BARREN,
+            (true, false) => p.invoked() && failed >= BARREN,
+            (true, true) => false,
         };
         poor && self.richer(p)
     }
 
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
-    /// often itself. None that would give back a wish.
+    /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish.
     fn richer(&self, p: &State) -> bool {
         self.ready().any(|(id, point)| {
             let q = &point.state;
             let more = q.bodies_held() > p.bodies_held() || q.jumps_below() && !p.jumps_below();
             let spent = self.spent.get(&id).copied().unwrap_or(0);
-            more && q.hero.turn < p.hero.turn
+            let relics = q.pack.relics();
+            let leads = relics.bell && relics.candelabrum && (relics.book || q.bodies_held() >= SPARE);
+            more && leads
+                && q.hero.turn < p.hero.turn
                 && q.hero.wishes >= p.hero.wishes
                 && !q.invoked()
-                && q.pack.relics().invoke()
                 && spent < SPENT
                 && !self.unready(id, point)
                 && !self.hopeless(q)
