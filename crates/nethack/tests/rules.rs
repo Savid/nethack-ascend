@@ -3251,6 +3251,15 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         ..item(Kind::CREDIT_CARD, 1, Bless::Uncursed)
     });
     assert_eq!((s.frail(), s.tempers()), (0, false));
+    // But not the rust that is there already, which the scroll takes off.
+    s.pack.items.push(Item {
+        eroded: 3,
+        ..on(
+            Kind::IRON_SHOES,
+            "a thoroughly rusty +3 pair of iron shoes (being worn)",
+        )
+    });
+    assert_eq!((s.frail(), s.tempers()), (1, true));
 }
 
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
