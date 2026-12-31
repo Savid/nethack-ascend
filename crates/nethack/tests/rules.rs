@@ -3115,6 +3115,30 @@ fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
     assert_eq!(s.ends_conflict(), None);
 }
 
+/// The Wizard's curse fell on the ring that a hero had leapt by, and the one that gives bodies lay in the pack from there to the Planes.
+#[test]
+fn the_ring_of_the_leap_leaves_the_hand_on_the_last_level() {
+    let mut s = State::default();
+    s.reached.insert(Goal::Wand);
+    let last = Place::new(Branch::Gehennom, 22);
+    Arc::make_mut(&mut s.dungeon).deepest(last);
+    s.hero.place = Place::new(Branch::Gehennom, 15);
+    let leap = Item {
+        letter: Some('t'),
+        worn: Worn::LEFT_RING,
+        ..item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed), leap];
+    s.pack.items[0].spe = 7;
+    assert!(!s.keeps_ring_on());
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert!(!s.keeps_ring_on() && s.stuck_ring().is_none());
+    s.hero.place = last;
+    assert!(s.keeps_ring_on());
+    s.pack.items[1].bless = Bless::Cursed;
+    assert_eq!(s.stuck_ring(), Some('t'));
+}
+
 /// A ring of silver falls off whoever becomes a vampire, and does not go on again (`artifact.c` `retouch_object`). It goes on a lich.
 #[test]
 fn a_vampire_says_nothing_with_a_ring_of_silver() {
