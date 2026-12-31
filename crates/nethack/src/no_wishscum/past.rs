@@ -137,11 +137,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let bound = s.pack.relics().book && !s.invoked() && s.in_gehennom() && !s.hexed();
     let near = bound && s.dungeon.vibrating() == Some(place);
-    // A wand for that is made on the way there as well, wherever it is calm: on that level a crowd comes.
-    if bound && !near && !g.copy && s.pack.charges(Kind::WAN_TELEPORTATION) == 0 && scribe::wing(g).await? {
-        return Ok(true);
-    }
-    let s = &g.state;
     if near && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
         return Ok(true);
     }

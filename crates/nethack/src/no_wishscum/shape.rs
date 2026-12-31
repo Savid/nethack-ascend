@@ -3043,7 +3043,8 @@ impl State {
     fn fledges(&self) -> Option<char> {
         const HOPS: Kind = Kind::WAN_TELEPORTATION;
         let relics = self.pack.relics();
-        let due = relics.book && !relics.amulet && self.has_say() && self.fills_wands() && self.spares_fill();
+        // Not before the ritual.
+        let due = self.invoked() && !relics.amulet && self.has_say() && self.fills_wands() && self.spares_fill();
         let few = if self.fills() > 1 { 2 } else { 0 };
         self.takes_charge(HOPS, few)
             .filter(|_| due && self.pack.charges(HOPS) <= few as u32)
