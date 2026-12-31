@@ -644,6 +644,8 @@ impl<'a> Record<'a> {
                 state.found.walled = None;
             }
         }
+        let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
+        state.course.fruitless = Some((p.state.hero.place, row.copied().unwrap_or_default()));
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
@@ -723,6 +725,8 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
+    // It is the same level for every line of the game.
+    restore.state.found.town = restore.state.found.town.or(line.found.town);
     // Its copies looked over the very plane it comes back to, and may have found the way off it.
     if line.ruleset.finds_gear && line.course.bare.knows(&restore.state) {
         let mut bare = line.course.bare.clone();

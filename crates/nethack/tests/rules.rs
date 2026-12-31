@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::Fared;
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
@@ -2967,6 +2968,106 @@ fn the_castles_wand_is_known_again_by_its_letter() {
     let other = next(&blind, 98, 'H');
     assert!(other.granter().is_none(), "another letter");
     assert!(next(&other, 99, 'G').granter().is_none(), "one that came later");
+}
+
+/// A hero with the Amulet on a level of Gehennom, with Orcus' town on the thirteenth and so many cursed potions of gain level.
+fn below_the_town(level: u8, potions: u32) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, level);
+    s.found.town = Some(13);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    if potions > 0 {
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+    }
+    s
+}
+
+/// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
+#[test]
+fn the_last_potion_is_for_the_town_of_orcus() {
+    assert!(!climb::flees(&below_the_town(14, 1)), "below it");
+    assert!(climb::flees(&below_the_town(13, 1)), "in it, whoever is in sight");
+    assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
+    let mut s = below_the_town(20, 1);
+    assert!(climb::spares(&s), "where the Amulet was lifted");
+    s.course.fruitless = Some((s.hero.place, 3));
+    assert!(!climb::spares(&s), "where life after life comes to nothing");
+    s.hero.place.level = 19;
+    assert!(climb::spares(&s), "on another level");
+    assert!(!climb::spares(&below_the_town(20, 2)), "one of two");
+    let spares = |sets: &[(bool, u64)]| {
+        let mut s = below_the_town(20, 1);
+        for (lived, secs) in sets {
+            let took = Duration::from_secs(*secs);
+            s.course.fares(Fared { lived: *lived, took });
+        }
+        climb::spares(&s)
+    };
+    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
+    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
+    assert!(!spares(&[(false, 6)]), "after a long one");
+    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
+}
+
+/// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
+#[test]
+fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
+    let stuck = |level, potions, lives, sets| {
+        let mut s = below_the_town(level, potions);
+        s.course.fruitless = Some((s.hero.place, lives));
+        s.course.vain = sets;
+        climb::flees(&s)
+    };
+    assert!(stuck(17, 1, 3, 0), "after three lives");
+    assert!(!stuck(17, 1, 2, 3), "the last one stays after sets in vain");
+    assert!(stuck(17, 2, 0, 3), "and one of two goes");
+    assert!(!stuck(14, 1, 3, 0), "right below the town the last one stays");
+    assert!(stuck(14, 2, 3, 0), "and one of two goes there too");
+}
+
+/// A Ranger's last potion took him over the town, and he died above it with no save there, as somebody stood beside him.
+#[test]
+fn the_way_over_the_town_is_saved_at_once() {
+    let secs = Duration::from_secs;
+    let at = |level, turn| {
+        let mut s = below_the_town(level, 0);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.at = Square::new(20, 5);
+        s.course = Course::begun(&s, secs(1), 0);
+        s.view.monsters = vec![Monster {
+            species: Species::named("goblin"),
+            name: "goblin".to_owned(),
+            glyph: 'o',
+            at: Square::new(19, 6),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        s
+    };
+    let kept = |from, to| {
+        let (before, mut after) = (at(from, 100), at(to, 101));
+        after.course = before.course.clone();
+        nethack::race::watch::note(&before, &mut after, Duration::from_millis(1100)).is_some()
+    };
+    assert!(kept(13, 12), "over the town");
+    assert!(!kept(18, 17), "one level like another");
+}
+
+/// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
+#[test]
+fn a_climb_goes_on_from_where_it_had_its_potion() {
+    let up = |level, potions| below_the_town(level, potions).rank();
+    assert!(up(21, 1) > up(13, 0), "the potion before eight levels");
+    assert!(up(12, 0) > up(14, 1), "the town behind it before the potion");
+    // One that drank it as nothing else led on is not called back for it.
+    let mut drank = below_the_town(16, 0);
+    assert!(drank.rank() < up(17, 1));
+    drank.found.drunk = true;
+    assert!(drank.rank() >= up(17, 1));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

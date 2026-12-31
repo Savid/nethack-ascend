@@ -37,6 +37,7 @@ use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
+use crate::legs::climb;
 use crate::legs::stock;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -277,6 +278,12 @@ pub struct Notes {
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
+    /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
+    #[serde(default)]
+    pub town: Option<u8>,
+    /// It drank its last cursed potion of gain level below that town, as nothing else led on ([`State::rises_on`]).
+    #[serde(default)]
+    pub drunk: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
@@ -645,8 +652,16 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 /// What its cursed potions of gain level count for in [`rank`], a level each.
+///
+/// Below Orcus' town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
+/// through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an earlier save of
+/// the same climb had it.
+/// One that drank it where nothing else led on would only do so again: a Ranger was moved back to the save that held hers from every level that she
+/// came to by it, for 426 s.
 pub fn lifts(s: &State) -> i64 {
-    10 * i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4))
+    let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    let strands = s.ruleset.finds_gear && held == 0 && climb::beneath_orcus(s) && !s.found.drunk;
+    10 * i64::from(held.min(4)) - 100 * i64::from(strands)
 }
 
 pub fn rank(s: &State) -> Vec<i64> {

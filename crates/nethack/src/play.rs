@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::copies::Fared;
 use crate::geom::{Branch, Place};
 use crate::guard::{self, Refusal};
 use crate::legs::planes;
@@ -32,6 +33,10 @@ pub struct Game {
     pub(crate) thrown: bool,
     /// What the levels showed the copies that have come back.
     pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
+    /// How the sets of copies ended that it made since the call began.
+    pub(crate) sets: Arc<Mutex<Vec<Fared>>>,
+    /// Whether its hero is dead.
+    pub(crate) died: bool,
     /// What was played since the call began, or since the copy was made, each step with what it came to.
     log: Vec<Step>,
     /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
@@ -123,6 +128,8 @@ impl Game {
             copy: false,
             thrown: false,
             heard: Arc::default(),
+            sets: Arc::default(),
+            died: false,
             log: Vec::new(),
             brink: None,
             lifts: false,
@@ -371,6 +378,7 @@ impl Game {
                 });
             }
             if let Outcome::Over(death) = outcome {
+                self.died = death != Death::Ascended;
                 return Err(Halt::Over(death));
             }
         }
@@ -398,7 +406,10 @@ impl Game {
         let over = a.outcome.clone();
         self.state.read(a);
         match over {
-            Outcome::Over(d) => Err(Halt::Over(d)),
+            Outcome::Over(d) => {
+                self.died = d != Death::Ascended;
+                Err(Halt::Over(d))
+            }
             _ => Ok(()),
         }
     }
