@@ -485,6 +485,49 @@ fn potions_that_broke_on_the_ground_are_no_longer_hers() {
     }
 }
 
+/// A Barbarian came out of Vlad's Tower with seven candles of 200 turns, and what burns beside him in Gehennom lit them again and again. His lives began
+/// from saves where they had one turn left. The game says so at 75 turns and at 15.
+#[test]
+fn stumps_are_no_candles_for_the_ritual() {
+    let thing = |n: u32, name: &str, count: u32, lit: u8| {
+        let letter = (b'a' + n as u8) as char;
+        let kind = if name.contains("candelabrum") {
+            Kind::CANDELABRUM_OF_INVOCATION
+        } else {
+            Kind::TALLOW_CANDLE
+        };
+        let kind = kind.0;
+        format!(r#"{{"n":{n},"let":"{letter}","name":"{name}","cls":"(","kind":{kind},"quan":{count},"lit":{lit}}}"#)
+    };
+    let stick = |on: u32| thing(1, &format!("a candelabrum ({on} of 7 candles attached)"), 1, 0);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(view(
+        100,
+        &format!(r#""whole":1,"inv":[{},{}]"#, stick(0), thing(2, "7 candles", 7, 1)),
+    ));
+    assert!(s.candled() && s.wick(&s.pack.items[1]) == i64::MAX);
+    s.take(says(300, "Your candles are getting short."));
+    s.take(view(359, r#""gone":[]"#));
+    assert!(s.candled(), "sixteen turns are left");
+    s.take(view(360, r#""gone":[]"#));
+    assert!(!s.candled());
+    // Unlit they burn no more, and others beside them count.
+    let short = thing(2, "7 partly used candles", 7, 0);
+    s.take(view(361, &format!(r#""inv":[{short}]"#)));
+    s.take(view(500, r#""gone":[]"#));
+    let old = s.clone();
+    s.take(view(501, &format!(r#""inv":[{}]"#, thing(3, "7 candles", 7, 0))));
+    assert!(s.candled());
+    // On the Candelabrum the shortest one counts.
+    let mut s = old;
+    s.take(view(501, &format!(r#""less":[2],"inv":[{}]"#, stick(7))));
+    assert_eq!(s.pack.items[0].spe, 7);
+    assert!(!s.candled());
+}
+
 /// The game calls wax and tallow ones both candles. Those a hero wished for joined some she knew nothing of, and she knew none of them.
 #[test]
 fn candles_that_were_wished_for_tell_what_the_others_are() {

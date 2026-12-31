@@ -123,6 +123,9 @@ impl State {
             self.dungeon = Arc::new(crate::map::Dungeon::new(format!("{:x}", row.id)));
         }
         let (from, last) = (self.spot(), self.hero.turn);
+        if row.whole == 0 {
+            self.burns((row.t - last).max(0));
+        }
         // What is said in the row of an arrival is of the new level: the hero moves before the monsters do, and a row ends before her
         // next command.
         if let Some(h) = &row.hero {
