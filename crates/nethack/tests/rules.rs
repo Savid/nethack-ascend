@@ -4975,7 +4975,7 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
         ..item(Kind::SCR_CHARGING, 1, Bless::Uncursed)
     }];
     let mut asked = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         let wish = nethack::no_wishscum::wish(&s).expect("a wish");
         asked.push(wish.kind);
         s.pack.items.push(Item {
@@ -4986,12 +4986,13 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     }
     let lasting = [
         Kind::WAN_POLYMORPH,
+        Kind::RIN_POLYMORPH_CONTROL,
         Kind::SPEED_BOOTS,
         Kind::SILVER_SABER,
         Kind::GRAY_DRAGON_SCALE_MAIL,
     ];
     assert_eq!(asked, lasting);
-    s.pack.items.truncate(3);
+    s.pack.items.truncate(4);
     // The game refused that blade, and it asks for the next.
     s.view.messages = vec!["For a moment, you feel something in your hands, but it disappears!".to_owned()];
     s.hears_slip();
@@ -5243,6 +5244,8 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
             (PointId(1), point(on(100, false, before))),
             (PointId(2), point(on(200, true, 1))),
             (PointId(3), point(on(300, true, 1))),
+            // Each life leaves one that nobody has begun from.
+            (PointId(4), point(on(400, true, 1))),
         ]);
         let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 1), 1, 0))]);
         for i in 0..n {
