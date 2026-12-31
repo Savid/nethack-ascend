@@ -1650,7 +1650,11 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
         let was = g.state.hero.form;
         let (mut changed, mut last) = (false, Vec::new());
         let judge = |t: &Tried<bool>| match t.out {
-            Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            // One that left another relic there is worse than any that did not.
+            Ok(true) if !t.died() => {
+                let r = t.state.pack.relics();
+                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(t.state.hero.hp))
+            }
             _ => {
                 let h = &t.state.hero;
                 changed |= t.died() || h.form != was;

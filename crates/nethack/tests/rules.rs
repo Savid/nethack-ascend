@@ -14,10 +14,10 @@ use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
-use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::{self, Tunnels};
 use nethack::legs::stock::Buy;
+use nethack::legs::{Holder, climb};
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::past;
@@ -2245,6 +2245,10 @@ fn a_save_where_lines_die_at_once_is_left() {
     };
     let (early, mut late) = (stood(8, 4000), stood(13, 9000));
     late.reached.extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle]);
+    late.pack.items.push(Item {
+        spe: 5,
+        ..item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed)
+    });
     let race = race(&NO_WISHSCUM);
     // The copies are many on a fast machine, and a life of two seconds is as short for them.
     for (lasts, copies, leaves) in [(1, 0, true), (2, 900, true), (60, 0, false)] {
@@ -2297,6 +2301,8 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
         // Whoever holds it goes on no trip.
         let vlads = item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed);
         s.pack.items.push(vlads);
+        let bell = item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed);
+        s.pack.items.push(Item { spe: 5, ..bell });
         s.course = Course::begun(&s, Duration::ZERO, 0);
         s
     };
@@ -2402,6 +2408,92 @@ fn a_life_that_came_no_further_leaves_the_saves_of_that_stay() {
     assert_eq!([8500, 9000, 9500].map(|t| next(t, 0, false)), [1, 2, 3]);
     assert_eq!(next(8500, 1, false), 3, "before a wish");
     assert_eq!(next(8500, 0, true), 3, "on the climb");
+}
+
+/// The Wizard stole a Knight's Bell and Candelabrum. He got the Bell back, left the other on the floor and went to the square 43 times without it: the Bell
+/// was with a thief, so nobody asked for the Candelabrum, and once it was back the save before lacked both.
+#[test]
+fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
+    const BOTH: [Kind; 2] = [Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION];
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    let there = Place::new(Branch::Gehennom, 13);
+    let spot = Spot {
+        place: there,
+        at: Square::new(22, 5),
+    };
+    let holds = |relics: &[Kind], turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        (s.hero.place, s.hero.at) = (there, spot.at);
+        s.reached.extend([Goal::Bell, Goal::Candelabrum]);
+        let rite = [(Kind::WAX_CANDLE, 7), (Kind::SCR_CHARGING, 1)];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        let relics = relics.iter().map(|k| Item {
+            spe: 7,
+            ..item(*k, 1, Bless::Uncursed)
+        });
+        s.pack.items.extend(relics);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let thief = |relic| Holder {
+        relic,
+        species: WIZARD,
+        at: spot,
+        stolen: true,
+        dead: false,
+    };
+    let ends = |after: &State| {
+        let why = nethack::race::watch::ends(&holds(&BOTH, 9000), after, true, Duration::from_secs(9));
+        why.unwrap_or_default()
+    };
+    let mut robbed = holds(&[], 9001);
+    robbed.legs.holders = vec![thief(BOTH[0])];
+    assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
+    robbed.legs.holders.push(thief(BOTH[1]));
+    assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // The Bell is back, and nobody has the other.
+    let left = holds(&BOTH[..1], 9100);
+    assert!(
+        left.unready_for_ritual()
+            .is_some_and(|what| what.contains("Candelabrum"))
+    );
+    assert_eq!(holds(&BOTH, 9100).bereft(), None);
+    // The next life begins where he has both, though that is the older save.
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), game(left.clone(), 1, 1))]),
+        points: BTreeMap::from([(PointId(1), point(holds(&BOTH, 9000))), (PointId(2), point(left))]),
+    };
+    let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save");
+    assert_eq!(next.point, PointId(1));
+    // "Someone" is the Wizard, if he was about just now.
+    for (seen, his) in [(9000, true), (8000, false)] {
+        let mut s = holds(&BOTH, 9001);
+        s.sighted.push(Sighting {
+            species: WIZARD,
+            turn: seen,
+            at: spot,
+            peaceful: false,
+        });
+        let what = "a greased candelabrum (0 of 7 candles attached)";
+        assert_eq!(s.unseen_thief(what), his.then_some(WIZARD));
+        assert_eq!(s.unseen_thief("a greased wand of digging"), None);
+    }
 }
 
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
