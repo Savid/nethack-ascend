@@ -214,7 +214,7 @@ impl State {
     pub fn chargeable(&self) -> Option<char> {
         let up = self.pack.relics().amulet;
         let picks = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
-        let digs = self.reached.contains(&Goal::Wand) && !up && !picks;
+        let digs = self.reached.contains(&Goal::Wand) && !up && !picks || self.lacks_bore();
         // One charge makes the scroll, and with fewer than two left none goes into that wand (`past.rs`).
         let hops = up && self.in_gehennom() && self.pack.charges(Kind::WAN_POLYMORPH) > 2;
         self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX)
@@ -2879,7 +2879,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     };
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
-    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
+    // With a pick-axe it takes the third scroll: two are for bodies.
+    let bores = !digs && spare || s.lacks_bore() && spare && s.fills() > 2;
+    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
     let second = || {
