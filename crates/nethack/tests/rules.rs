@@ -3752,6 +3752,80 @@ fn a_castle_that_holds_out_is_left_for_another() {
     }
 }
 
+/// There is no ritual without the Bell, so a hero that nothing takes up to its Quest goes back to a save that may lead there, and on down only where
+/// there is none.
+#[test]
+fn a_hero_with_no_way_up_to_its_quest_goes_back_to_an_earlier_save() {
+    let stood = |wand: bool, turn, adrift| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(1, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, 1);
+        s.reached.insert(Goal::Xl);
+        if wand {
+            s.reached.insert(Goal::Wand);
+        }
+        s.found.adrift = adrift;
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: State| Point {
+        game: GameId(9),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let there = stood(true, 9000, 1);
+    assert!(there.adrift() && there.aground());
+    assert!(!stood(true, 9000, 0).aground() && !stood(false, 8000, 1).adrift());
+    let mut led = there.clone();
+    led.pack
+        .items
+        .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
+    assert!(!led.aground(), "one that has the Candelabrum goes on");
+    let race = race(&NO_WISHSCUM);
+    let ended = |from: Option<u32>| {
+        let mut line = game(there.clone(), 1, 1);
+        if let Some(from) = from {
+            line.origin = Origin::Restored {
+                point: PointId(from),
+                after: None,
+            };
+        }
+        line.end = Some(End::Restore("it lacks a way up to its Quest".to_owned()));
+        line.ended = Some(Duration::from_secs(60));
+        line
+    };
+    let mut run = Archive {
+        now: Duration::ZERO,
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), ended(None))]),
+        points: BTreeMap::from([(PointId(3), point(there.clone()))]),
+    };
+    assert!(race.loses(&run, GameId(1), &there).is_some(), "no other save");
+    run.points.insert(PointId(1), point(stood(false, 8000, 0)));
+    run.points.insert(PointId(2), point(stood(true, 8500, 0)));
+    assert!(race.loses(&run, GameId(1), &there).is_none());
+    assert_eq!(
+        race.restore(&run, GameId(1)).expect("a save").point,
+        PointId(2),
+        "with other dice"
+    );
+    run.games.insert(GameId(2), ended(Some(2)));
+    assert_eq!(
+        race.restore(&run, GameId(2)).expect("a save").point,
+        PointId(1),
+        "before the wand"
+    );
+}
+
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
 /// lives for a while. One that leads on to another goal shows that the level is worth more lines.
 #[test]
