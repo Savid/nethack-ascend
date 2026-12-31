@@ -1064,7 +1064,9 @@ async fn cross_town(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
     }
     g.keys("<").await?;
-    if g.state.hero.place == here {
+    // The Amulet may throw it down in place of up (`do.c` `goto_level`): five of six copies that a Wizard went by had not seen the town.
+    let now = g.state.hero.place;
+    if now.branch == here.branch && now.level >= here.level {
         return Err(Stop::Stuck("the stairs above".to_owned()).into());
     }
     t.apart = Some((g.state.hero.place, g.state.hero.at));
