@@ -365,6 +365,7 @@ pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
 
 /// Takes in a turn that came out as `after`: the moment to keep, if it is one.
 pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
+    after.keeps_wand(before);
     let rank = after.rank();
     if rank > after.course.best {
         after.course.best = rank;

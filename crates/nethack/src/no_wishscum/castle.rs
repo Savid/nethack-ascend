@@ -44,6 +44,9 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
+    /// Its letter in the pack.
+    #[serde(default)]
+    pub letter: Option<char>,
     /// What other wands lay with it, of which one may be the Castle's in its place.
     #[serde(default)]
     pub others: Vec<u32>,
@@ -162,6 +165,21 @@ impl State {
     /// The wand of wishing out of the Castle's chest, and no other.
     pub fn granter(&self) -> Option<&Item> {
         self.pack.find(|i| self.found.bridge.wand == Some(i.id))
+    }
+
+    /// Knows the Castle's wand again by its letter where that has another number from one call to the next. A Wizard had taken hers while blind, and it was
+    /// a new thing once she saw it: she stormed the tower for 230 s with it in her pack.
+    pub fn keeps_wand(&mut self, before: &State) {
+        let Some(id) = self.found.bridge.wand else { return };
+        let old = self.pack.items.iter().find(|i| i.id == id);
+        let may = |i: &&Item| i.kind.class() == Class::Wand && (i.kind == Kind::WAN_WISHING || i.kind.is_unknown());
+        let new = |i: &&Item| before.pack.items.iter().all(|b| b.id != i.id);
+        let same = |i: &&Item| i.letter.is_some() && i.letter == self.found.bridge.letter;
+        let now = old.or_else(|| self.pack.items.iter().find(|i| same(i) && may(i) && new(i)));
+        let now = now.map(|i| (i.id, i.letter));
+        // One that is gone is not whatever has its letter later.
+        self.found.bridge.letter = now.and_then(|n| n.1);
+        self.found.bridge.wand = now.map_or(Some(id), |n| Some(n.0));
     }
 
     /// Whether what it took for the Castle's wand is known to be another. A Barbarian zapped one of secret door detection empty for his wishes, and asked
@@ -1603,7 +1621,9 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         }
         g.state.found.bridge.pried = true;
         if let Some((wand, others)) = wands.split_first() {
+            let letter = g.state.pack.items.iter().find(|i| i.id == *wand).and_then(|i| i.letter);
             let bridge = &mut g.state.found.bridge;
+            bridge.letter = letter;
             (bridge.wand, bridge.others) = (Some(*wand), [others, &strays[..]].concat());
             return Ok(());
         }
