@@ -679,7 +679,9 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
 
 /// Breaks out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower, that a
 /// monster held from behind, till the end of the game. Copies dig toward the way on where they know it, and else for one part of the level
-/// each, half of them past such a boulder first, and the hero goes a stretch as the one that came the nearest. Says whether it did.
+/// each, half of them past such a boulder first, and the hero goes a stretch as the one that came the nearest. One that knows no way to what it is
+/// after digs for no part twice while it stays, and comes out by what is new to it or by what lies nearer to that: any seven steps toward any part were
+/// good enough once, and an Archeologist went from one end of a level to the other for 342 s, in 208 such sets. Says whether it did.
 async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const COPIES: usize = 48;
     const TURNS: i64 = 120;
@@ -691,6 +693,9 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const LEAST: i64 = 60;
     /// Stretches that a copy looks about from where it comes out: it sees next to nothing on its way through the rock.
     const LOOKS: usize = 4;
+    /// How many parts of a level it digs for, and how far from one of them another begins.
+    const PARTS: usize = 6;
+    const PART: u8 = 12;
     // A cursed pick-axe sticks to the hand, and that is better than to stay: a Monk pushed at a boulder for a quarter of an hour with one in
     // her pack.
     let s = &g.state;
@@ -710,7 +715,25 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
         return Ok(false);
     }
     let open = move |s: &State| ways(s, aim).iter().any(|w| near(s, *w));
-    let goals = parts(s, aim);
+    let (mut goals, led) = parts(s, aim);
+    let tried: Vec<Square> = match &s.found.stale.dug {
+        Some((on, all)) if *on == place => all.clone(),
+        _ => Vec::new(),
+    };
+    if !led {
+        // Then it goes round by another level.
+        if tried.len() >= PARTS {
+            return Ok(false);
+        }
+        goals.retain(|(q, _)| tried.iter().all(|t| t.dist(*q) > PART));
+        if goals.is_empty() && shut(s).is_none() {
+            return Ok(false);
+        }
+    }
+    let aims = goals.clone();
+    // As the crow flies.
+    let off = move |s: &State| ways(s, aim).iter().map(|w| i64::from(w.dist(s.hero.at))).min();
+    let far_off = off(s);
     let whole = 100 * i64::from(s.hero.hp) / i64::from(s.hero.hp_max.max(1)) - 10;
     let set = g.copies(COPIES, "a way dug", move |i, c| {
         let to = goals.get(i * 31 % COPIES * goals.len() / COPIES).copied();
@@ -760,10 +783,11 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                 })
                 .await?;
             }
-            // How much nearer it came to what it dug for.
-            Ok(to.map_or(0, |(to, left)| {
-                i64::from(left) - i64::from(dug(&c.state, to).unwrap_or(left))
-            }))
+            // How much nearer it came to what it dug for, or to what it is after where no dig leads there.
+            Ok(match to {
+                Some((to, left)) if led => i64::from(left) - i64::from(dug(&c.state, to).unwrap_or(left)),
+                _ => far_off.zip(off(&c.state)).map_or(0, |(was, is)| was - is),
+            })
         })
     });
     let judge = |t: &Tried<i64>| {
@@ -783,7 +807,14 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     let best = set.best(judge).await;
     g.hear();
     let nearer = best.as_ref().and_then(|t| t.out.as_ref().ok().copied());
-    tracing::info!(copy = ?best.as_ref().map(|t| t.index), ?nearer, at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
+    if !led && let Some(best) = &best {
+        let to = aims
+            .get(best.index * 31 % COPIES * aims.len() / COPIES)
+            .map(|(q, _)| *q);
+        let all = tried.into_iter().chain(to).collect();
+        g.state.found.stale.dug = Some((place, all));
+    }
+    tracing::info!(led, dug = ?g.state.found.stale.dug, copy = ?best.as_ref().map(|t| t.index), ?nearer, at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
     let Some(best) = best else {
         let before = g
             .state
@@ -813,21 +844,23 @@ fn dug(s: &State, to: Square) -> Option<u32> {
     Reach::new(s.level()?, s.hero.at, &bored(s)).cost(to)
 }
 
-/// What it digs for, and the steps there: the way on where it knows of one, or the parts of the level that nobody comes to on foot. Copies
-/// that dug for what is inside of the Wizard's Tower gave up at once.
-fn parts(s: &State, aim: Aim) -> Vec<(Square, u32)> {
+/// What it digs for, the steps there, and whether that is the way on: that where it can dig to one, or else the parts of the level that nobody comes to
+/// on foot. Copies that dug for what is inside of the Wizard's Tower gave up at once.
+fn parts(s: &State, aim: Aim) -> (Vec<(Square, u32)>, bool) {
     /// The least and the most that one is off.
     const OFF: std::ops::Range<u32> = 10..90;
-    let Some(level) = s.level() else { return Vec::new() };
+    let Some(level) = s.level() else {
+        return (Vec::new(), false);
+    };
     let by = Reach::new(level, s.hero.at, &bored(s));
     let near = ways(s, aim).into_iter().filter_map(|w| Some((by.cost(w)?, w))).min();
     if let Some((cost, way)) = near {
-        return vec![(way, cost)];
+        return (vec![(way, cost)], true);
     }
     let foot = Reach::new(level, s.hero.at, &afoot(s, &[]));
     let all = (0..CELLS).map(Square::of_cell).filter(|q| foot.cost(*q).is_none());
-    all.filter_map(|q| Some((q, by.cost(q).filter(|n| OFF.contains(n))?)))
-        .collect()
+    let all = all.filter_map(|q| Some((q, by.cost(q).filter(|n| OFF.contains(n))?)));
+    (all.collect(), false)
 }
 
 /// Whether it would come further with a pack light enough to squeeze between two corners of rock.

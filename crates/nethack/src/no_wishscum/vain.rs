@@ -30,6 +30,9 @@ pub struct Stale {
     /// From where it looked for columns of the level that nobody had seen, and how often.
     #[serde(default)]
     pub slits: Vec<(Place, Square, u8)>,
+    /// The parts of the level that it dug for, with no way known to what it was after.
+    #[serde(default)]
+    pub dug: Option<(Place, Vec<Square>)>,
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,
