@@ -790,10 +790,17 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A charge of it takes the hero over half a level, and a body lasts for more than one.
     let s = &g.state;
     let spent = s.takes_charge(Kind::WAN_TELEPORTATION, 0);
-    let fills = s.charger().is_some() && s.fills() > 2 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
+    // With no wand of polymorph left that takes one the scrolls are for nothing else: a Ranger had two empty wands of teleportation for four minutes, and
+    // six good scrolls unread.
+    let bodies = s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+    let spare = !bodies || s.fills() > 2 && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let fills = s.charger().is_some() && spare && !s.pressed(1);
     if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
+        let (turn, had) = (s.hero.turn, s.pack.charges(Kind::WAN_TELEPORTATION));
         shape::charge(g, l).await?;
-        return Ok(true);
+        if g.state.hero.turn > turn || g.state.pack.charges(Kind::WAN_TELEPORTATION) > had {
+            return Ok(true);
+        }
     }
     // Vlad's Tower and Sokoban have stairs up that are no way out.
     if g.state.in_branch(Branch::Vlad) || g.state.in_branch(Branch::Sokoban) {
