@@ -354,7 +354,7 @@ impl State {
         let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
         let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
         let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
-        let fills = self.fills() > 0 && self.pack.holds(Kind::WAN_POLYMORPH) && !self.found.sated;
+        let fills = self.fills() > 0 && self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
         let zaps = self.shifter().is_some() || fills;
         // That wand takes the Bell's charges with its curse, so nobody zaps it at that. A Knight who had one and nothing else stood on the vibrating
         // square with a cursed Bell for half an hour, and no save of those was given up.
@@ -976,6 +976,7 @@ async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let asks = |c: &Game, what: &str| c.state.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let kind = if said(c, "charging scroll") || asks(c, "want to charge") {
+        let wand = c.state.chargeable().unwrap_or(wand);
         c.answer("want to charge", wand).await?;
         // A cursed one takes charges.
         said(c, " glows ").then_some(Kind::SCR_CHARGING)
@@ -1010,7 +1011,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     let stacks: Vec<char> = scrolls.filter_map(|i| i.letter).take(LAID).collect();
     // A copy fills an empty wand first, by the hero's scroll.
     let wand = s.shifter().or_else(|| {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH)?.letter;
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, 0);
         wand.filter(|_| s.charger().is_some() && stacks.len() > 1)
     });
     let (zaps, inks) = (wand.is_some() && !stacks.is_empty(), s.writes(MAP));
@@ -1201,7 +1202,7 @@ async fn traps_told(g: &mut Game, vain: u8) -> Result<bool, Halt> {
     }
     // A copy fills an empty wand first, by the hero's scroll.
     let wand = s.shifter().or_else(|| {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH)?.letter;
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, 0);
         wand.filter(|_| s.charger().is_some() && stacks.len() > 1)
     });
     if lacks > 0 && (wand.is_none() || !s.hero.reaches_floor()) {
@@ -1789,7 +1790,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     }
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     if had < 3 {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX);
         let Some(wand) = wand.filter(|_| s.charges()) else {
             return Ok(false);
         };

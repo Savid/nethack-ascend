@@ -504,7 +504,7 @@ async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if tried || g.copy || !(long || spare) {
         return Ok(false);
     }
-    let empty = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let empty = s.takes_charge(Kind::WAN_POLYMORPH, 0);
     if let Some(wand) = empty.filter(|_| charges == 0 && s.chooses() && s.charges()) {
         shape::charge(g, wand).await?;
     }
