@@ -181,6 +181,9 @@ pub struct Held {
     lives: u8,
     /// How often it was given up as it was: each time another body is tried ([`body`]).
     pub round: u8,
+    /// Whether it ever was, by a hero that chooses its body or by one that does not.
+    #[serde(default)]
+    stuck: bool,
 }
 
 impl State {
@@ -188,6 +191,17 @@ impl State {
     pub fn swaps_body(&self) -> bool {
         let here = |h: &Held| h.place == self.hero.place && !h.round.is_multiple_of(3);
         self.found.held.as_ref().is_some_and(here) || self.hero.form == Some(Form::Xorn) && self.in_watery_maze()
+    }
+
+    /// Whether it got no further on this level and has a potion to leave it by besides the one for Orcus' town. A Ranger without a ring to choose bodies by
+    /// stood below that town for 272 s and kept both of his.
+    pub fn rises_on(&self) -> bool {
+        let stuck = |h: &Held| h.place == self.hero.place && h.stuck;
+        self.spare_rise() && self.found.held.as_ref().is_some_and(stuck)
+    }
+
+    fn spare_rise(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 1
     }
 
     /// Whether somebody stands beside it to whom the touch of an arch-lich, which is cold and nothing else, does no harm (`monsters.h`). A hero that is
@@ -207,14 +221,15 @@ impl State {
         let place = self.hero.place;
         // What has no hands waits for its own body instead.
         let able = self.chooses() && self.alters() || self.hero.form.is_some_and(|f| !f.hands());
-        let up = self.level().and_then(Level::up).filter(|_| self.in_gehennom() && able);
+        let counts = self.in_gehennom() && (able || self.spare_rise());
+        let up = self.level().and_then(Level::up).filter(|_| counts);
         let Some(up) = up.filter(|_| self.pack.relics().amulet) else {
             return;
         };
         let (now, form) = (left(self, up), self.hero.form);
         let most = if self.chills_none() { 1 } else { VAIN };
         let was = self.found.held.take().filter(|h| h.place == place);
-        let (round, lives) = was.as_ref().map_or((0, 0), |h| (h.round, h.lives));
+        let (round, lives, stuck) = was.as_ref().map_or((0, 0, false), |h| (h.round, h.lives, h.stuck));
         let new = Held {
             place,
             form,
@@ -222,13 +237,15 @@ impl State {
             vain: 0,
             lives,
             round,
+            stuck,
         };
         // How far it is depends on the body.
         self.found.held = Some(match was {
             Some(h) if h.form == form && now + 1 >= h.best => match h.vain + 1 {
                 vain if vain >= most => Held {
-                    round: round.wrapping_add(1),
+                    round: round.wrapping_add(u8::from(able)),
                     lives: 0,
+                    stuck: true,
                     ..new
                 },
                 vain => Held { vain, ..h },
@@ -243,13 +260,13 @@ impl State {
         const LIVES: u8 = 3;
         let place = self.hero.place;
         let known = self.level().and_then(Level::up).is_some();
-        let bound = self.in_gehennom() && self.pack.relics().amulet && known;
+        let bound = self.in_gehennom() && self.pack.relics().amulet && (known || self.spare_rise());
         if !bound || line.hero.place != place {
             return;
         }
         let here = |s: &State| s.found.held.clone().filter(|h| h.place == place);
         let was = here(line).or_else(|| here(self));
-        let (round, lives) = was.map_or((0, 1), |h| (h.round, h.lives + 1));
+        let (round, lives, stuck) = was.map_or((0, 1, false), |h| (h.round, h.lives + 1, h.stuck));
         let vain = lives >= LIVES;
         // How near it came in another life says nothing of this one.
         self.found.held = Some(Held {
@@ -258,7 +275,8 @@ impl State {
             best: u32::MAX,
             vain: 0,
             lives: if vain { 0 } else { lives },
-            round: round.wrapping_add(u8::from(vain)),
+            round: round.wrapping_add(u8::from(vain && known)),
+            stuck: stuck || vain,
         });
     }
 }
@@ -337,6 +355,7 @@ pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 async fn drink_up(g: &mut Game, t: &mut Trail, n: u32) -> Result<(), Halt> {
     let goal = g.state.depth() - n as i16;
     care(g, LOW).await?;
+    dress(g, t.index).await?;
     drink(g, n, t.index).await?;
     if g.state.depth() <= goal {
         return Ok(());
@@ -429,7 +448,7 @@ pub fn flees(s: &State) -> bool {
     // Of 57 tries to drink one in the town 45 took the hero over it, and of 1,955 visits without one 25 came through. Heroes that waited till Orcus was
     // in sight died there with it, 260 times of 328. The last is for nowhere else below the town: of 18 that were drunk on the level under it, where
     // he had followed, two brought the hero past.
-    if held > 0 && in_town(s) {
+    if held > 0 && in_town(s) || s.rises_on() {
         return true;
     }
     let crowd = s.foes_in(1).count();
@@ -441,6 +460,18 @@ pub fn flees(s: &State) -> bool {
         return false;
     }
     hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
+}
+
+/// A copy's fresh body in Orcus' town before the last potion takes it over that: a Ranger came out above with 4 and with 35 HP, and died there at once.
+async fn dress(c: &mut Game, index: usize) -> Result<(), Halt> {
+    let s = &c.state;
+    let last = in_town(s) && s.pack.relics().amulet && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
+    let worn = s.hero.below(50) || s.hero.form.is_none() && !s.hero.polymorphed;
+    if c.copy && last && worn && s.alters() && s.chooses() && !index.is_multiple_of(4) {
+        let form = body(s);
+        shape::remake(c, form).await?;
+    }
+    Ok(())
 }
 
 /// Rises by one potion, if one is left.
@@ -569,8 +600,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         spots_town(&mut g.state);
-        if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
-            continue;
+        if g.state.pack.relics().amulet && !asked && flees(&g.state) {
+            dress(g, t.index).await?;
+            if drink_one(g).await? {
+                continue;
+            }
         }
         if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {
             continue;

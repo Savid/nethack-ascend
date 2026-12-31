@@ -2166,6 +2166,27 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&s), "with none left");
 }
 
+/// With two potions one is drunk where three sets of copies or three lives came to nothing, with or without the ring that chooses bodies.
+#[test]
+fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
+    let mut s = hall(19);
+    (s.hero.place.level, s.found.town) = (14, Some(13));
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 2, Bless::Cursed));
+    let flees = [(); 3].map(|()| {
+        let line = s.clone();
+        s.learns_from(&line);
+        climb::flees(&s)
+    });
+    assert_eq!(flees, [false, false, true]);
+    s.hero.place.level = 15;
+    assert!(!climb::flees(&s), "on another level");
+    s.hero.place.level = 14;
+    s.pack.items.retain(|i| i.kind != Kind::POT_GAIN_LEVEL);
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(!climb::flees(&s), "with the last one");
+}
+
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
 #[test]
 fn a_climb_goes_on_from_where_it_had_its_potion() {
