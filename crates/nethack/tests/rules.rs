@@ -1578,6 +1578,27 @@ fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
     );
 }
 
+/// Copies of a way into the Castle that came out rusty counted as much as whole ones, and the armor was worn through at the wand.
+#[test]
+fn armor_that_rusts_at_the_castle_counts_against_a_copy() {
+    let mut from = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    from.pack.items.push(Item {
+        worn: Worn(4),
+        spe: 2,
+        ..item(Kind::HELMET, 1, Bless::Uncursed)
+    });
+    let mut s = from.clone();
+    assert_eq!(s.refits(&from), 0);
+    s.pack.items[0].eroded = 1;
+    assert_eq!(s.refits(&from), -1);
+    // What it takes off is not lost.
+    (s.pack.items[0].eroded, s.pack.items[0].worn) = (0, Worn(0));
+    assert_eq!((s.refits(&from), from.refits(&s)), (0, 3));
+}
+
 /// A Ranger left her helm of +4 and her cloak behind for a leap, with a pick and a mattock on her.
 #[test]
 fn a_leap_leaves_gold_and_what_digs_behind_before_the_armor() {
