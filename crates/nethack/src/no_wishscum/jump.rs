@@ -15,7 +15,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::climb;
+use crate::legs::{climb, sanctum};
 use crate::machine::Step;
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
@@ -700,8 +700,13 @@ pub async fn land(
                 c.copy = true;
                 c.state.found.slips = false;
                 shifted(c, i).await?;
-                for _ in 0..TRIES {
-                    if good(&c.state) || !blink(c, to).await? && !blinks(&c.state) {
+                for n in 0..TRIES {
+                    let aim = if climbs {
+                        to
+                    } else {
+                        sanctum::landing(&c.state, to, i + n)
+                    };
+                    if good(&c.state) || !blink(c, aim).await? && !blinks(&c.state) {
                         break;
                     }
                 }

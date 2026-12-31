@@ -3883,6 +3883,30 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
     assert_eq!((s.frail(), s.tempers()), (1, true));
 }
 
+/// On the altar of the Sanctum stands a devil as the level is made, and whoever teleports to a square that is taken lands anywhere.
+#[test]
+fn a_jump_into_the_temple_goes_beside_the_altar() {
+    let altar = Square::new(20, 9);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let taken = Square::new(21, 9);
+    s.view.monsters = vec![Monster {
+        species: Species::named("high cleric"),
+        name: "high priest of Moloch".to_owned(),
+        glyph: '@',
+        at: taken,
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    let to: Vec<Square> = (0..7).map(|n| nethack::legs::sanctum::landing(&s, altar, n)).collect();
+    assert!(to.iter().all(|q| q.beside(altar) && *q != taken), "{to:?}");
+    let mut each = to.clone();
+    each.dedup();
+    assert_eq!(each.len(), 7, "copies part by it");
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {
