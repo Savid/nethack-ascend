@@ -143,6 +143,7 @@ impl State {
             && self.bell_spot().is_none()
             && !seen
             && self.body() == Form::Flayer
+            && !self.balked(Some(Form::Flayer))
             && self.sighting(who).is_some_and(late)
     }
 
@@ -503,6 +504,31 @@ impl State {
             && self.bares()
             && on_foot.is_none_or(|p| p.len() as u32 > LONG)
             && route(level, self.hero.at, to, &rock).is_some()
+    }
+
+    /// The body that it goes on in where the one that it is in brought it no further: a xorn's where rock is a way to what it is after, and else the one
+    /// that it fights in. Each is tried once on a level, and none again that came to nothing there: a Rogue stood on one square of his last level as a mind
+    /// flayer for twelve sets of copies, 90 seconds, and had the Bell with the first set as a xorn.
+    pub fn next_body(&self) -> Option<Form> {
+        let rock = Some(Form::Xorn).filter(|_| self.wants_rock());
+        let fresh = |f: &Form| self.hero.form != Some(self.takes_for(*f)) && !self.balked(Some(*f));
+        let able = self.in_branch(Branch::Quest) && self.chooses();
+        rock.into_iter().chain([self.body()]).find(|f| able && fresh(f))
+    }
+
+    /// Whether a body came to nothing on this level.
+    fn balked(&self, form: Option<Form>) -> bool {
+        let all = self.legs.quest.balked.as_ref();
+        all.is_some_and(|(place, forms)| *place == self.hero.place && forms.contains(&form))
+    }
+
+    /// Notes that it did.
+    pub fn balks(&mut self, form: Option<Form>) {
+        let place = self.hero.place;
+        match &mut self.legs.quest.balked {
+            Some((at, forms)) if *at == place => forms.push(form),
+            all => *all = Some((place, vec![form])),
+        }
     }
 
     /// Whether it has a charge for another body. The last are for the nemesis: one hero had spent seven of eight on its way to him. But one
@@ -886,6 +912,23 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let spare = g.state.spares();
     if g.state.hero.form.is_none() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
         return Ok(());
+    }
+    if g.state.found.slow >= 2
+        && !g.state.pressed(2)
+        && !g.state.sees(g.state.foe(), 9)
+        && !matches!(aim, Aim::Siege(_))
+        && (spare || g.state.fills() > 1 && g.state.shifter().is_some())
+        && let Some(form) = g.state.next_body()
+    {
+        let was = g.state.hero.form;
+        g.state.balks(was);
+        let went = shape::turn(g, form).await?;
+        tracing::info!(?was, ?form, went, text = %g.state.progress().summary, "gets no further in the Quest in this body");
+        if went {
+            g.state.found.slow = 0;
+            return Ok(());
+        }
+        g.state.balks(Some(form));
     }
     if aim == Aim::Dig {
         match delve::through(g).await? {

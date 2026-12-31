@@ -21,7 +21,7 @@ use crate::map::Terrain;
 use crate::map::route::{Reach, Way, drowns};
 use crate::moves::{clear, float_to, jump, land, obtain, pick_up, take_out, walk_until};
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Item, Kill, State};
+use crate::state::{Form, Item, Kill, State};
 use crate::text::Conditions;
 
 /// What the invocation takes, in the order it is done in.
@@ -588,6 +588,9 @@ pub struct Quest {
     /// When it last went up to look for him there.
     #[serde(default)]
     pub climbed: Option<i64>,
+    /// The bodies, its own as none, in which it got no further on a level.
+    #[serde(default)]
+    pub balked: Option<(Place, Vec<Option<Form>>)>,
     /// Whether the Bell was fetched from Gehennom, and has yet to be brought there.
     #[serde(default)]
     pub fetched: bool,

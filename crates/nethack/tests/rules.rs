@@ -1066,6 +1066,29 @@ fn two_scrolls_of_charging_are_kept_for_bodies() {
     assert!(hero(&[(FILL, 2), (BODY, 1), (Kind::AMULET_OF_YENDOR, 1)]));
 }
 
+/// A body that brought a hero no further on a level of its Quest is not taken there again, and on another level it is.
+#[test]
+fn a_body_that_came_to_nothing_in_the_quest_gives_way_to_another() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Rogue;
+    s.hero.place = Place::new(Branch::Quest, 5);
+    assert_eq!(s.next_body(), None, "it has no say in it");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
+    s.hero.form = Some(Form::Xorn);
+    assert_eq!(s.next_body(), Some(Form::Flayer));
+    s.balks(Some(Form::Xorn));
+    s.hero.form = Some(Form::Flayer);
+    assert_eq!(s.next_body(), None);
+    s.balks(Some(Form::Flayer));
+    s.hero.form = None;
+    assert_eq!(s.next_body(), None);
+    s.hero.place.level = 4;
+    assert_eq!(s.next_body(), Some(Form::Flayer));
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn lives_send_copies_down_to_the_sanctum_first_while_some_come_near() {
