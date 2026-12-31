@@ -112,8 +112,9 @@ async fn another(g: &mut Game) -> Result<bool, Halt> {
     let pack = &g.state.pack;
     let held = |id: &u32| pack.find(|i| i.id == *id && !i.on()).is_some();
     let next = g.state.found.bridge.others.iter().copied().find(held);
-    // One that found no other there wrests it after all.
-    if next.is_none() && g.state.found.bridge.missed {
+    // One that found no other there wrests it after all, unless it is one that is aimed: a Valkyrie took a wand of digging for the Castle's after one
+    // of cold, wrested it and fell into the Valley, with no wish and no Bell.
+    if next.is_none() && g.state.found.bridge.missed && !aims {
         return Ok(false);
     }
     let found = &mut g.state.found;

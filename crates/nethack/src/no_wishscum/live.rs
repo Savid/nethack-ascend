@@ -567,10 +567,12 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
         i % dice::WAITS
     };
     while left > 0 {
-        // A request holds no more, and a copy whose letters went beyond did nothing at all.
+        // A request holds no more, and a copy whose letters went beyond did nothing at all. Nor did one that could write no more after its first
+        // lines, and was to wait for the rest.
         let n = if c.state.scrawl(1).is_some() {
             left.min(dice::MOST / 2)
         } else {
+            left %= dice::WAITS;
             left
         };
         left -= n;
