@@ -1847,7 +1847,7 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         worn: Worn(4),
         ..item(Kind::HELMET, 1, Bless::Uncursed)
     });
-    assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
+    assert!(!wanes(&mut s, 20) && wanes(&mut s, 5));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

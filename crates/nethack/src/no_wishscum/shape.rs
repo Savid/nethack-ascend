@@ -444,12 +444,21 @@ impl State {
         self.hero.polymorphed && [" the Vampire B", " the Fog C", " the Wolf"].iter().any(is)
     }
 
+    /// Whether a change of shape where it is loses what it has: a bat and a cloud wear nothing and carry no load, and the lava below takes all of that. A
+    /// Priest over it lost his armor and five scrolls of charging to one. Water takes what it had on.
+    fn sinks(&self) -> bool {
+        let wears = || self.pack.items.iter().any(|i| i.on() && i.slot().is_some());
+        let below = self.underfoot();
+        below == Terrain::Lava || drowns(below) && wears()
+    }
+
     /// Whether a vampire is in need of another body, or on its way back to its own.
     pub fn wanes(&self) -> bool {
+        /// The hundredths of its HP under which the next blow ends that body, and all falls in as well.
+        const LAST: i32 = 10;
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = match () {
-            // A bat and a cloud drop what is on its head, hands and feet, and over a sea or lava that is gone.
-            () if drowns(self.underfoot()) && !self.light().is_empty() => 30,
+            () if self.sinks() => LAST,
             () if self.foes_in(3).next().is_some() => 50,
             () => 75,
         };
@@ -1611,7 +1620,9 @@ pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
 pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     let s = &c.state;
     let form = s.takes_for(form);
-    let able = s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
+    // What has no hands drops all that it holds and wears, and few of those fly.
+    let falls = !form.hands() && form != Form::Air && drowns(s.underfoot());
+    let able = !falls && s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
