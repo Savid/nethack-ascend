@@ -912,7 +912,7 @@ fn lasting(s: &State, last: bool) -> Wish {
         // A zap at a magic piece makes them too, and the last wish waits for none.
         _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,
-        // Eleven points of armor halve what a blow takes. Of 20,530 copies that died before the high priest three in four fell to blows, and one in thirty to
+        // Eleven points of armor halve what a blow takes. Of 20,530 copies that died before the high priest three in four fell to blows, and one in fifty to
         // what magic resistance stops. Of 18 heroes that did the ritual three of five with this mail had the Amulet, and two of thirteen without.
         _ if !has(MAIL.kind) && !s.martial() => MAIL,
         _ if !warded && s.martial() => COAT,
