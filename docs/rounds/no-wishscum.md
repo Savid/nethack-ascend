@@ -192,4 +192,4 @@ hours, but the charts and the table of all versions don't count what it reaches 
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
-The newest release, 0.18.5, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 56 isn't released yet.
+The newest release, 0.18.7, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 56 isn't released yet.

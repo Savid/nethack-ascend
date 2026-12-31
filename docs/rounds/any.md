@@ -3,7 +3,7 @@
 
 [All rulesets](../rounds.md)
 
-**Where it stands: solved, but for a rare slow or lost game.** Version 0.16.0 won 1,000 of 1,000 games in a row on 26 December 2026, each in less than a minute. The moon was full that day, which gives every hero in NetHack a little luck. A day later, without that luck, version 0.18.2 won 300 of 300, two of them in more than a minute. Versions since 0.16.0 have lost three games, which are [told of below](#slow-and-lost-games-since-then). The newest release is 0.18.5, and no version after 0.16.0 has played 1,000 in a row under these rules.
+**Where it stands: solved, but for a rare slow or lost game.** Version 0.16.0 won 1,000 of 1,000 games in a row on 26 December 2026, each in less than a minute. The moon was full that day, which gives every hero in NetHack a little luck. A day later, without that luck, version 0.18.2 won 300 of 300, two of them in more than a minute. Versions since 0.16.0 have lost five games, which are [told of below](#slow-and-lost-games-since-then). The newest release is 0.18.7, and won all 200 of its games, the slowest in 28 s. No version after 0.16.0 has played 1,000 in a row under these rules.
 
 The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, so each round looks for a place where a few got stuck, and gets them out.
 
@@ -164,6 +164,11 @@ to the minute, so another 1,000 may well have a game that takes longer.
 - **0.18.3** won all of some 110 games, one of them in 273 s. There is no record of it, so what held it up isn't known.
 - **Up to 0.18.3** a game that was won could still break in its very last step. With a new Linux kernel (seen on 7.3) NetHack could crash before it wrote
   the win to its log, as 2 of 10 games did on one computer. On a Mac the program could hang there. 0.18.5 mends both.
+- **0.18.6** lost two of about 190 games. A Barbarian on her way up had a cursed sword stuck to one hand and a cursed shield to the other. Such hands open
+  no bag, and her potions were in it. A Healer stood at the ritual with a cursed relic, and the water of her Quest had blanked all of her scrolls that
+  could lift the curse. 0.18.7 sends both back to where that wasn't so.
+- **A build on the way to 0.18.7** lost its first game, and 0.18.6 loses from the same save. A disenchanter had taken 8 points of a Monk's armor, and he
+  died on the last planes in every life begun after that. 0.18.7 goes back to before such a loss.
 
 ## The full moon
 
@@ -174,7 +179,7 @@ after midnight.
 On 27 December, without that luck, 0.18.2 won all 300 of 300 games. How many was set before the first. They were random heroes of all roles, on
 four computers with 4 CPUs each, and a win took 16.1 s on average. Two of them took more than a minute, 62 s and 236 s. In the slowest, a Rogue's
 scrolls had turned blank in water during the Quest, and without them he looked for the way out of the Plane of Earth for more than three minutes.
-That fault is not mended yet.
+Since 0.18.7 a hero whose scrolls all turn blank goes back to a save from before the water.
 
 ## How a round goes
 
