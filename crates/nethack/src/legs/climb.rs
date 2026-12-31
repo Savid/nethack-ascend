@@ -48,7 +48,12 @@ pub const LORDS: [Species; 5] = [
 
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
-    let held: Vec<Square> = s.boulders();
+    let mut held: Vec<Square> = s.boulders();
+    // A way that several lives died on is none: a Healer who knew the stairs up of Dlvl 44 went into the same two foes in 24 lives, where another way
+    // led round, and never tried the rock or an empty wand of teleportation.
+    if s.pack.relics().amulet && s.in_gehennom() {
+        held.extend(s.level().map_or(Vec::new(), |l| l.deadly_ground(s.hero.at)));
+    }
     let way = Way {
         floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)),
         phases: false,

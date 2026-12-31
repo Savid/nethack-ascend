@@ -213,6 +213,25 @@ impl Dungeon {
         stairs
     }
 
+    /// Takes in where lives before this one ended on a level, by its id. Three or more within a few squares of each other make the way there a deadly
+    /// one, but for the stairs up themselves, which nothing goes round.
+    pub fn mourns(&mut self, id: &str, lives: &[Square]) {
+        const SEVERAL: usize = 3;
+        const CLOSE: u8 = 3;
+        let Some(level) = self.levels.values_mut().find(|l| l.id == id) else {
+            return;
+        };
+        let ups = level.ups();
+        let many = |q: &Square| lives.iter().filter(|o| o.dist(*q) <= CLOSE).count() >= SEVERAL;
+        let stairs = |q: &Square| ups.iter().any(|up| up.dist(*q) <= CLOSE);
+        let mut deaths: Vec<Square> = lives.iter().copied().filter(|q| many(q) && !stairs(q)).collect();
+        deaths.sort_unstable();
+        deaths.dedup();
+        if deaths != level.deaths {
+            Arc::make_mut(level).deaths = deaths;
+        }
+    }
+
     /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least
     /// (`dungeon.lua`): a jump that strayed up to the Valley had it there, and an Archeologist went no further for three minutes.
     pub fn deepest(&mut self, place: Place) {
@@ -760,7 +779,13 @@ pub struct Level {
     /// Whether the hero stands inside of the Wizard's Tower there.
     #[serde(default)]
     within: bool,
+    /// Where several lives of its hero ended close together.
+    #[serde(default)]
+    deaths: Vec<Square>,
 }
+
+/// How far about a place where several lives ended the next one had better keep.
+const DEADLY: u8 = 2;
 
 /// Terrain as two letters a cell.
 mod as_text {
@@ -1068,6 +1093,7 @@ impl Level {
             refused: Vec::new(),
             hard: BTreeSet::new(),
             within: false,
+            deaths: Vec::new(),
             inner: Room {
                 low: Square::new(2, 1),
                 high: Square::new(77, 19),
@@ -1509,6 +1535,18 @@ impl Level {
     /// whose copies had seen the ladder in there took it for the stairs up, and stood before the outer wall for ten minutes.
     pub fn leads_on(&self, way: &Stairs) -> bool {
         self.within || !self.in_tower(way.at)
+    }
+
+    /// Whether several lives ended on a square or within two of it.
+    pub fn deadly(&self, s: Square) -> bool {
+        self.deaths.iter().any(|d| d.dist(s) <= DEADLY)
+    }
+
+    /// Those squares, but for the places that one at `from` stands in and has to leave anyway.
+    pub fn deadly_ground(&self, from: Square) -> Vec<Square> {
+        let ahead: Vec<Square> = self.deaths.iter().copied().filter(|d| d.dist(from) > DEADLY).collect();
+        let all = (0..CELLS).map(Square::of_cell);
+        all.filter(|q| ahead.iter().any(|d| d.dist(*q) <= DEADLY)).collect()
     }
 
     /// The squares of a terrain.

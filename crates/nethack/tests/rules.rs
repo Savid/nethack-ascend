@@ -925,6 +925,55 @@ fn no_look_for_the_stairs_waits_for_good() {
     }
 }
 
+/// 24 lives of a Healer went along the same row into the same troll. Where three ended close together the way there is dearer than one round it, and
+/// where it is the only one the hero has none on foot: it goes through the rock then, or wrests an empty wand of teleportation.
+#[test]
+fn a_life_goes_round_where_several_before_it_died() {
+    let (from, up) = (Square::new(10, 5), Square::new(40, 5));
+    let level = |round: bool| {
+        let mut s = State::default();
+        let corridor = (10..=40).map(|x| Square::new(x, 5));
+        let other = (10..=40)
+            .map(|x| Square::new(x, 11))
+            .chain((5..=11).flat_map(|y| [10, 40].map(|x| Square::new(x, y))));
+        let all: BTreeSet<Square> = corridor.chain(other.filter(|_| round)).collect();
+        let land: Vec<_> = all.iter().map(|q| format!("[{},{FLOOR}]", q.cell())).collect();
+        let hero = r#"{"x":10,"y":5,"dn":1,"dl":8,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        let place = s.hero.place;
+        Arc::make_mut(&mut s.dungeon).stands(place, up, true);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.ruleset = &NO_WISHSCUM;
+        s
+    };
+    let died = |s: &mut State, lives: &[Square]| {
+        let id = s.level().expect("a level").id.clone();
+        Arc::make_mut(&mut s.dungeon).mourns(&id, lives);
+    };
+    let through = |s: &State| {
+        let way = route(s.level().expect("a level"), from, up, &Way::default()).expect("a way");
+        way.iter().any(|(_, q)| *q == Square::new(25, 5))
+    };
+    let lives = [23, 25, 26].map(|x| Square::new(x, 5));
+    for round in [true, false] {
+        let mut s = level(round);
+        died(&mut s, &lives[..2]);
+        assert!(through(&s) && climb::open(&s, None));
+        died(&mut s, &lives);
+        assert_eq!((through(&s), climb::open(&s, None)), (!round, round));
+        // What it stands in it leaves by any way.
+        s.hero.at = lives[1];
+        assert!(climb::open(&s, None));
+    }
+    // Nothing goes round the stairs themselves.
+    let mut s = level(false);
+    died(&mut s, &[38, 39, 40].map(|x| Square::new(x, 5)));
+    assert!(climb::open(&s, None));
+}
+
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
 #[test]
 fn a_line_knows_what_another_saw_of_its_level() {
