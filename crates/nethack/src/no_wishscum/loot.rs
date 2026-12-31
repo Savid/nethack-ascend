@@ -1967,7 +1967,7 @@ impl State {
             // Empty too, as the Castle's scrolls charge it.
             Class::Wand if i.kind == Kind::WAN_POLYMORPH => 0,
             // Its speed is for the run through the Castle, and for the way up with the Amulet.
-            Class::Wand if i.quickens() => 0,
+            Class::Wand if self.hastens_by(i) => 0,
             // One zap at a pile of the others makes new ones of them.
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
@@ -2428,7 +2428,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
                 i.kind,
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
             ),
-        } || i.quickens()
+        } || s.hastens_by(i)
             || s.saves_blink() && i.blinks();
         !held && !used && (bare || !lasts(i) && !i.wards())
     };
