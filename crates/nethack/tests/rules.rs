@@ -5199,6 +5199,8 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
             (PointId(1), point(on(100, false, before))),
             (PointId(2), point(on(200, true, 1))),
             (PointId(3), point(on(300, true, 1))),
+            // Each life leaves one that nobody has begun from.
+            (PointId(4), point(on(400, true, 1))),
         ]);
         let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 1), 1, 0))]);
         for i in 0..n {
