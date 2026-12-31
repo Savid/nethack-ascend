@@ -408,6 +408,8 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     let (place, turn) = (s.hero.place, s.hero.turn);
     let lately = s.found.mired.is_some_and(|t| t <= turn && turn < t + AGAIN);
     let bound = s.swamped() && !s.pack.relics().amulet && !s.hero.is(Conditions::SLIMED) && s.view.prompt.is_none();
+    // A Monk after the thief of his Bell came up into the swamp and dug himself out of it 420 times.
+    let bound = bound && !s.robbed_above();
     if g.copy || !bound || lately || !digs(s) {
         return Ok(false);
     }

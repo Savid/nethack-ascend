@@ -241,6 +241,12 @@ impl State {
         self.legs.holders.iter().find(gone).copied().filter(|_| !self.invoked())
     }
 
+    /// Whether who stole a relic was last seen on a level above.
+    pub fn robbed_above(&self) -> bool {
+        self.robbed()
+            .is_some_and(|h| self.dungeon.depth(h.at.place) < self.depth())
+    }
+
     /// Where a Wizard fell that was not looked at yet.
     fn unsearched(&self) -> Option<Spot> {
         let wizard = |k: &&Kill| k.species == Species::WIZARD_OF_YENDOR;
