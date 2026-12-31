@@ -395,10 +395,12 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let s = &g.state;
-    // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
+    // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there, whoever stands beside it: with one charge left and five
+    // such scrolls unread a Caveman had copies go down first for 166 of his 300 s, and none of them came to the temple.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let wand = s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX);
-    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
+    let reads = !s.pressed(1) || !s.hero.below(30);
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && reads) {
         shape::charge(g, wand).await?;
         if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
             return Ok(true);
