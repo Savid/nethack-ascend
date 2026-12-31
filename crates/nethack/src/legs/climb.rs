@@ -203,6 +203,10 @@ pub fn body(s: &State) -> Form {
         Some(2) => return if shut { Form::Xorn } else { wings },
         _ => {}
     }
+    // No wings carry it past a boulder that shuts the only way, nor through rock.
+    if shut && !hovers {
+        return Form::Xorn;
+    }
     // The last charge is for that one: it outlasts any crowd that it can leave.
     if s.remakes() > 1 && open(s, None) {
         Form::Lich
