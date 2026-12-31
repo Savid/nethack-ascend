@@ -60,27 +60,29 @@ pub fn entombed(s: &State) -> bool {
     s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
 }
 
-/// Whether a body that is no xorn's may not leave this square: what the map does not show counts as rock here.
+/// Whether a body that is no xorn's may not leave this square. What the map does not show counts as rock, but in a maze whose walls are of water.
 fn solid(s: &State, at: Square) -> bool {
     let solid = [
-        Terrain::Unseen,
         Terrain::Rock,
         Terrain::Wall,
         Terrain::SecretDoor,
         Terrain::SecretCorridor,
     ];
-    s.level().is_some_and(|l| solid.contains(&l.terrain(at)))
+    s.level().is_some_and(|l| match l.terrain(at) {
+        Terrain::Unseen => !s.in_watery_maze(),
+        terrain => solid.contains(&terrain),
+    })
 }
 
 /// Whether it is a xorn inside of the rock with the Amulet, where it becomes nothing else: a Barbarian that got no further on Dlvl 47 became a vampire
 /// there, and never left the square. Before that a worm's body swallows the high priest from inside of his walls.
 pub fn burrowed(s: &State) -> bool {
-    s.burrows() && s.pack.relics().amulet && solid(s, s.hero.at) && !s.in_watery_maze()
+    s.burrows() && s.pack.relics().amulet && solid(s, s.hero.at)
 }
 
 /// Whether the rock shuts it in on all sides in a body that does not go through it.
 pub fn shut_in(s: &State) -> bool {
-    let sees = !s.hero.is(Conditions::BLIND) && !s.view.engulfed && !s.in_watery_maze();
+    let sees = !s.hero.is(Conditions::BLIND) && !s.view.engulfed;
     let all = || s.hero.at.around().all(|(_, q)| solid(s, q));
     s.ruleset.finds_gear && s.in_gehennom() && sees && !s.burrows() && solid(s, s.hero.at) && all()
 }

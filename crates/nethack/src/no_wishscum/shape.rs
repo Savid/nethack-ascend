@@ -254,6 +254,15 @@ impl State {
         self.pack.relics().amulet && lacks && last && climb::beneath_orcus(self) && !climb::in_town(self)
     }
 
+    /// Whether a zap or the ring may make that of it here. Inside of the rock a xorn becomes nothing else with the Amulet, but a tengu, whose copies are at
+    /// the stairs before the game plays them.
+    pub fn may_become(&self, body: &str) -> bool {
+        let fits = [Form::Xorn, Form::Tengu]
+            .iter()
+            .any(|f| self.hero.body(*f) == Some(body));
+        fits || self.hero.is(ILL) || !climb::burrowed(self)
+    }
+
     /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
     fn on_square(&self) -> bool {
         let square = |l: &crate::map::Level| l.trap_of(crate::map::TrapKind::VibratingSquare).map(|t| t.at);
@@ -1266,6 +1275,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
     let form = s.takes_for(form);
     let ill = s.hero.is(ILL);
+    if s.hero.body(form).is_some_and(|body| !s.may_become(body)) {
+        return Ok(false);
+    }
     // Nothing can hold an elemental inside of it.
     let shut = s.view.engulfed && form != Form::Air;
     let bound = !ill && shut || s.view.prompt.is_some();
@@ -1825,10 +1837,7 @@ async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
     const ZAPS: usize = 100;
     /// The turns that a copy of something else wears the ring for.
     const WAITS: u8 = 8;
-    // Inside of the rock a xorn becomes nothing else, but a tengu, whose copies are at the stairs before the game plays them.
-    let s = &g.state;
-    let fits = [Form::Xorn, Form::Tengu].iter().any(|f| s.hero.body(*f) == Some(body));
-    if climb::burrowed(s) && !fits && !s.hero.is(ILL) {
+    if !g.state.may_become(body) {
         return Ok(false);
     }
     let waits = g.state.found.waits;
