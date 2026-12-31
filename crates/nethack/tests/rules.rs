@@ -3689,10 +3689,12 @@ fn armor_that_falls_off_on_a_walk_lies_where_that_ends() {
     ];
     (s.hero.place, s.hero.at) = (came, to);
     let had = [(7, "+3 pair of speed boots".to_owned())];
-    assert!(s.sheds(&had, (stood, from)));
+    assert!(s.sheds(&had, (stood, from), false));
     assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((came, to)));
+    assert!(s.sheds(&had, (stood, from), true));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((stood, from)));
     s.view.messages.push("You materialize on a different level!".to_owned());
-    assert!(s.sheds(&had, (stood, from)));
+    assert!(s.sheds(&had, (stood, from), false));
     assert_eq!(s.found.shed.map(|(p, at, _)| (p, at)), Some((stood, from)));
 }
 

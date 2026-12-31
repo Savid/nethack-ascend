@@ -335,12 +335,14 @@ impl Game {
                 Vec::new()
             };
             let stands = (self.state.hero.place, self.state.hero.at);
+            // Asked what to become it changes before anybody else moves.
+            let asked = self.state.view.prompt.is_some();
             self.state.read(answer);
             // What it felt on its way off a plane says nothing of the next.
             if self.state.hero.place == from {
                 planes::warms(&mut self.state, off);
             }
-            let fell = self.state.sheds(&light, stands);
+            let fell = self.state.sheds(&light, stands, asked);
             if fell && !self.copy {
                 tracing::info!(request = %step.request, form = ?self.state.hero.form, said = ?self.state.view.messages, "its light armor fell off it");
             }
