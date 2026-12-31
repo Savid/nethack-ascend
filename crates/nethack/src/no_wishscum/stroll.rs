@@ -134,10 +134,39 @@ impl State {
         self.walks() && spare > 0.0 && self.bleeds().is_some_and(|n| n * TURNS <= spare)
     }
 
-    /// Whether Medusa's gaze does nothing to it: it sees nothing, throws it back, or is of stone.
+    /// Whether Medusa's gaze does nothing to it: it sees nothing, throws it back, or is of stone, or she is dead.
     pub fn faces_medusa(&self) -> bool {
+        self.hero.is(Conditions::BLIND) || !self.minds_medusa()
+    }
+
+    /// Whether it is her that it has to cover its eyes from.
+    pub fn minds_medusa(&self) -> bool {
         let stone = matches!(self.hero.form, Some(Form::Xorn | Form::Air));
-        stone || self.hero.is(Conditions::BLIND) || self.has(Prop::Reflection) || self.killed(Species::MEDUSA).is_some()
+        !stone && !self.has(Prop::Reflection) && self.killed(Species::MEDUSA).is_none()
+    }
+
+    /// Whether it covers its eyes on the stairs that lead up to her before it takes them.
+    pub fn hides(&self) -> bool {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands) && !self.view.engulfed;
+        hands && !self.faces_medusa() && self.fold().is_some() && climb::beneath_medusa(self)
+    }
+
+    /// The keys of a death ray at Medusa: she has no defense against one (`monsters.h`). With its eyes covered the hero zaps at what it feels beside it by
+    /// her stairs, where she waits for whoever comes up.
+    pub fn slays_medusa(&self) -> Option<String> {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        if !hands || !self.minds_medusa() || !climb::by_medusa(self) {
+            return None;
+        }
+        let her = self.around.nearest(Species::MEDUSA, self.hero.at);
+        let ray = her.and_then(|her| self.death_ray(her, 0));
+        let hers = self.level().and_then(|l| l.way(false));
+        let by_stairs = hers.is_some_and(|w| w.at.dist(self.hero.at) <= 1);
+        let felt = || {
+            let mut near = self.foes_in(1).filter(|m| m.species.is_none());
+            near.find_map(|m| self.death_ray(m.at, 0))
+        };
+        ray.or_else(|| felt().filter(|_| by_stairs && self.folded().is_some()))
     }
 
     /// What covers its eyes.

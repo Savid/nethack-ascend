@@ -372,6 +372,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
+        // Nor does anybody go up to Medusa with open eyes and a blindfold in the pack: heroes that walked to those stairs and took them in one go were stone
+        // 53 times.
+        if up == Some(g.state.hero.at) && g.state.hides() {
+            return Ok(());
+        }
         // And its wings on Medusa's shore.
         let bare = g.state.hero.form != Some(Form::Vampire) && g.state.molts();
         if g.copy && g.state.hero.turn > begun && bare && soars(&g.state) {
