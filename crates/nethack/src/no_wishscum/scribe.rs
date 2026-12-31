@@ -233,6 +233,12 @@ impl State {
     /// The sheets that it keeps of what would be armor, for what frees a relic, where it has no scroll that does. A lich cursed a Priest's candles once
     /// all of his paper was armor, and 17 of his 97 lives were given up for want of it.
     pub fn withholds(&self) -> u32 {
+        /// With so many scrolls that charge two of them do for that as well ([`supply`]): a Ranger with 18 had two sheets, and one gave his shield five
+        /// points.
+        const MANY: u32 = 4;
+        if self.fills() >= MANY {
+            return 0;
+        }
         let frees = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
         self.reserve().saturating_sub(self.pack.sum(frees))
     }
