@@ -4,7 +4,7 @@
 //! What cannot see the hero walks at random and what stands by it in conflict fights the rest, so the first four are
 //! walked unseen with the ring of conflict on. The last is not begun with it: the guardian Angel would turn on the hero.
 
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::{Arc, PoisonError};
 
@@ -60,15 +60,12 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.tried = course.tried.saturating_add(1);
         came
     } else if blank(&g.state) || !told(g).await? {
-        // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
-        let mut open = Vec::new();
-        if g.state.depth() == EARTH && look::map_told(g).await {
-            let may = |l: &Level, s: Square| !solid(l, s) && l.traps_may(s);
-            let all = (0..CELLS).map(Square::of_cell);
-            open = all.filter(|s| g.state.level().is_some_and(|l| may(l, *s))).collect();
+        // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows most of what is open in Earth's rock.
+        if g.state.depth() == EARTH {
+            look::map_told(g).await;
         }
-        scout(g, TRIES, "a look for the portal", move |g, t| {
-            Box::pin(sweep(g, t, open.clone()))
+        scout(g, TRIES, "a look for the portal", |g, t| {
+            Box::pin(sweep(g, t, Vec::new()))
         })
         .await
     } else {
@@ -252,11 +249,11 @@ async fn wall_in(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-/// The same, or where a copy of a hero that finds its gear saw it.
+/// The same, or where a copy saw it or went through it.
 fn spotted(s: &State, t: &Trail) -> Option<Square> {
     let own = portal(s);
     let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
-    if !s.ruleset.finds_gear || !shared.here(s) {
+    if !shared.here(s) {
         return own;
     }
     shared.portal = own.or(shared.portal);
@@ -311,28 +308,40 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// have left of theirs, till it steps into it. Those where a copy of an earlier set found none are left out: far ones took a line on
 /// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
-    if g.state.ruleset.finds_gear && spotted(&g.state, t).is_some() {
+    if spotted(&g.state, t).is_some() {
         uncurse(g).await?;
         return over(g, t, Vec::new(), Vec::new()).await;
     }
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
+    // Neither Earth's portal nor Fire's is near where the hero comes in (`earth.lua`, `fire.lua`).
+    let entry = level.entry;
+    let near = |s: &Square| entry.x > 0 && s.x.abs_diff(entry.x) <= 4 && s.y.abs_diff(entry.y) <= 3;
     let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
         AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..20).contains(&s.y),
         AIR => s.x <= 24 && (1..20).contains(&s.y),
-        _ => marks.is_empty() || marks.contains(s),
+        _ if marks.is_empty() => !near(s),
+        _ => marks.contains(s),
     };
     let mut squares: Vec<Square> = (0..CELLS)
         .map(Square::of_cell)
-        .filter(|s| far(s) && level.traps_may(*s))
+        .filter(|s| far(s) && (level.traps_may(*s) || solid(level, *s)))
         .collect();
     if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+        // Where all were looked at, one was so by mistake.
+        if squares.iter().all(|s| bare.contains(s)) {
+            bare.clear();
+        }
         squares.retain(|s| !bare.contains(s));
     }
     // Three columns abreast, for a tunnel shows what lies on both sides of it.
     squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
-    // One square in twenty of Earth's rock is open.
-    let worth = |s: &Square| if solid(level, *s) { 1 } else { 20 };
+    // One square in twenty of Earth's rock is open, and fewer where it was seen for rock.
+    let worth = |s: &Square| match solid(level, *s) {
+        true if level.traps_may(*s) => 50,
+        true => 20,
+        false => 1000,
+    };
     let all: usize = squares.iter().map(worth).sum();
     // Where few squares are left, several copies go to each.
     let shares = if marks.is_empty() { TRIES } else { COPIES };
@@ -346,6 +355,23 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     over(g, t, own, rest).await
 }
 
+/// The squares of a straight run between two squares, without either. None where it went another way.
+pub fn crossed(from: Square, to: Square) -> Vec<Square> {
+    /// The most squares of a run.
+    const RUN: u8 = 12;
+    let (x, y) = (from.x.abs_diff(to.x), from.y.abs_diff(to.y));
+    if x != 0 && y != 0 && x != y || x.max(y) > RUN {
+        return Vec::new();
+    }
+    let on = |a: u8, b: u8, n: u8| match a.cmp(&b) {
+        Ordering::Less => a + n,
+        Ordering::Equal => a,
+        Ordering::Greater => a - n,
+    };
+    let all = (1..x.max(y)).map(|n| Square::new(on(from.x, to.x, n), on(from.y, to.y, n)));
+    all.collect()
+}
+
 /// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on, the `rest` last.
 async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec<Square>) -> Result<(), Halt> {
     let plane = g.state.depth();
@@ -355,34 +381,59 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         _ => Kind::RIN_LEVITATION,
     };
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
-    let (mut left, mut stands) = (None, 0);
+    let (mut helps, mut carried) = (false, false);
+    let (mut left, mut stands, mut stood, mut last) = (None, 0, None, None);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
-        if marks.len() + rest.len() > 1 {
-            // What has swallowed the hero carries it over a portal.
-            let inside = g.state.view.engulfed;
-            let none = |m: &mut Square| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m));
-            let found: Vec<Square> = marks.extract_if(.., none).collect();
-            if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+        // What has swallowed the hero carries it over a portal.
+        let inside = g.state.view.engulfed;
+        // Of a run the squares on its way hold no portal either: it would have been taken through.
+        let ran = stood.filter(|_| !inside && !carried);
+        let ran = ran.map_or(Vec::new(), |from| crossed(from, at));
+        (stood, carried) = (Some(at), inside);
+        if !marks.is_empty() || !rest.is_empty() {
+            // It sees rock for what it is only from beside it: floor that is dark and out of sight is drawn blank as well, and of 244 open squares of
+            // an Earth 26 passed for rock and were never looked at.
+            let hidden = |s: &Square| {
+                let view = &g.state.view;
+                view.monsters.iter().any(|m| m.at == *s) || view.items.iter().any(|i| i.at == *s)
+            };
+            let rock = |s: &Square| level.is_some_and(|l| solid(l, *s) && !l.traps_may(*s)) && !hidden(s);
+            let sees = !g.state.hero.is(Conditions::BLIND);
+            let beside = at.around().map(|(_, s)| s).filter(|s| sees && rock(s));
+            let found = beside.chain([at]).filter(|_| !inside);
+            let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+            // Where one stands and is not taken through there is none.
+            if shared.here(&g.state) && !inside {
+                shared.portal = shared.portal.filter(|p| *p != at);
+            }
+            if let Some(bare) = shared.of(&g.state) {
                 bare.extend(found);
+                bare.extend(ran);
                 marks.retain(|m| !bare.contains(m));
                 rest.retain(|m| !bare.contains(m));
             }
+            // Those that come to help go for squares apart from each other.
+            helps |= marks.is_empty();
             if marks.is_empty() {
                 marks.append(&mut rest);
             }
         }
-        let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
-        let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
+        // Open ground comes first, and of rock what nobody has seen, three columns abreast.
+        let late = |m: &Square| match level {
+            Some(l) if !solid(l, *m) => 0,
+            Some(l) if l.traps_may(*m) => u8::from(m.x % 3 != 1),
+            _ => 2,
+        };
+        let apart = |m: &Square| if helps { (7 * m.cell() + 13 * t.index) % 5 } else { 0 };
+        let mark = marks.iter().copied();
+        let mark = mark.min_by_key(|m| (late(m), usize::from(at.dist(*m)) + apart(m), m.x, m.y));
         let seen = spotted(&g.state, t);
         let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
-        let rest = if seen.is_some() && g.state.ruleset.finds_gear {
-            0
-        } else {
-            marks.len() as u32
-        };
+        last = (!inside).then_some((at, to));
+        let rest = if seen.is_some() { 0 } else { marks.len() as u32 };
         t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
         // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
         // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
@@ -491,6 +542,13 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         left = Some(at);
         advance(g, to, g.state.way(&[]), idle).await?;
+    }
+    // One that went through by its one step to that square leaves word of it: nobody sees the portal itself.
+    if let Some((_, to)) = last.filter(|(at, to)| at.dist(*to) == 1) {
+        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        if shared.here(&t.before) && t.before.depth() == plane {
+            shared.portal = Some(to);
+        }
     }
     Ok(())
 }
