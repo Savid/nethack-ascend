@@ -402,6 +402,12 @@ impl Dungeon {
         let firsts: Vec<u8> = self.first_towers().collect();
         if let Some(named) = self.special("wizard1") {
             if firsts.contains(&named.level) {
+                // The other two lie right below it. Who came to one from further down saw its ladder first, and took that for the stairs up.
+                for (l, name) in (named.level + 1..).zip(["wizard2", "wizard3"]) {
+                    if self.level(place(l)).is_some_and(|l| l.special.is_empty()) && self.special(name).is_none() {
+                        self.names(place(l), name);
+                    }
+                }
                 return;
             }
             // More was seen since, and it is not that one.
@@ -1573,6 +1579,32 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hero who comes up to a level of the Wizard's Tower has seen none of its walls, and knows it by the first of the three.
+    #[test]
+    fn the_first_level_of_the_wizards_tower_tells_the_two_below_it() {
+        let mut dungeon = Dungeon::new("a dungeon".to_owned());
+        let place = |level: u8| Place::new(Branch::Gehennom, level);
+        for (level, name) in [(12, "wizard1"), (15, ""), (14, ""), (13, "")] {
+            let entry = Spot {
+                place: place(level),
+                at: Square::new(5, 5),
+            };
+            let depth = 26 + i16::from(level);
+            let mut new = Level::blank(entry, depth, format!("level {level}"));
+            new.special = name.to_owned();
+            dungeon.enter(place(level), depth);
+            dungeon.levels.insert(place(level), Arc::new(new));
+            dungeon.look(place(level), |_| {});
+        }
+        let named = |l: u8| dungeon.level(place(l)).map(|l| l.special.clone());
+        assert_eq!(
+            [12, 13, 14, 15].map(named),
+            ["wizard1", "wizard2", "wizard3", ""].map(|n| Some(n.to_owned()))
+        );
+        dungeon.stands(place(14), Square::new(36, 10), true);
+        assert_eq!(dungeon.level(place(14)).and_then(|l| l.up()), None);
+    }
 
     /// The ladder inside of the Wizard's Tower passed for the stairs up of its level, for a hero outside of it.
     #[test]
