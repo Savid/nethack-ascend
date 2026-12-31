@@ -239,7 +239,12 @@ async fn returns(g: &mut Game) -> Result<bool, Halt> {
         secrets: true,
         ..s.way(&[])
     };
-    let downs: Vec<Square> = level.stairs.iter().filter(|w| !w.up).map(|w| w.at).collect();
+    let downs: Vec<Square> = level
+        .stairs
+        .iter()
+        .filter(|w| !w.up && level.leads_on(w))
+        .map(|w| w.at)
+        .collect();
     let open = |to: &Square| *to == s.hero.at || route(level, s.hero.at, *to, &way).is_some();
     // There is one way down. Where it is told of more, one that it can walk to is looked at first.
     if let Some(near) = downs.iter().copied().find(open) {
