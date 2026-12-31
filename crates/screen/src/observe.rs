@@ -1067,7 +1067,12 @@ mod tests {
                 .map(|l| format!("{pad}{l}"))
                 .collect();
             let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-            map(&format!("{pad}{}", lines[0]), &rows, rows.len(), 38)
+            map(
+                &format!("{pad}{}", lines[0]),
+                &rows,
+                u8::try_from(rows.len()).unwrap(),
+                38,
+            )
         };
         let felt = "You try to feel what is lying here on the floor.--More--";
         let burned = room(
