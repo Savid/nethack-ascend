@@ -2272,7 +2272,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
     let Some(heard) = heard else {
         g.state.found.begged = turn;
-        return Ok(hungry && super::shape::renew(g).await?);
+        return Ok(hungry && super::shape::nourish(g).await?);
     };
     g.replay(heard.log).await?;
     if hungry {
@@ -2343,10 +2343,10 @@ pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
     let beset = s.hero.hunger < Hunger::Fainting && s.foes_in(near).next().is_some();
     let calm = !beset && !s.view.engulfed;
     let Some(l) = s.meal_here().and_then(|i| i.letter).filter(|_| calm) else {
-        // With nothing left to eat a charge feeds it, where it has others.
-        let more = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        // With nothing left to eat a charge feeds it, where it has others, and the last one too before it is dead of that.
+        let more = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.hero.hunger >= Hunger::Fainting;
         let feeds = calm && more && s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-        return Ok(feeds && super::shape::renew(g).await?);
+        return Ok(feeds && super::shape::nourish(g).await?);
     };
     eats(g, l).await
 }

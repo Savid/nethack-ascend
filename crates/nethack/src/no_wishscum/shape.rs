@@ -1515,6 +1515,20 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Feeds a hero that starves by a charge: with the ring that chooses as [`renew`] does, and without it as [`grow`]. A new hero alone is fed, and no
+/// other body (`polyself.c` `newman`). A thief had the ring of a Valkyrie on her way up, and she fainted for four minutes and some 25 lives with three
+/// charges in her pack. Says whether it is fed.
+pub async fn nourish(g: &mut Game) -> Result<bool, Halt> {
+    if renew(g).await? {
+        return Ok(true);
+    }
+    if g.copy || g.state.chooses() || !grow(g).await? {
+        return Ok(false);
+    }
+    g.state.found.ate = g.state.hero.turn;
+    Ok(true)
+}
+
 /// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
 /// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
 pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
