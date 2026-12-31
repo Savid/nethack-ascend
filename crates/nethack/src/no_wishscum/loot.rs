@@ -984,9 +984,11 @@ fn mighty(i: &Item) -> bool {
     i.kind == Kind::GAUNTLETS_OF_POWER
 }
 
-/// How many such pieces it holds, and what keeps magic off them.
+/// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three: without them it carries far less.
 pub fn light(s: &State) -> i64 {
-    s.pack.items.iter().filter(|i| lasts(i) || i.wards()).count() as i64
+    const MIGHTY: i64 = 3;
+    let held = s.pack.items.iter().filter(|i| lasts(i) || i.wards());
+    held.map(|i| if mighty(i) { MIGHTY } else { 1 }).sum()
 }
 
 /// Whether it is of that kind, though rust or fire has made it worth nothing till it is enchanted.
