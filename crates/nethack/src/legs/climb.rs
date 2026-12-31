@@ -58,6 +58,34 @@ pub fn entombed(s: &State) -> bool {
     s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
 }
 
+/// Steps out of the rock in a body that flies: over the next square it does so again (`hack.c` `spoteffects`), and `m` takes it there though that is
+/// water. A Monk that had lost wand and rings stood as a vampire in the rock beside Medusa's sea for two minutes and more. Says whether it did.
+pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let wings = matches!(
+        s.hero.form,
+        Some(Form::Vampire | Form::Flayer | Form::Air | Form::Titan)
+    );
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if !s.ruleset.finds_gear || !wings || !shown || s.hero.floats() || !entombed(s) {
+        return Ok(false);
+    }
+    let Some(level) = s.level() else { return Ok(false) };
+    let up = level.up().or_else(|| level.shores().first().copied());
+    let free = |q: Square| {
+        let open = matches!(level.terrain(q), Terrain::Floor | Terrain::Water);
+        open && level.trap(q).is_none() && s.monster_at(q).is_none()
+    };
+    let ways = s.hero.at.around().filter(|(_, q)| free(*q));
+    let Some((dir, _)) = ways.min_by_key(|(_, q)| up.map_or(0, |up| up.dist(*q))) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    g.keys(format!("m{}", dir.key())).await?;
+    tracing::info!(copy = g.copy, floats = g.state.hero.floats(), at = ?g.state.hero.at, said = ?g.state.view.messages, "out of the rock on wings");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
     let held: Vec<Square> = s.boulders();
@@ -270,7 +298,8 @@ pub fn soars(s: &State) -> bool {
         return false;
     };
     let at = s.hero.at;
-    let far = level.up().is_some_and(|up| up.dist(at) > FAR);
+    let up = level.up().or_else(|| level.shores().first().copied());
+    let far = up.is_some_and(|up| up.dist(at) > FAR);
     let solid = matches!(level.terrain(at), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
     let wet = |q: Square| level.terrain(q) == Terrain::Water;
     let shore = !solid && !wet(at) && at.around().any(|(_, q)| wet(q));
@@ -930,6 +959,9 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         g.keys("<").await?;
         // Asked on Dlvl 1.
         return g.answer("no return", "y").await.map(|_| ());
+    }
+    if t.idle == 0 && emerge(g).await? {
+        return Ok(());
     }
     // Thrown back too often, a copy with 48 potions for 47 levels ends a few short, on levels the hero fell through. The map she
     // kept for her copies has no other use by now.

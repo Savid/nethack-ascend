@@ -726,6 +726,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Arc::make_mut(&mut g.state.dungeon).knows_trap_doors(place);
     }
     let s = &g.state;
+    // And where Medusa's stairs up are.
+    if s.level().is_some_and(|l| l.shores().len() == 1) {
+        let place = s.hero.place;
+        Arc::make_mut(&mut g.state.dungeon).knows_shore(place);
+    }
+    if climb::emerge(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     let r = s.pack.relics();
     // Each takes a turn that no copy looked at: a Knight fresh from the high priest's altar was dead of it at each restore.
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
@@ -1467,7 +1476,7 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Where the stairs up of the Castle or of a demon lord's lair are by its own file (`castle.lua`, `juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any
+/// Where the stairs up of the Castle, of Medusa's level or of a demon lord's lair are by its own file (`castle.lua`, `medusa-3.lua`, `juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any
 /// player can read, as places to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
 fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     /// Those by which Juiblex's level passes for the swamp.
@@ -1477,6 +1486,17 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     let banks = level.banks();
     if !banks.is_empty() {
         return Some((Form::Xorn, banks.into_iter().flat_map(looks).collect()));
+    }
+    // From each of these squares it sees those about it.
+    const APART: u8 = 4;
+    let mut shores: Vec<Square> = Vec::new();
+    for q in level.shores() {
+        if shores.iter().all(|k| k.dist(q) > APART) {
+            shores.push(q);
+        }
+    }
+    if !shores.is_empty() {
+        return Some((Form::Vampire, shores));
     }
     if !s.in_gehennom() {
         return None;

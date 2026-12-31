@@ -542,6 +542,21 @@ impl Dungeon {
         });
     }
 
+    /// Takes in where the stairs up of Medusa's level are, where her map tells it.
+    pub fn knows_shore(&mut self, place: Place) {
+        self.look(place, |level| {
+            if let [at] = level.shores()[..] {
+                level.stairs.retain(|s| s.at != at);
+                level.stairs.push(Stairs {
+                    at,
+                    up: true,
+                    ladder: false,
+                    to: None,
+                });
+            }
+        });
+    }
+
     /// Takes in where a map showed the portal of a level that fades.
     pub fn portal(&mut self, place: Place, at: Square) {
         self.look(place, |level| {
@@ -1239,6 +1254,17 @@ impl Level {
         if left.is_empty() { ends } else { left }
     }
 
+    /// Where the stairs up of Medusa's level may be by her own four maps, while nobody knows them. On two of those they are always on one square, and on
+    /// two in one part at the end where a hero comes down (`medusa-3.lua`, `medusa-4.lua`).
+    pub fn shores(&self) -> Vec<Square> {
+        if self.special != "medusa" || self.up().is_some() {
+            return Vec::new();
+        }
+        let all = self.places("up");
+        let dark: Vec<Square> = all.iter().copied().filter(|q| !self.saw(q.cell())).collect();
+        if dark.is_empty() { all } else { dark }
+    }
+
     /// Where the Castle has trap doors by its own map that nobody has told the hero of yet.
     pub fn trap_doors(&self) -> Vec<Square> {
         if self.special != "castle" {
@@ -1647,6 +1673,41 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Monk with the Amulet knew them no more, and looked for them in all eight parts of a level that is mostly water, 126 times.
+    #[test]
+    fn medusas_stairs_up_are_where_her_maps_have_them() {
+        let place = Place::new(Branch::Doom, 23);
+        for (name, low, high) in [
+            ("medusa-1", (8, 15), (8, 15)),
+            ("medusa-2", (7, 10), (7, 10)),
+            ("medusa-3", (35, 2), (42, 8)),
+            ("medusa-4", (70, 1), (77, 20)),
+        ] {
+            let entry = Spot {
+                place,
+                at: Square::new(40, 10),
+            };
+            let mut level = Level::blank(entry, 23, "a level".to_owned());
+            level.special = "medusa".to_owned();
+            let laid = published::fitting(name, entry.at, |_| None)[0];
+            for i in 0..CELLS {
+                let is = laid.terrain(Square::of_cell(i));
+                if is != Some(Terrain::Stairs) {
+                    level.cells[i] = Cell::drawn(is);
+                }
+            }
+            let shores = level.shores();
+            let within = |q: &Square| (low.0..=high.0).contains(&q.x) && (low.1..=high.1).contains(&q.y);
+            assert!(!shores.is_empty() && shores.iter().all(within), "{name}: {shores:?}");
+            let mut dungeon = Dungeon::new("a dungeon".to_owned());
+            dungeon.enter(place, 23);
+            dungeon.levels.insert(place, Arc::new(level));
+            dungeon.knows_shore(place);
+            let up = dungeon.level(place).and_then(|l| l.up());
+            assert_eq!(up, (low == high).then(|| Square::new(low.0, low.1)), "{name}");
+        }
+    }
 
     /// A hero with the Amulet looked for the Castle's stairs up in all parts of its level, from the end where they never are, and fell through its trap
     /// doors ten times.
