@@ -637,6 +637,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     shape::unring(g).await?;
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
+        // It wishes, writes and zaps here for hundreds of turns before it comes to its meals: a Priest fainted among the Castle's soldiers with two rations
+        // in the pack.
+        let s = &g.state;
+        let eats = s.hero.hunger >= Hunger::Weak && s.view.prompt.is_none() && !s.view.engulfed;
+        if eats && loot::feed(g).await? {
+            return Ok(());
+        }
         if shape::mint(g).await? || shape::ring_up(g).await? || shape::freshen(g).await? || loot::hat(g).await? {
             return Ok(());
         }
