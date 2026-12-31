@@ -467,7 +467,10 @@ impl Eyes {
                 if let Some(p) = all.min_by_key(|p| p.chebyshev(was)) {
                     self.now.at = square(p);
                 }
-                if let Some(g) = self.levels.get_mut(&self.place).filter(|_| !self.now.swallowed) {
+                // Whoever is swallowed sees no ground. The walls about it were taken for the level's: a Priest had one before the door of the
+                // Castle's last tower.
+                let swallowed = self.now.swallowed || view.stomach();
+                if let Some(g) = self.levels.get_mut(&self.place).filter(|_| !swallowed) {
                     let mut news = News::default();
                     let g = Arc::make_mut(g);
                     g.observe(view, &mut news);
@@ -1032,8 +1035,41 @@ fn idle(message: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use nethack::state::State;
+    use screen::types::{Cell, Grid};
 
     use super::*;
+
+    /// A swallowed hero that is asked something is still in there. What is drawn around it was taken for walls, floor and two thrones.
+    #[test]
+    fn what_swallowed_the_hero_is_no_ground() {
+        let ask = "What do you want to zap? [a or ?*] ";
+        let land = |map: [&str; 3]| {
+            let mut grid = Grid::new();
+            let status = [
+                "Test the Aspirant         St:18 Dx:10 Co:16 In:9 Wi:18 Ch:7  Lawful",
+                "Dlvl:25 $:0 HP:94(94) Pw:30(30) AC:-6 Xp:14/21000 T:4900",
+            ];
+            let rows = [(0, 0, ask), (6, 16, map[0]), (7, 16, map[1]), (8, 16, map[2])];
+            for (y, x, text) in rows.into_iter().chain([(22, 0, status[0]), (23, 0, status[1])]) {
+                for (i, ch) in text.chars().enumerate() {
+                    grid.cells[y][x + i] = Cell { ch, ..Cell::BLANK };
+                }
+            }
+            let view = View::parse(&grid, Pos::new(0, ask.len() as u8));
+            assert_eq!(view.phase(), Phase::Item);
+            let place = Place::new(Branch::Doom, 25);
+            let mut eyes = Eyes::new(Memory::default(), true);
+            (eyes.place, eyes.open) = (place, true);
+            eyes.location = view.status.location.clone().expect("a level");
+            eyes.now.at = Square::new(18, 6);
+            eyes.levels.insert(place, Arc::new(Ground::new(place)));
+            let mut row = Row::new();
+            eyes.glance(&view, &mut row);
+            row.contains_key("land")
+        };
+        assert!(land(["---", ".@.", "---"]), "a hall");
+        assert!(!land(["/-\\", "|@|", "\\-/"]), "a stomach");
+    }
 
     /// What the program knew of a saved game comes back from its record. Three games played on without that were all lost.
     #[test]
