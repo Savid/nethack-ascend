@@ -1452,7 +1452,8 @@ impl State {
 
 /// Has copies find the vibrating square, as they make a map ([`trace`]): each makes what it lacks of the hero's paper, by his charge, and reads it. All
 /// that is but the copies', and what they saw is told. Of 67 heroes 17 made the scrolls themselves there, nearly all of scrolls of charging. Says
-/// whether one saw it.
+/// whether one saw it, or marks of which it is one, as a scroll that nobody knew to be cursed shows them: 1,400 copies of a Barbarian saw it among eleven,
+/// and told nothing.
 async fn traps_told(g: &mut Game, vain: u8) -> Result<bool, Halt> {
     /// The sets of those that have nothing to make.
     const READS: usize = 2;
@@ -1474,13 +1475,14 @@ async fn traps_told(g: &mut Game, vain: u8) -> Result<bool, Halt> {
     }
     let sets = if lacks == 0 { READS } else { SETS };
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
-    let (mut tried, mut died) = (0, 0);
+    let (mut tried, mut died, mut marked) = (0, 0, false);
     for n in 0..sets {
         let stacks = stacks.clone();
         let set = g.copies_from(n * COPIES, COPIES, "the square read", move |i, c| {
             let stacks = stacks.clone();
             Box::pin(async move {
                 c.copy = true;
+                c.state.found.marked = None;
                 if c.state.hero.form.is_none() {
                     shape::turn(c, Form::Lich).await?;
                 }
@@ -1498,21 +1500,25 @@ async fn traps_told(g: &mut Game, vain: u8) -> Result<bool, Halt> {
             tried += 1;
             died += usize::from(t.died());
             // What one saw counts whatever became of it.
-            if t.state.feels() {
+            if t.state.feels() || t.state.found.marked.is_some() {
                 return Verdict::Take;
             }
             let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
             *ends.entry(end.chars().take(80).collect()).or_default() += 1;
             Verdict::Never
         };
-        set.best(judge).await;
+        let best = set.best(judge).await;
         g.hear();
-        if g.state.feels() || 4 * died > 3 * tried {
+        if let Some(marks) = best.and_then(|t| t.state.found.marked.clone()) {
+            g.state.found.marked = Some(marks);
+            marked = true;
+        }
+        if g.state.feels() || marked || 4 * died > 3 * tried {
             break;
         }
     }
-    let found = g.state.feels();
-    tracing::info!(found, lacks, stacks = stacks.len(), tried, died, ?ends, text = %g.state.progress().summary, "copies read for the square");
+    let found = g.state.feels() || marked;
+    tracing::info!(found, marked, lacks, stacks = stacks.len(), tried, died, ?ends, text = %g.state.progress().summary, "copies read for the square");
     Ok(found)
 }
 
@@ -1581,9 +1587,11 @@ async fn senses(c: &mut Game, i: usize, new: Vec<char>) -> Result<bool, Halt> {
             if c.state.pack.letter(l).is_none() || own == Some(l) && !c.state.hero.is(Conditions::CONFUSED) {
                 continue;
             }
+            let gold = c.state.shown('$');
             c.keys(format!("r{l}")).await?;
+            let marks = look::marks_traps(&mut c.state, &gold);
             settle(c).await?;
-            if c.state.feels() {
+            if marks || c.state.feels() {
                 return Ok(true);
             }
         }
@@ -1599,11 +1607,13 @@ async fn senses(c: &mut Game, i: usize, new: Vec<char>) -> Result<bool, Halt> {
 pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
     const TRIES: usize = 8;
     let place = g.state.hero.place;
-    let ready = |s: &State| {
+    // To one that hallucinates every trap shows as some thing (`detect.c` `sense_trap`), and the scroll is spent.
+    let able = |s: &State| {
         let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-        let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
-        able && !s.feels() && s.dungeon.vibrating() == Some(s.hero.place)
+        let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::HALLUCINATING.0));
+        shown && sees && s.hero.form.is_none_or(Form::hands)
     };
+    let ready = |s: &State| able(s) && !s.feels() && s.dungeon.vibrating() == Some(s.hero.place);
     if ready(&g.state) {
         let vain = g
             .state
@@ -1621,9 +1631,7 @@ pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
     }
     for _ in 0..TRIES {
         let s = &g.state;
-        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-        let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
-        if !able || s.feels() || s.dungeon.vibrating() != Some(s.hero.place) {
+        if !ready(s) {
             break;
         }
         let holds = |kind| s.pack.find(|i| i.kind == kind && !i.cursed()).is_some();
