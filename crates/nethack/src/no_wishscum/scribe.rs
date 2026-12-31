@@ -814,7 +814,12 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if let Some((kind, ..)) = next {
         return ink::write(g, kind).await;
     }
-    if up { curse(g).await } else { Ok(false) }
+    // Before the ritual such a scroll is for the relics first: a Monk whose Bell was cursed read six of them for a potion, and did it at 304 s.
+    let ahead = booked && !s.invoked() && !s.pack.relics().amulet;
+    if up && (!ahead || s.cures() > cures) {
+        return curse(g).await;
+    }
+    Ok(false)
 }
 
 /// Has one map with it on the way up, by ink or by a zap at one sheet. Copies read it on each level, and the hero keeps it. 77 of 85 heroes took the
