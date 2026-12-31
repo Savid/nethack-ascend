@@ -180,6 +180,18 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
     let late = late(g);
     let s = &g.state;
     let slain = s.killed(Species::ORCUS).map(|k| k.at.place);
+    let down = s
+        .level()
+        .is_some_and(|l| l.stairs.iter().any(|w| !w.up && w.at == s.hero.at));
+    if slain == Some(s.hero.place) && down && s.view.prompt.is_none() && !s.view.engulfed {
+        // Among the shades of his town nobody lasts.
+        let turn = s.hero.turn;
+        g.keys(">").await?;
+        if g.state.hero.turn > turn {
+            return Ok(());
+        }
+    }
+    let s = &g.state;
     if slain.is_some() {
         // Either body has no hands to dig or read with, and lasts for hundreds of turns.
         let paws = matches!(s.hero.form, Some(Form::Dragon | Form::Cockatrice));
