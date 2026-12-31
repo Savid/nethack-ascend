@@ -2733,7 +2733,7 @@ pub async fn pry(g: &mut Game) -> Result<bool, Halt> {
     };
     if !holds(&g.state) {
         g.state.found.pried = Some(g.state.hero.turn);
-        return Box::pin(scribe::lifter(g)).await;
+        return Box::pin(super::scribe::lifter(g)).await;
     }
     if !g.state.spares_cure() {
         return Ok(false);
