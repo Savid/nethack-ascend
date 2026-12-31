@@ -104,7 +104,7 @@ impl State {
 
     /// Whether it has forgotten the spell it began with, which it did 20,000 turns into the game (`spell.c`): to cast one that is confuses nine
     /// in ten who try, for no paper and no ink.
-    fn forgets(&self) -> bool {
+    pub fn forgets(&self) -> bool {
         const KEEN: i64 = 20_000;
         let caster = [Role::Wizard, Role::Priest, Role::Healer, Role::Monk].contains(&self.hero.role);
         caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)

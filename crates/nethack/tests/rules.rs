@@ -1616,6 +1616,27 @@ fn armor_leaves_two_sheets_for_what_frees_a_relic() {
     assert_eq!(s.withholds(), 0, "those that charge are paper enough");
 }
 
+/// A Monk made armor of eight sheets, and had none left for what takes him down to the Book.
+#[test]
+fn armor_leaves_the_sheets_that_the_leaps_take() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    assert_eq!(s.leap_sheets(), 0, "before the Castle's wand");
+    s.reached.insert(Goal::Wand);
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 4, "one more of those, and three that confuse");
+    s.pack
+        .items
+        .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 2);
+    s.pack.items.push(item(Kind::SCR_CONFUSE_MONSTER, 1, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 1);
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
+    assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {

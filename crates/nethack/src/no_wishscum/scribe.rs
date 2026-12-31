@@ -250,6 +250,27 @@ impl State {
         self.reserve().saturating_sub(self.pack.sum(frees))
     }
 
+    /// The sheets that its leaps still take, which no armor gets: one to Vlad's Tower, one to the Wizard's and one from there to the vibrating square,
+    /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
+    /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
+    pub fn leap_sheets(&self) -> u32 {
+        let relics = self.pack.relics();
+        let leaps: u32 = match () {
+            () if self.invoked() || !self.reached.contains(&Goal::Wand) => 0,
+            () if relics.book => 1,
+            () if relics.candelabrum => 2,
+            () => 3,
+        };
+        // The Orb of Fate leaps for no scroll.
+        let orb = if self.pack.items.iter().any(Item::leaps) { 2 } else { 0 };
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
+        let left = leaps.saturating_sub(orb + cursed);
+        let daze = if self.forgets() { 0 } else { left.saturating_sub(dazes) };
+        left.saturating_sub(plain) + daze
+    }
+
     /// Whether it has the Book and no relic of it is cursed. What it needs from there on is charges: one swallows the high priest, and the
     /// Planes take four.
     fn booked(&self) -> bool {
@@ -866,7 +887,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
         true => {
             let relics = s.pack.relics();
-            let paper = s.pile() >= LEAST + s.withholds() || s.beyond() >= LEAST;
+            let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
             let spare =
                 whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
             // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
@@ -891,7 +912,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     }
     // On its way there ten stay unread, and are paper as before.
     let s = &g.state;
-    let n = s.pile().saturating_sub(if armed { s.withholds() } else { 0 });
+    let kept = if armed { s.withholds() + s.leap_sheets() } else { 0 };
+    let n = s.pile().saturating_sub(kept);
     if armed && n < LEAST {
         return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
     }
@@ -909,7 +931,7 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
     let sheet: Is = |i| i.sound() && i.kind != ARMOR;
     let own: Is = |i| i.sound() && i.kind == ARMOR;
     let is = match () {
-        () if s.pack.sum(sheet) > s.withholds() => sheet,
+        () if s.pack.sum(sheet) > s.withholds() + s.leap_sheets() => sheet,
         () if s.pack.sum(own) >= MANY => own,
         () => return Ok(false),
     };
