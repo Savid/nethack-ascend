@@ -182,7 +182,7 @@ impl State {
     /// The step away from a cockatrice beside it, which is half as fast, or from Juiblex, who is slower still.
     fn off(&self) -> Option<Dir> {
         let level = self.level()?;
-        let flees = |m: &&Monster| m.stones() || m.is(&[Species::JUIBLEX]) || self.leaves_pudding(m.at);
+        let flees = |m: &&Monster| m.stones() || m.is(&[Species::JUIBLEX]) || self.shuns(m.at);
         let from = self.foes_in(1).find(flees)?.at;
         let boulders = self.boulders();
         let free = |at: Square| {
@@ -523,7 +523,7 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             continue;
         }
         // Three steps from it are three turns in which it does nothing.
-        let leaves = c.state.foes_in(1).any(|m| c.state.leaves_pudding(m.at));
+        let leaves = c.state.foes_in(1).any(|m| c.state.shuns(m.at));
         if (index % 4 == 1 || leaves && index % 4 > 1)
             && let Some(dir) = c.state.off()
         {
@@ -554,7 +554,7 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             .foes_in(1)
             .filter(|m| !c.state.spare(m))
             // Some lay the iron down and strike it all the same.
-            .filter(|m| index.is_multiple_of(4) || !c.state.leaves_pudding(m.at))
+            .filter(|m| index.is_multiple_of(4) || !c.state.shuns(m.at))
             .filter_map(|m| Some((m.species.map_or(0, |s| s.info().hit), at.toward(m.at)?)))
             .collect();
         foes.retain(|(_, dir)| !vain.contains(dir));

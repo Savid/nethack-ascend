@@ -9,7 +9,7 @@ use futures::future::{BoxFuture, Either, select};
 
 use crate::conduct::Conduct;
 use crate::copies::{Harm, harms_between};
-use crate::data::{Class, Kind, Slot};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
@@ -23,7 +23,7 @@ use crate::proto::Request;
 use crate::proto::reply::Death;
 use crate::proto::request::WAIT;
 use crate::race::watch::Bare;
-use crate::state::State;
+use crate::state::{Prop, State};
 
 /// The most requests a copy plays on a level, and the most time it has from when its set was begun. Each blow stops the digging on
 /// the Plane of Earth: at 160 requests hale copies ended there well on their way, and a seat with room for one stood for 357 s.
@@ -342,6 +342,11 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
         if now.depth() < before.depth() {
             cost += 25 * now.foes_in(1).count() as i64;
+            // The touch of a shade holds it for up to ten turns (`uhitm.c` `mhitm_ad_plys`). Of sets that ended within two squares of one 78 in 100 were
+            // dead five seconds later, and 60 beside others.
+            if !now.has(Prop::FreeAction) {
+                cost += 50 * now.foes_in(2).filter(|m| m.is(&[Species::SHADE])).count() as i64;
+            }
         }
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
         cost += 4 * (hops(before) - hops(now)).max(0) + grounded;

@@ -230,10 +230,28 @@ impl State {
         at.is_some_and(|at| self.splits(at)) && !self.pack.wielded().is_some_and(Item::cursed)
     }
 
+    /// Whether its blows pass through the shade there: only silver strikes one, or what was made against the undead (`uhitm.c` `shade_miss`), and most
+    /// of its bodies strike with neither.
+    pub fn misses(&self, at: Square) -> bool {
+        let shade = self.monster_at(at).is_some_and(|m| m.is(&[Species::SHADE]));
+        let armed = matches!(self.hero.form, None | Some(Form::Titan | Form::Flayer));
+        let strikes = |i: &Item| {
+            ["silver ", "Grayswandir", "Sunsword"]
+                .iter()
+                .any(|n| i.name.contains(n))
+        };
+        self.ruleset.finds_gear && shade && !(armed && self.pack.wielded().is_some_and(strikes))
+    }
+
     /// Whether it does best to walk away from the pudding there, which is slower than a hero: it has iron in hand, or nothing at all in its own body.
     pub fn leaves_pudding(&self, at: Square) -> bool {
         let fists = self.pack.wielded().is_none() && self.hero.form.is_none() && !self.martial();
         self.splits(at) || fists && self.pudding(at)
+    }
+
+    /// Whether it does so from who stands there, a pudding or a shade that it strikes for nothing.
+    pub fn shuns(&self, at: Square) -> bool {
+        self.misses(at) || self.leaves_pudding(at)
     }
 
     /// How many blows in a row it is safe to strike in a direction. The reader strikes on while the square shows the same letter:
