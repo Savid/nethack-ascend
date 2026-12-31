@@ -560,16 +560,21 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     if !blinks(&c.state) {
         return Ok(false);
     }
-    for keys in slips(&c.state) {
+    let mut tried = Vec::new();
+    while let Some(keys) = slips(&c.state).into_iter().find(|k| !tried.contains(k)) {
         let turn = c.state.hero.turn;
-        c.keys(keys).await?;
+        c.keys(keys.clone()).await?;
+        tried.push(keys);
         let cursor = at.cursor_to(to);
         c.answer(WHERE, format!("@{cursor}.")).await?;
-        if c.state.hero.at != at || c.state.hero.turn > turn {
+        // Nobody tells it the charges of a wand. A Monk counted eleven in four, two were empty, and 249 of 256 copies gave up at the first of those.
+        let empty = c.state.view.messages.iter().any(|m| m.contains("Nothing happens"));
+        if c.state.hero.at != at || c.state.hero.turn > turn && !(empty && blinks(&c.state)) {
             break;
         }
     }
     let went = c.state.hero.at != at;
+    c.state.found.stayed = c.state.view.messages.first().filter(|_| !went).cloned();
     c.state.found.slips |= went;
     Ok(went)
 }
@@ -717,10 +722,11 @@ pub async fn land(
             let end = match t.out {
                 _ if t.died() => "died",
                 _ if there => "there",
-                Ok(()) => "elsewhere",
+                Ok(()) if s.found.slips => "elsewhere",
+                Ok(()) => s.found.stayed.as_deref().unwrap_or("stayed"),
                 Err(_) => "stopped",
             };
-            *ends.entry(end).or_insert(0u32) += 1;
+            *ends.entry(end.to_owned()).or_insert(0u32) += 1;
             if there && !t.died() && s.pack.relics().amulet == amulet {
                 Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64)
             } else {

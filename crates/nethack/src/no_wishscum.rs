@@ -287,6 +287,9 @@ pub struct Notes {
     /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
     #[serde(skip)]
     pub slips: bool,
+    /// What the game said as a copy last tried that and stood where it was.
+    #[serde(skip)]
+    pub stayed: Option<String>,
     #[serde(default)]
     pub rooted: bool,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
