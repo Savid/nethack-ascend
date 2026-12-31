@@ -801,6 +801,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
     let mut plain = false;
     let mut duds = 0;
+    // Whether any of them read a scroll, and whether the game asked one where to.
+    let (mut reads, mut asks) = (false, false);
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for n in 0..rounds {
         let rings = if n + 1 == rounds { Vec::new() } else { rings.clone() };
@@ -900,6 +902,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     .or_default() += 1;
                 // Read, it left them where they were.
                 let read = t.state.pack.count(Kind::SCR_TELEPORTATION) < had;
+                reads |= read;
+                asks |= matches!(t.out, Ok((true, _)));
                 plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
                 duds += usize::from(t.state.view.messages.iter().any(|m| m.contains("othing happens")));
                 let tengu = t.state.hero.form == Some(Form::Tengu);
@@ -936,6 +940,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     i.spe = 0;
                 }
             });
+        }
+        // Of what its level gave it a drain takes that away (`attrib.c`): a Wizard who had lost it so made 217 such sets in vain, in 92 of his 193 s.
+        let levels = matches!(g.state.hero.role, Role::Wizard | Role::Monk) && g.state.hero.xl < 17;
+        if levels && reads && !asks {
+            g.state.hero.own.remove(&Prop::TeleportControl);
         }
         // No scroll that is cursed does that but to one that is confused already.
         if plain && !g.state.hero.is(Conditions::ASTRAY) {

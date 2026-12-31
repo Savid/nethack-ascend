@@ -3005,3 +3005,13 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
         assert!(s.chooses());
     }
 }
+
+/// A drain under the 17th level takes back the teleport control that it gave a Wizard (`attrib.c` `adjabil`).
+#[test]
+fn a_drained_wizard_no_longer_says_where_a_leap_goes() {
+    let mut s = State::default();
+    s.take(says(1, "You feel controlled!"));
+    assert!(s.has(Prop::TeleportControl));
+    s.take(says(2, "Goodbye level 17.  You feel uncontrolled!"));
+    assert!(!s.has(Prop::TeleportControl));
+}
