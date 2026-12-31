@@ -768,6 +768,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    let (place, turn) = (s.hero.place, s.hero.turn);
+    if s.found.came.is_none_or(|c| c.0 != place) {
+        g.state.found.came = Some((place, turn));
+    }
+    let s = &g.state;
     // It has read where the Castle's trap doors are: an Archeologist who looked for the stairs up there as a xorn fell back to the Valley ten times.
     if s.level().is_some_and(|l| !l.trap_doors().is_empty()) {
         let place = s.hero.place;
