@@ -18,7 +18,7 @@ const UNHEARD: i64 = 640;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Favor {
-    /// Without what the Quest artifact adds. Where a deed costs Luck only at times, it is taken to have.
+    /// Without what the Quest artifact adds. Where a deed costs Luck only at times, it is taken to have, but for one that does so half the time.
     pub luck: i8,
     /// What Luck goes back to, a point at a time: a full moon gives one, Friday the 13th takes one.
     base: i8,
@@ -32,6 +32,9 @@ pub struct Favor {
     lit: bool,
     /// The turn it is counted to.
     turn: i64,
+    /// Whether the last deed that costs a point half the time was counted.
+    #[serde(default)]
+    half: bool,
 }
 
 impl Default for Favor {
@@ -44,6 +47,7 @@ impl Default for Favor {
             angry: false,
             lit: false,
             turn: 1,
+            half: false,
         }
     }
 }
@@ -86,6 +90,15 @@ impl Favor {
 
     pub(crate) fn fell(&mut self, by: i8) {
         self.luck = (self.luck - by).clamp(-10, 10);
+    }
+
+    /// A deed that costs a point half the time, as the death of a peaceful one does (`mon.c` `xkilled`): every other one is counted. An elven Ranger who
+    /// had killed ten about the Castle's gate was taken for one with a Luck of -10, waited for that to mend with the wand in hand, and had 0.
+    pub(super) fn halves(&mut self) {
+        self.half = !self.half;
+        if self.half {
+            self.fell(1);
+        }
     }
 
     pub(super) fn wished(&mut self, wishes: u32) {

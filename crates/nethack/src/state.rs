@@ -765,8 +765,8 @@ impl State {
         let cost = match species {
             s if s == info.leader => 20,
             _ if own => 5,
-            _ if self.around.peaceful(species, self.hero.at) => 1,
-            _ => 0,
+            _ if self.around.peaceful(species, self.hero.at) => return self.hero.favor.halves(),
+            _ => return,
         };
         self.hero.favor.fell(cost);
     }
