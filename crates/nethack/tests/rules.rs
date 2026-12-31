@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::Fared;
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
@@ -2328,6 +2329,19 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(climb::spares(&s), "where the Amulet was lifted");
     s.course.balked = 3;
     assert!(!climb::spares(&s), "where line after line comes to nothing");
+    s.course.balked = 0;
+    let mut spares = |sets: &[(bool, u64)]| {
+        s.course.doomed = 0;
+        for (lived, secs) in sets {
+            let took = Duration::from_secs(*secs);
+            s.course.fares(Fared { lived: *lived, took });
+        }
+        climb::spares(&s)
+    };
+    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
+    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
+    assert!(!spares(&[(false, 6)]), "after a long one");
+    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
     s.pack.items.clear();
     assert!(!climb::flees(&s), "with none left");
 }
