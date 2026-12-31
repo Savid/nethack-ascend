@@ -1557,6 +1557,12 @@ fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
     assert_eq!(down(&s), Some(Kind::WAN_STRIKING));
     s.pack.items.pop();
     assert_eq!(down(&s), Some(Kind::SHIELD_OF_REFLECTION), "the least of its armor");
+    let mut mighty = s.clone();
+    mighty.pack.items = vec![
+        item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Uncursed),
+        item(Kind::IRON_SHOES, 1, Bless::Uncursed),
+    ];
+    assert_eq!(down(&mighty), Some(Kind::IRON_SHOES), "its strength goes last");
     s.view.monsters = vec![Monster {
         species: Species::named("goblin"),
         name: "goblin".to_owned(),
