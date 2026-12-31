@@ -1803,6 +1803,22 @@ proptest! {
     }
 }
 
+/// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
+#[test]
+fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {
+    let mut s = State::default();
+    let candles = Item {
+        spe: 7,
+        ..item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![candles, item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    assert!(s.unready().is_none());
+    s.pack.items[1].bless = Bless::Cursed;
+    assert_eq!(s.unready().map(|w| w.kind), Some(Kind::SCR_REMOVE_CURSE));
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed));
+    assert!(s.unready().is_none());
+}
+
 /// Only words tell where a sword went. A Priest's was pulled to her feet by a whip, and she fought on above it with bare hands; a nymph
 /// who had a Rogue's fell to a ray, and he walked over it. Another's boots went the same way.
 #[test]
