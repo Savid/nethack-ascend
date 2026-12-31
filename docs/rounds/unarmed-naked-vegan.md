@@ -3,7 +3,7 @@
 
 [All rulesets](../rounds.md)
 
-**Where it stands: solved, by version 0.18.2.** It won 1,000 of 1,000 games in a row on 27 December 2026, each in less than two minutes. The newest release is 0.18.5, and no version after 0.18.2 has played such a count yet.
+**Where it stands: solved, by version 0.18.2.** It won 1,000 of 1,000 games in a row on 27 December 2026, each in less than two minutes. No version after that has played such a count yet. The newest release, 0.18.7, won all 100 of its games, the slowest in 23 s.
 
 Copies and wishes are allowed as in any%, but the hero never strikes a blow with a weapon, never puts on armor and eats nothing that comes from an animal. NetHack keeps count of all three itself, and a win counts only if its own log says that they were kept.
 
