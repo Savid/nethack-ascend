@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::{Harm, harms_between};
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
@@ -728,6 +729,21 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     }
     (s.hero.conditions, s.view.monsters) = (Conditions::IN_LAVA, Vec::new());
     assert_eq!(s.scrawl(3), None);
+}
+
+/// The Book is a book to the game, and no copy that the Wizard had robbed of it counted as worse for that.
+#[test]
+fn a_copy_that_lost_the_book_has_come_to_harm() {
+    let mut before = State::default();
+    before.pack.items = vec![item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    let mut after = before.clone();
+    assert_eq!(harms_between(&before, &after), []);
+    after.pack.items.clear();
+    let lost = Harm::Lost(Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(harms_between(&before, &after), [lost]);
+    // Once it was read it is only heavy.
+    after.hero.deeds.insert(Deed::Invoked);
+    assert_eq!(harms_between(&before, &after), []);
 }
 
 /// A cursed scroll of remove curse says what a sound one does, and then that it is gone. A hero took all it had for free of its curses then.
