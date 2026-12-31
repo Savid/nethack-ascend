@@ -2383,6 +2383,47 @@ fn a_hero_with_the_amulet_stands_still_for_less_long_above_gehennom() {
     assert_eq!(there(Branch::Gehennom), [false, false, true]);
 }
 
+/// Of 2,623 looks for the stairs up from about where copies had just looked in vain 86 found them.
+#[test]
+fn a_hero_goes_on_before_its_copies_look_again_from_about_there() {
+    let seen = |s: &mut State, turn, row: u8, squares: u8| {
+        let land: Vec<_> = (10..10 + squares)
+            .map(|x| format!("[{},{FLOOR}]", Square::new(x, row).cell()))
+            .collect();
+        let hero = r#"{"x":20,"y":8,"dn":1,"dl":18,"dep":45}"#;
+        s.take(view(turn, &format!(r#""hero":{hero},"land":[{}]"#, land.join(","))));
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    seen(&mut s, 5, 8, 30);
+    assert!(!s.looked_here(), "nobody has looked yet");
+    s.looks_in_vain();
+    let with = |change: &dyn Fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.looked_here()
+    };
+    assert!(with(&|_| {}));
+    assert!(with(&|s| s.hero.at = Square::new(29, 8)));
+    assert!(!with(&|s| s.hero.at = Square::new(30, 8)), "ten squares further on");
+    assert!(with(&|s| seen(s, 6, 9, 19)));
+    assert!(!with(&|s| seen(s, 6, 9, 20)), "it saw more of the level");
+    assert!(!with(&|s| s.hero.place = Place::new(Branch::Gehennom, 17)));
+    // The next life begins from a save that knows nothing of it.
+    let mut next = State::default();
+    seen(&mut next, 4, 8, 30);
+    assert!(!next.looked_here());
+    next.learns_from(&s);
+    let asked: Vec<bool> = (0..7).map(|_| next.looked_here()).collect();
+    assert_eq!(
+        asked,
+        [true, true, true, true, true, true, false],
+        "in the end other dice may do"
+    );
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {

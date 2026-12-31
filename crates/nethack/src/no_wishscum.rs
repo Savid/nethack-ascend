@@ -25,6 +25,7 @@ pub mod stroll;
 pub mod tower;
 pub mod trap;
 pub mod trek;
+pub mod vain;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -263,6 +264,9 @@ pub struct Notes {
     /// Whether it went on by itself last, and not by a look of its copies, on that level.
     #[serde(default)]
     pub walks: bool,
+    /// What came to nothing on the way up, in this life or the ones before it.
+    #[serde(default)]
+    pub vain: vain::Vain,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,
