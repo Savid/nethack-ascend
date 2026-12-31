@@ -1209,6 +1209,44 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     Ok(put)
 }
 
+/// Puts on all that it holds as it goes into the Valley, in a body that wears a suit and a cloak: of 63 heroes 16 came there with their cloak in the pack
+/// and 5 with what keeps magic off them, and 41 in 100 wore a suit where 62 had one.
+pub async fn clothe(g: &mut Game) -> Result<(), Halt> {
+    /// The rounds of copies, each of which may put on as many pieces as there are.
+    const ROUNDS: usize = 4;
+    let dresses = |s: &State| s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let bare = |i: &Item| i.slot().is_some_and(|s| g.state.pack.armor(s).is_none());
+    let idle = |i: &Item| !i.on() && !i.cursed() && i.ac() > 0 && !g.state.found.unfit.contains(&i.id) && bare(i);
+    if g.copy || !g.state.ruleset.finds_gear || !g.state.pack.items.iter().any(idle) {
+        return Ok(());
+    }
+    if !dresses(&g.state) {
+        super::shape::turn(g, Form::Lich).await?;
+    }
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if !shown || !dresses(s) {
+        return Ok(());
+    }
+    // A suit goes under the cloak.
+    let sound = |i: &Item| !i.cursed() && !i.on() && !s.found.unfit.contains(&i.id) && i.ac() > 0;
+    let suit = s.pack.items.iter().any(|i| i.slot() == Some(Slot::Suit) && sound(i));
+    let under = suit && s.pack.armor(Slot::Suit).is_none() && !s.martial() && !s.pressed(2);
+    let cloak = s.pack.armor(Slot::Cloak).filter(|c| under && !c.cursed());
+    if let Some(l) = cloak.and_then(|c| c.letter) {
+        g.keys(format!(r"T{l}\e")).await?;
+    }
+    for _ in 0..ROUNDS {
+        g.state.found.undressed = 0;
+        if !don(g).await? {
+            break;
+        }
+    }
+    let bare = g.state.bare_parts(&[]).len();
+    tracing::info!(bare, ac = g.state.hero.ac, form = ?g.state.hero.form, text = %g.state.progress().summary, "dressed for the Valley");
+    Ok(())
+}
+
 impl State {
     /// The keys that have its Quest's relic keep magic off it, after those that make room, where that takes more than to carry it: the Eyes and the
     /// Eye are worn, and the Sceptre is in hand, which does not begin the conflict that is in it. The Eye makes room for the Amulet of Yendor as what

@@ -456,7 +456,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
         ink::purge(g).await?;
     }
     let from = g.state.hero.place;
-    let mut shut = 0;
+    let (mut shut, mut dressed) = (0, false);
     for _ in 0..60 {
         let door = castle.at((DOORS[shut % DOORS.len()], 8));
         if g.state.hero.place != from {
@@ -486,12 +486,23 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
                 };
             }
             Gate::Up => open(g, castle).await?,
-            _ => trek::fall(g, door).await?,
+            _ => {
+                // The first step onto a door that it does not know of takes it down.
+                if !dressed && g.state.inside(castle) && !g.state.pressed(2) {
+                    dressed = true;
+                    loot::clothe(g).await?;
+                }
+                trek::fall(g, door).await?;
+            }
         }
         if g.state.hero.at == door {
-            // The dead of the Valley give it no time to take its armor off.
-            if g.state.chooses() {
-                shape::turn(g, Form::Xorn).await?;
+            // The dead of the Valley give it no time to put its armor on.
+            loot::clothe(g).await?;
+            if g.state.hero.place != from || g.state.hero.at != door {
+                continue;
+            }
+            if g.state.chooses() && g.state.hero.form.is_none() {
+                shape::turn(g, Form::Lich).await?;
             }
             // One that it knows of is stepped over till it is asked for.
             g.keys(">").await?;

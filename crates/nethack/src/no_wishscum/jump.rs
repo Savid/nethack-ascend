@@ -1000,6 +1000,10 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if went && (g.state.pack.relics().book || bowed) && g.state.hero.form == Some(Form::Tengu) {
         shape::turn(g, Form::Vampire).await?;
     }
+    // A tengu wears neither suit nor cloak.
+    if went && !g.state.pack.relics().candelabrum && g.state.at_special("valley") {
+        Box::pin(loot::clothe(g)).await?;
+    }
     Ok(went)
 }
 
