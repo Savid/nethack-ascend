@@ -182,6 +182,18 @@ impl Hero {
         (!gone).then(|| form.name())
     }
 
+    /// Whom a scroll of genocide is to end: what a blessed one is told, which takes a class, and what any other is, which takes a kind. After the
+    /// minotaurs come the master liches: of all kinds that may go and are no body of its own they end the most lines from the Candelabrum on, and
+    /// their spells take its armor. A blessed one leaves the liches be, as it becomes one itself, and takes the four-footed beasts.
+    pub fn dooms(&self) -> Option<(&'static str, &'static str)> {
+        let gone = |s: Species| self.genocided.contains(&s);
+        match () {
+            _ if !gone(Species::MINOTAUR) => Some(("H", "minotaur")),
+            _ if !gone(Species::MASTER_LICH) && !gone(Species::LEOCROTTA) => Some(("q", "master lich")),
+            _ => None,
+        }
+    }
+
     /// Whether it can hold and wear nothing of silver: a vampire cannot, nor can whoever a werebeast has bitten, and a lich can (`mondata.c`
     /// `hates_silver`).
     pub fn shuns_silver(&self) -> bool {

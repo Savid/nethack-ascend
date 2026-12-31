@@ -143,14 +143,14 @@ fn unwritten(g: &mut Game, kind: Kind, said: &[String]) {
 
 /// Reads the minotaurs out of the world, by a scroll of genocide that it holds or writes: they ended one line in three between the Castle
 /// and Vlad. A blessed one takes the giants with them. A cursed one sends some in, and so does what is written on cursed paper: a Knight read
-/// 567 such and died of them 767 times. So copies read first, each what it wrote on another paper. Says whether it read.
+/// 567 such and died of them 767 times. So copies read first, each what it wrote on another paper. A scroll that it holds once the minotaurs are
+/// gone ends others ([`Hero::dooms`](crate::state::Hero::dooms)): one hero in five carried such a one unread. Says whether it read.
 pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
     const KIND: Kind = Kind::SCR_GENOCIDE;
-    let gone = |s: &State| s.hero.genocided.contains(&Species::MINOTAUR);
-    // With the Candelabrum it leaps past the mazes, and that takes the ink.
-    let leaps = g.state.pack.relics().candelabrum;
+    let had = g.state.hero.genocided.len();
+    let gone = |s: &State| s.hero.genocided.len() > had;
     let astray = g.state.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
-    if leaps || g.copy || gone(&g.state) || g.state.view.prompt.is_some() || astray {
+    if g.copy || g.state.hero.dooms().is_none() || g.state.view.prompt.is_some() || astray {
         return Ok(false);
     }
     let held = g
@@ -158,8 +158,10 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind == KIND && !i.cursed())
         .and_then(|i| i.letter);
-    // On cursed paper alone it would send in more.
-    if held.is_none() && !(g.state.writes(KIND) && g.state.pack.items.iter().any(|i| i.blank() && !i.cursed())) {
+    // With the Candelabrum it leaps past the mazes, and that takes the ink. On cursed paper alone it would send in more.
+    let raging = !g.state.hero.genocided.contains(&Species::MINOTAUR);
+    let writes = raging && !g.state.pack.relics().candelabrum && g.state.writes(KIND);
+    if held.is_none() && !(writes && g.state.pack.items.iter().any(|i| i.blank() && !i.cursed())) {
         return Ok(false);
     }
     let (mut said, mut cursed) = (Vec::new(), Vec::new());
@@ -232,9 +234,12 @@ fn stained(g: &mut Game, kind: Kind, held: Option<char>, copies: &[usize]) -> bo
 
 /// Reads a scroll of genocide.
 pub async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
+    let Some((class, kind)) = c.state.hero.dooms() else {
+        return Ok(());
+    };
     c.keys(format!("r{scroll}")).await?;
-    if !c.answer("class of monsters", r"H\r").await? {
-        c.answer("type of monster", r"minotaur\r").await?;
+    if !c.answer("class of monsters", format!(r"{class}\r")).await? {
+        c.answer("type of monster", format!(r"{kind}\r")).await?;
     }
     if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
