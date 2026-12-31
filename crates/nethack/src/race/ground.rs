@@ -497,6 +497,9 @@ impl<'a> Record<'a> {
             let games = self.run.games.values();
             let told: BTreeSet<Place> = games.flat_map(|g| dungeon.recall(&g.state.dungeon)).collect();
             state.found.recalled += told.len() as u32;
+            // Nor does it go again where they waited for a sight in vain.
+            let games = self.run.games.values();
+            games.for_each(|g| state.found.sweep.learns(&g.state.found.sweep));
         }
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
