@@ -4519,12 +4519,11 @@ fn a_hero_teleports_out_of_a_crowd_on_the_hard_levels_of_its_quest() {
             stairs.cell(),
             u8::from(level == 6)
         );
-        s.take(view(5, &seen));
         s.hero.role = role;
+        s.take(view(5, &seen));
         s.reached.extend([Goal::Xl, Goal::Wand]);
         s.legs.quest.admitted = true;
         if level == 6 {
-            Arc::make_mut(&mut s.dungeon).names(Place::new(Branch::Quest, 6), &format!("{}-goal", role.code()));
             s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
         }
         s.view.monsters = (0..foes)
