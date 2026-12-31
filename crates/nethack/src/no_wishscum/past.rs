@@ -1590,7 +1590,7 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    fn walled(&self) -> bool {
+    pub fn walled(&self) -> bool {
         matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
     }
 
