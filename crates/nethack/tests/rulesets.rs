@@ -631,8 +631,9 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         // Elsewhere it is a whole one of the kind that she chose for where she is.
         (deep, 40, true, Some(Form::Titan), Worn::LEFT_RING, Some("titan")),
         (deep, 40, false, None, Worn::LEFT_RING, Some("arch-lich")),
-        // A zap asks the same, and whoever zapped says into what.
-        (plane(2), -2, true, None, Worn::default(), None),
+        // The one that chooses asks the same where somebody else changes her: a genetic engineer's touch, or a trap.
+        (plane(2), -2, true, None, Worn::default(), Some("air elemental")),
+        (deep, 40, true, Some(Form::Lich), Worn::default(), Some("arch-lich")),
     ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
@@ -656,14 +657,32 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
             "{place:?} {first}"
         );
     }
-    // Keys for anything else stop before the question, and do so only while the ring is on.
-    for (worn, stops) in [(Worn::LEFT_RING, true), (Worn::default(), false)] {
+    // Whoever zapped says into what.
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = hero(true, Bless::Uncursed, true, Worn::default());
+    s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+    let _ = block_on(g.answer("Become what kind of monster", r"purple worm\r"));
+    let world = machine.world.lock().expect("the world");
+    let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+    assert_eq!(first["keys"], r"purple worm\r");
+    drop(world);
+    // Keys for anything else stop before the question, and do so while either ring is on.
+    for (worn, control, stops) in [
+        (Worn::LEFT_RING, true, true),
+        (Worn::default(), true, true),
+        (Worn::default(), false, false),
+    ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
             copies: None,
             copy: false,
         });
-        let state = hero(true, Bless::Uncursed, true, worn);
+        let state = hero(true, Bless::Uncursed, control, worn);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
         let _ = block_on(g.keys(r"E-n ::\r\e"));
         let world = machine.world.lock().expect("the world");
