@@ -4750,6 +4750,13 @@ fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {
         });
     };
     assert_eq!(lich(&NO_WISHSCUM_OWN, mailed), (false, false));
+    // Before that body ends over a few HP of its own it takes a fresh one.
+    let ends = |hp, own| {
+        let mut s = changer(&NO_WISHSCUM_OWN);
+        (s.hero.form, s.hero.under, s.hero.hp) = (Some(Form::Lich), Some((own, 138)), hp);
+        s.gives_out()
+    };
+    assert!(ends(20, 5) && !ends(80, 5) && !ends(20, 120));
     // And hurt in its own body it rests before it goes on.
     let rests = |ruleset, hp, near: bool| {
         let mut s = changer(ruleset);
@@ -5211,8 +5218,10 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
             ..State::default()
         };
         (s.hero.role, s.hero.turn) = (role, turn);
-        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
-        s.hero.place = Place::new(Branch::Quest, if met { 5 } else { 3 });
+        (s.hero.hp, s.hero.hp_max) = (80, 80);
+        // It grew and dressed on the hunt, and by that its later saves are the better ones.
+        (s.hero.ac, s.hero.xl) = if met { (-20, 24) } else { (10, 20) };
+        s.hero.place = Place::new(Branch::Quest, 5);
         s.legs.quest.admitted = true;
         s.reached.insert(Goal::Wand);
         s.pack.items = vec![Item {

@@ -1028,6 +1028,19 @@ impl State {
         shown && own && means && deaf && (beaten || ill)
     }
 
+    /// Whether the body that saved it is about to give out among its foes, over less of its own HP than one round of theirs may take. The blow that ends it
+    /// leaves the hero there with those: a Barbarian had 2 to 8 of 166 so, and no copy of his lived to the next body.
+    pub fn gives_out(&self) -> bool {
+        const LOW: i32 = 35;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
+        let (hp, most) = self.hero.own_hp();
+        let thin = 100 * hp < 40 * most;
+        let tried = self.found.unsaved.is_some_and(|t| (t..t + 3).contains(&self.hero.turn));
+        let means = self.shifter().is_some() && self.has_say() && !tried;
+        self.stays() && shown && borrowed && thin && means && self.pressed(1) && self.hero.below(LOW)
+    }
+
     /// Whether it wears the scales or the mail of a dragon: without the ring that says into what every zap makes that dragon of it, and all else that it
     /// wears falls off (`polyself.c` `polyself`). An Archeologist who starved did so three times.
     pub fn scaled(&self) -> bool {
@@ -1384,6 +1397,14 @@ async fn recover(c: &mut Game, index: usize) -> Result<(), Halt> {
             break;
         }
     }
+    // One in seven that it does not know heals.
+    if index % 4 == 1 && c.state.hero.below(FIT) {
+        let new = |i: &&Item| i.kind.class() == Class::Potion && i.kind.is_unknown() && !i.name.contains("unpaid");
+        let all: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
+        if let Some(l) = all.get(index / 4 % all.len().max(1)) {
+            ends(drink_letter(c, *l).await)?;
+        }
+    }
     let mut cut = 0;
     while c.state.hero.below(FIT) && cut < CUTS {
         // With few HP the other rests gave up as soon as somebody came, and none of them came back with more.
@@ -1488,14 +1509,24 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
 
 /// Makes an arch-lich of a hero of its own body whose life would end, for as long as that lasts: all its armor stays on. Says whether it changed.
 pub async fn rescue(g: &mut Game) -> Result<bool, Halt> {
-    if g.copy || !g.state.perishes() {
+    let renews = g.state.gives_out();
+    if g.copy || !renews && !g.state.perishes() {
         return Ok(false);
     }
-    let (hp, charges) = (g.state.hero.hp, g.state.pack.charges(Kind::WAN_POLYMORPH));
-    let went = freely(g, |g| Box::pin(turn(g, Form::Lich))).await?;
+    let (hp, charges) = (g.state.hero.own_hp().0, g.state.pack.charges(Kind::WAN_POLYMORPH));
+    let went = freely(g, |g| {
+        Box::pin(async move {
+            if renews {
+                remake(g, Form::Lich).await
+            } else {
+                turn(g, Form::Lich).await
+            }
+        })
+    })
+    .await?;
     g.state.found.rescues = g.state.found.rescues.saturating_add(u8::from(went));
     g.state.found.unsaved = (!went).then_some(g.state.hero.turn);
-    tracing::info!(went, hp, charges, form = ?g.state.hero.form, ac = g.state.hero.ac, foes = %g.state.about(), text = %g.state.progress().summary, "another body, or it is dead");
+    tracing::info!(went, hp, renews, charges, form = ?g.state.hero.form, ac = g.state.hero.ac, foes = %g.state.about(), text = %g.state.progress().summary, "another body, or it is dead");
     Ok(went)
 }
 
@@ -1928,7 +1959,12 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
-    let most = if s.invoked() { 4 * COPIES } else { COPIES };
+    // Nor does one of its own body ask before its life is at stake: 98 of 185 times no copy out of 12 lived to it.
+    let most = if s.invoked() || s.ruleset.own_body {
+        4 * COPIES
+    } else {
+        COPIES
+    };
     // Whoever is struck gets no armor off, and what a second set of copies leaves on bursts. A Samurai whom a crowd met in the Valley
     // took no xorn's body for it, and died there twelve times.
     let bursts = chooses && form == Form::Xorn && s.pressed(1) && !s.invoked();
