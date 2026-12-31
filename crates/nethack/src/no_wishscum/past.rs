@@ -723,6 +723,31 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Asks the game whom it has seen the end of (`#vanquished`, which takes no turn), for one that covers its eyes from Medusa: blind it is told "You kill
+/// it!" and no name. A Barbarian zapped six death rays at what he felt beside her stairs, and stayed blindfolded for her for 200 s, with her dead.
+async fn recount(g: &mut Game) -> Result<(), Halt> {
+    const AGAIN: i64 = 20;
+    let s = &g.state;
+    let turn = s.hero.turn;
+    let lately = s.found.counted_dead.is_some_and(|t| t <= turn && turn < t + AGAIN);
+    let covered = s.folded().is_some() && s.minds_medusa() && climb::by_medusa(s);
+    if g.copy || !covered || lately || s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed {
+        return Ok(());
+    }
+    g.state.found.counted_dead = Some(turn);
+    g.keys(r"#vanquished\r").await?;
+    let view = &g.state.view;
+    // A list that ends in a prompt of its own is told line by line, and one that does not stands on the screen.
+    let lines = || view.messages.iter().flat_map(|m| m.lines()).chain(view.text.lines());
+    let dead = lines().any(|l| l.contains("anquished creatures")) && lines().any(|l| l.contains("Medusa"));
+    g.keys(r"\e").await?;
+    if dead {
+        g.state.slain(Species::MEDUSA);
+        tracing::info!(text = %g.state.progress().summary, "Medusa is dead, as the game counts them");
+    }
+    Ok(())
+}
+
 /// Covers its eyes on the stairs that lead up to Medusa, where nothing else keeps it from her gaze, and bares them once she is behind it. Says whether it
 /// did either.
 async fn veils(g: &mut Game) -> Result<bool, Halt> {
@@ -801,9 +826,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::emerge(g).await? {
         return Ok(true);
     }
+    recount(g).await?;
     // Before its eyes are covered, and after that too: a Barbarian stood blindfolded beside her for 46 s with six charges.
     if let Some(ray) = g.state.slays_medusa().filter(|_| !g.state.view.engulfed) {
         g.keys(ray).await?;
+        g.state.found.counted_dead = None;
+        recount(g).await?;
         tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
         return Ok(true);
     }

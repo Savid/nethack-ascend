@@ -244,6 +244,9 @@ pub struct Notes {
     /// The level that it climbs over with the Amulet, and the turn it came there.
     #[serde(default)]
     pub came: Option<(Place, i64)>,
+    /// The turn it last asked the game whom it has seen the end of.
+    #[serde(skip)]
+    pub counted_dead: Option<i64>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
