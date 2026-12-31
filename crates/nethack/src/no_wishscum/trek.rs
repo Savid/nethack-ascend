@@ -512,6 +512,17 @@ pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.pack.letter(l).is_none())
 }
 
+/// The same for one that came to nothing on the way to a square. Says whether it left the level.
+pub async fn rounds(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    if g.copy || g.state.view.engulfed || g.state.view.prompt.is_some() {
+        return Ok(false);
+    }
+    match Box::pin(round(g, Aim::At(to))).await {
+        Err(Halt::Stopped(_)) => Ok(false),
+        left => left,
+    }
+}
+
 /// Goes round by the level below, or by the one above where the floor is too hard: a fall lands anywhere. A few times for each level: a
 /// Monk who came up by the same stairs went round 60 times, two levels below Vlad's stairs. Says whether it left the level.
 async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
