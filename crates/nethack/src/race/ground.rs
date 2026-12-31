@@ -43,6 +43,8 @@ const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
 /// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
 const WORN: usize = 15;
+/// Games for one lack that make a point a dead end, and those in a row from it for what comes again.
+const TWICE: usize = 2;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
@@ -112,6 +114,9 @@ pub struct Record<'a> {
     fruitless: BTreeMap<(Place, i64), usize>,
     /// How many games began on the Astral Plane and ended badly.
     mobbed: usize,
+    /// The points that lead to nothing but an end that comes again ([`comes_again`]), and the most wishes that one of them has had granted.
+    shut: BTreeSet<PointId>,
+    wished: u32,
 }
 
 /// How good a point is, compared in order.
@@ -190,6 +195,18 @@ fn lack(line: &Line<State>) -> Option<&str> {
     }
 }
 
+/// Whether a game ended for what every other from the same save comes to as well: it stands where nothing leads out, or lacks what is gone for good. Other
+/// dice mend that no more than the last ones did: where two games in a row from one save had ended so, all 18 that followed did.
+fn comes_again(end: &End) -> bool {
+    const ENDS: [&str; 4] = [
+        "shut in for good",
+        "no way down from its level",
+        "robbed of the ring for its other bodies",
+        "robbed of the wand for its other bodies",
+    ];
+    matches!(end, End::Restore(why) if ENDS.contains(&why.as_str()))
+}
+
 impl<'a> Record<'a> {
     pub fn of(run: &'a Run) -> Record<'a> {
         let mut r = Record {
@@ -213,7 +230,11 @@ impl<'a> Record<'a> {
             futile: BTreeMap::new(),
             fruitless: BTreeMap::new(),
             mobbed: 0,
+            shut: BTreeSet::new(),
+            wished: 0,
         };
+        // How many games in a row from a point ended for what comes again.
+        let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
         // How high games came with the Amulet taken at each turn.
         let mut highest: BTreeMap<i64, i16> = BTreeMap::new();
         let mut lacked = BTreeSet::new();
@@ -265,6 +286,10 @@ impl<'a> Record<'a> {
             let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
                 let from = run.points.get(&point).map(|p| &p.state);
+                if let Some(end) = &g.end {
+                    let row = again.entry(point).or_default();
+                    *row = if comes_again(end) { *row + 1 } else { 0 };
+                }
                 // Whom it brought to a further plane it did all for that a save can.
                 let rises = from.is_some_and(|p| {
                     let planes = p.in_branch(Branch::Planes) && g.state.in_branch(Branch::Planes);
@@ -341,7 +366,26 @@ impl<'a> Record<'a> {
                 *r.crowd.entry(at).or_default() += 1;
             }
         }
+        // By their numbers those that a game made come after the one it began from.
+        for (id, p) in run.points.iter().filter(|(_, p)| p.state.ruleset.finds_gear) {
+            let own = again.get(id).is_some_and(|n| *n >= TWICE);
+            let made = run.games.get(&p.game).filter(|g| g.end.as_ref().is_some_and(comes_again));
+            let from = made.and_then(|g| match g.origin {
+                Origin::Restored { point, .. } => Some(point),
+                _ => None,
+            });
+            if own || from.is_some_and(|from| r.shut.contains(&from)) {
+                r.shut.insert(*id);
+                r.wished = r.wished.max(p.state.hero.wishes);
+            }
+        }
         r
+    }
+
+    /// Whether a point is left for any other: it leads to nothing but an end that comes again, or would give back a wish that such a one had been granted. An
+    /// Archeologist came up into a part of a maze that lava shuts off, and began 136 lives from saves of that, none from the levels above, for 330 s.
+    fn shut(&self, id: PointId, s: &State) -> bool {
+        self.shut.contains(&id) || s.hero.wishes < self.wished
     }
 
     /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.
@@ -417,7 +461,6 @@ impl<'a> Record<'a> {
     /// where two had ended for one such reason before, 9 came further than any had. The point's own game ended so, or one that began from it,
     /// and two did in all that had reached no more when they began.
     fn dead_end(&self, id: PointId, p: &Point<State>) -> bool {
-        const TWICE: usize = 2;
         let made = self.run.games.get(&p.game).and_then(lack);
         let goals = p.state.reached.len();
         self.lacks.iter().any(|(what, from)| {
@@ -543,7 +586,7 @@ impl<'a> Record<'a> {
             };
             let stock = stock + rid(p);
             return Worth {
-                vain: Reverse(self.hopeless(p) || p.misses_him() || self.beset(p)),
+                vain: Reverse(self.hopeless(p) || p.misses_him() || self.beset(p) || self.shut(id, p)),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
@@ -828,7 +871,8 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
             .any(|(id, p)| trip::own(trip, id, p) && ahead(p) && due(p));
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
-            .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()));
+            .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
+            .filter(|(id, p)| !record.shut(*id, &p.state));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
