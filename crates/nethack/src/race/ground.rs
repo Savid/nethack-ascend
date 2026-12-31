@@ -107,6 +107,10 @@ pub struct Record<'a> {
     /// The ends of games that began and ended without the Bell where it may be out of reach ([`State::may_miss_bell`]): in lava or water, and counted twice
     /// those that gave it up.
     bereft: usize,
+    /// The ends on the Quest of games that began after its nemesis was met, counted twice those that gave the Bell up, and the bodies that the last save from
+    /// before that holds.
+    hunted: usize,
+    fresh: u32,
     /// Whether some game did the ritual.
     rited: bool,
 }
@@ -202,6 +206,8 @@ impl<'a> Record<'a> {
             wished: 0,
             unpaid: 0,
             bereft: 0,
+            hunted: 0,
+            fresh: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
         };
         // How many games in a row from a point ended for what comes again.
@@ -252,6 +258,14 @@ impl<'a> Record<'a> {
                         Some(End::Restore(why)) if why.starts_with("the relic it hunts ") => 2,
                         Some(End::Died(how)) if how.contains("lava") || how.contains("drowned") => 1,
                         _ => 0,
+                    };
+                }
+                let met = |s: &State| s.hunts_bell();
+                if failed && met(&g.state) && run.points.get(&point).is_some_and(|p| met(&p.state)) {
+                    let gave_up = matches!(&g.end, Some(End::Restore(why)) if why.starts_with("the relic it hunts "));
+                    r.hunted += match gave_up {
+                        true => 2,
+                        false => usize::from(g.state.in_branch(Branch::Quest)),
                     };
                 }
                 if let Some(end) = &g.end {
@@ -323,6 +337,16 @@ impl<'a> Record<'a> {
                 r.wished = r.wished.max(p.state.hero.wishes);
             }
         }
+        // Those from before the Castle's wand hold less than it grants.
+        let before = |s: &State| {
+            let bell = s.reached.contains(&Goal::Bell) || s.pack.relics().bell;
+            s.reached.contains(&Goal::Wand) && !bell && !s.hunts_bell()
+        };
+        let last = r
+            .ready()
+            .filter(|(id, p)| before(&p.state) && !r.shut.contains(id))
+            .max_by_key(|(id, p)| (p.state.hero.turn, *id));
+        r.fresh = last.map_or(0, |(_, p)| p.state.bodies_held());
         r
     }
 
@@ -331,9 +355,14 @@ impl<'a> Record<'a> {
     ///
     /// So is one from after its nemesis fell or became another, once lives from such saves have come to nothing: a Priest began 14 from after he had made
     /// a lich of Nalzok, and none from the 20 s before, and a Monk eleven where Master Kaen lay by the lava.
+    ///
+    /// And so is one from after it met him with fewer bodies left than the last from before that holds: a Caveman followed his dragon over five levels of the
+    /// Quest with an empty wand, for 200 s and through 12 lives, where one with seven charges had the Bell in 8 s.
     fn shut(&self, id: PointId, s: &State) -> bool {
         const BEREFT: usize = 4;
-        self.shut.contains(&id) || s.hero.wishes < self.wished || self.bereft >= BEREFT && s.may_miss_bell()
+        let gone = self.bereft >= BEREFT && s.may_miss_bell();
+        let spent = self.hunted >= BEREFT && s.hunts_bell() && s.bodies_held() < self.fresh;
+        self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
     }
 
     /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.

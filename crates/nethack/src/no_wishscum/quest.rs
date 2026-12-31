@@ -289,6 +289,12 @@ impl State {
         self.ruleset.finds_gear && !self.homeward() && !self.reached.contains(&Goal::Bell) && gone
     }
 
+    /// Whether it has met its nemesis and still has to come by the Bell.
+    pub fn hunts_bell(&self) -> bool {
+        let met = self.sighting(self.hero.role.info().nemesis).is_some();
+        self.ruleset.finds_gear && met && !self.homeward() && !self.reached.contains(&Goal::Bell)
+    }
+
     fn stage(&self, deepest: u8, base: i64) -> i64 {
         const LEVEL: i64 = 4000;
         const FLED: i64 = 150;
