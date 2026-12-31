@@ -450,8 +450,22 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
         g.state.course.dice = owed.div_ceil(4);
         // Those come of that number for its copies, and it has no turn left for its own: a Priest with 3 HP among giant ants died of that move at the
         // beginning of each life, before a copy was made.
-        if g.state.near_death() {
+        // Nor with that few HP in Gehennom where nobody is near yet: a blast from afar ended 686 lives of a stunned Caveman so.
+        let own = g.state.hero.form.map_or(0, |_| g.state.hero.own_hp().0);
+        if g.state.near_death() || deep && g.state.hero.hp + own < 20 {
             return Ok(());
+        }
+        // Beside foes it is one step or blow at the most, and none in every other life: a Priest with 66 HP beside the Wizard made more of them in
+        // each, and after the 52nd none came to its copies.
+        let steps = u16::try_from(g.state.steps().len()).unwrap_or(1);
+        if g.state.pressed(3) && steps > 0 {
+            let nth = owed.div_ceil(4);
+            if nth.is_multiple_of(2) {
+                return Ok(());
+            }
+            // Three of them to a step (`dice.rs` `fidget`).
+            let one = 3 * (1 + nth / 2 % (steps - 1).max(1));
+            return crate::dice::fidget(g, one.into()).await;
         }
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
