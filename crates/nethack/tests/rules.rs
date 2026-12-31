@@ -1592,6 +1592,9 @@ fn the_last_ration_is_kept_for_the_valley() {
     assert_eq!((next(&s), s.parts(&s.pack.items[0]), s.has_food()), (None, 0, true));
     s.reached.insert(Goal::Valley);
     assert_eq!(next(&s), Some(Kind::FOOD_RATION), "what it was kept for");
+    // Of twelve that weigh on it with the Amulet two stay.
+    s.pack.items = vec![item(Kind::LEMBAS_WAFER, 12, Bless::Uncursed)];
+    assert_eq!(s.excess(&s.pack.items[0]), 10);
 }
 
 /// Copies of a way into the Castle that came out rusty counted as much as whole ones, and the armor was worn through at the wand.

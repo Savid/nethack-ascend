@@ -395,6 +395,18 @@ impl State {
         i.count - u32::from(self.ruleset.finds_gear && !below && last)
     }
 
+    /// How many of these go where its pack is too heavy, before all that weighs less: of its rations two stay as long as anything else but armor can go.
+    /// Two heroes with twelve wafers laid them all down to be a tengu with the Amulet, and one of them died in a faint.
+    pub fn excess(&self, i: &Item) -> u32 {
+        const STAY: u32 = 2;
+        let beyond = self.rations().saturating_sub(STAY).min(i.count);
+        if ration(i.kind) && self.sound(i) {
+            beyond
+        } else {
+            self.parts(i)
+        }
+    }
+
     /// The last ration, where it is all that there is to eat.
     fn last_ration(&self) -> Option<&Item> {
         let none = self.meal_here().is_none();
@@ -2262,7 +2274,7 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let needed = i.kind.digs() && digs < 2
                 || i.candle()
                 || food(i) && meals < 2
-                || s.parts(i) == 0
+                || s.excess(i) == 0
                 || pen
                 || gold
                 || tune;
@@ -2288,8 +2300,19 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             vain = !unload(g, &i).await?;
             continue;
         }
+        // The second ration goes before a piece of armor does.
+        let second = s.pack.items.iter().find(|i| ration(i.kind) && s.sound(i));
+        let second = second.filter(|_| s.rations() > 1 && heavy.is_none_or(lasts));
+        if let Some(l) = second.and_then(|i| i.letter) {
+            let had = s.pack.weight();
+            g.keys(format!(r"d1{l}\e")).await?;
+            if g.state.pack.weight() < had {
+                continue;
+            }
+            return Ok(false);
+        }
         let had = s.pack.weight();
-        let but_one = |i: &Item| s.parts(i).min(i.count - u32::from(food(i) && i.count == meals));
+        let but_one = |i: &Item| s.excess(i).min(i.count - u32::from(food(i) && i.count == meals));
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
@@ -2360,7 +2383,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
         (
             lasts(i) || i.wards(),
             mighty(i),
-            i.kind.class() == Class::Wand,
+            i.kind.class() == Class::Wand || s.excess(i) == 0,
             std::cmp::Reverse(i.weight()),
         )
     });
@@ -2369,6 +2392,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
         let count = match i.count {
             1 => String::new(),
             n if i.kind == Kind::GOLD_PIECE => (n - TOLL).to_string(),
+            _ if s.excess(i) > 0 => s.excess(i).to_string(),
             n => n.to_string(),
         };
         let frees = unwields(s, i);
