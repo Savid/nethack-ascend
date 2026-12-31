@@ -346,10 +346,10 @@ impl<'a> Record<'a> {
     }
 
     /// Whether a point on the way from the ritual to the Amulet is left for an older one that holds more. The way takes something to teleport by, and
-    /// another body for the high priest: without either it is left at once, and without one of them after two games that came to nothing. In 204
-    /// recorded games with the ritual 194 lives began from saves with neither, for 1,654 s, and none had the Amulet. Of the third and later ones from
-    /// saves with bodies and no teleport 2 of 123 had it, one in 677 s. A Monk with two teleports and no body began eight in 360 s. Heroes who went back
-    /// to before the ritual had it once in 97 s, by a save that was some seconds older.
+    /// another body for the high priest: without either it is left at once, and without one of them after two games that came to nothing. In 213
+    /// recorded games with the ritual 194 lives began from saves with neither, for 1,655 s, and none had the Amulet. Of the third and later ones from
+    /// saves with bodies alone 3 of 146 had it, one in 525 s, and with a teleport alone 1 of 21, in 300 s: copies of a Monk came into the temple and
+    /// none had it off the high priest. With both it is one in 90 s, as for heroes who went back to before the ritual. That save is some seconds older.
     fn barren(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
         let relics = p.pack.relics();
