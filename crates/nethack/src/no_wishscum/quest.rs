@@ -814,6 +814,17 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         if g.state.hero.turn > turn {
             return Ok(());
         }
+        // A cursed suit stays on, and is most of what it weighs. A xorn's body bursts that, and goes through the rock itself: a Caveman stood between two
+        // boulders for 188 s, his pick-axe kept from his hand by a cursed club.
+        let mailed = g.state.pack.armor(Slot::Suit).is_some() && g.state.pack.weight() > SLIM;
+        if mailed && g.state.chooses() {
+            // It gets nowhere with that on, whatever the last leg gained ([`State::bares`]).
+            g.state.found.slow = g.state.found.slow.max(2);
+        }
+        if mailed && g.state.chooses() && shape::turn(g, Form::Xorn).await? {
+            tracing::info!(weight = g.state.pack.weight(), text = %g.state.progress().summary, "out of the suit that keeps it from a gap");
+            return Ok(());
+        }
     }
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
