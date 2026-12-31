@@ -1124,7 +1124,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     };
     g.replay(best.log).await?;
-    g.state.found.undressed = 0;
+    (g.state.found.undressed, g.state.found.penned) = (0, None);
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, turns = h.turn - begun, hp = h.hp, ac = h.ac, own = h.own_hp().0, molts = g.state.found.molts, hunger = ?h.hunger, text = %g.state.progress().summary, "a body by the ring");
     Ok(true)
@@ -1405,7 +1405,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
-    let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40));
+    let penned = s.found.penned == Some(s.hero.place);
+    let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40)) && !penned;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
     }
@@ -1483,7 +1484,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
-    g.state.found.undressed = 0;
+    (g.state.found.undressed, g.state.found.penned) = (0, None);
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
     Ok(true)
