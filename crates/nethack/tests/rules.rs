@@ -1054,6 +1054,33 @@ fn a_line_knows_what_another_saw_of_its_level() {
     assert!(sees(&saved));
 }
 
+/// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
+#[test]
+fn stairs_that_are_none_are_told_of_no_more() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let at = Square::new(40, 10);
+    let mut saved = State::default();
+    let here = Square::new(30, 10).cell();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
+    ));
+    let mut other = saved.clone();
+    other.take(view(6, &format!(r#""ways":[{{"i":{},"up":1}}]"#, at.cell())));
+    let knows = |s: &State| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
+    assert!(knows(&other) && !knows(&saved));
+    let mut stood = other.clone();
+    Arc::make_mut(&mut stood.dungeon).no_stairs(Place::new(Branch::Gehennom, 8), at);
+    assert!(!knows(&stood));
+    for lines in [vec![&other], vec![&other, &stood], vec![&stood, &other]] {
+        let mut next = saved.clone();
+        for line in &lines {
+            Arc::make_mut(&mut next.dungeon).recall(&line.dungeon);
+        }
+        assert_eq!(knows(&next), lines.len() == 1);
+    }
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]
