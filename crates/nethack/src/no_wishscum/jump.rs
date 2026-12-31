@@ -784,6 +784,18 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
     }
+    // What fell off it here would stay behind: an Archeologist leapt to the Valley half a second after one vain try, and left speed boots, gloves, a
+    // helm, a cloak and a shield on the level that he came from.
+    const SEEKS: usize = 3;
+    for _ in 0..SEEKS {
+        if g.copy || g.state.pressed(1) || !g.state.nears_shed() {
+            break;
+        }
+        g.state.found.undressed = 0;
+        if Box::pin(shape::fetch(g)).await? {
+            break;
+        }
+    }
     while g.state.obeyed().is_none()
         && let Some(kind) = g.state.unwritten()
     {
