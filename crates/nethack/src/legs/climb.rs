@@ -348,7 +348,10 @@ fn left(s: &State, to: Square) -> u32 {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    /// The most rays of one copy.
+    const LULLS: usize = 4;
     let (mut from, mut blown, mut changed, mut hops, mut dazed) = (g.state.depth(), 0, false, 0, false);
+    let mut lulls = 0;
     let begun = g.state.hero.turn;
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
@@ -408,6 +411,13 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             continue;
         }
         if regain(g, t.idle).await? || t.index % 2 == 1 && flee::scare(g, &mut blown).await? {
+            continue;
+        }
+        // A Valkyrie died beside crowds with eight charges of sleep: only fights zapped, and most sets of the climb are walks.
+        let zaps = g.copy && g.state.ruleset.finds_gear && t.index % 4 == 2 && lulls < LULLS;
+        let hands = g.state.hero.form.is_none_or(Form::hands);
+        if zaps && hands && up != Some(g.state.hero.at) && flee::lull(g, t.index / 4 + lulls).await? {
+            lulls += 1;
             continue;
         }
         by_stairs(g, t).await?;

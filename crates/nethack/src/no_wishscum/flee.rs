@@ -395,9 +395,25 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && (i.kind != Kind::WAN_STRIKING || i.spe > SPARED)
             && s.granter().is_none_or(|w| w.id != i.id)
     };
+    // One copy in four zaps, each another wand, so those that lie behind the eighth were never tried: a Barbarian's sleep and death were the 14th
+    // and 15th that he had.
+    let rank = |i: &&Item| match i.kind {
+        Kind::WAN_SLEEP | Kind::WAN_DEATH => 0,
+        Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_MAGIC_MISSILE | Kind::WAN_LIGHTNING => 1,
+        Kind::WAN_LIGHT
+        | Kind::WAN_ENLIGHTENMENT
+        | Kind::WAN_SECRET_DOOR_DETECTION
+        | Kind::WAN_PROBING
+        | Kind::WAN_LOCKING
+        | Kind::WAN_NOTHING
+        | Kind::WAN_SPEED_MONSTER
+        | Kind::WAN_MAKE_INVISIBLE => 3,
+        _ => 2,
+    };
     let of = |fit: &dyn Fn(&Item) -> bool| {
-        let all = s.pack.items.iter().filter(good).filter(|i| fit(i));
-        all.filter_map(|i| i.letter).collect()
+        let mut all: Vec<&Item> = s.pack.items.iter().filter(good).filter(|i| fit(i)).collect();
+        all.sort_by_key(rank);
+        all.into_iter().filter_map(|i| i.letter).collect()
     };
     // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
     // blow of it would break the bridge that a tune lets down and shuts. Past the Castle it is for the hidden doors of the Sanctum.

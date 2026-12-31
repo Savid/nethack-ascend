@@ -14,13 +14,17 @@ use nethack::geom::{Branch, COLS, Place, Square};
 use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
+use nethack::legs::climb;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
+use nethack::no_wishscum::flee;
 use nethack::no_wishscum::ready::Part;
 use nethack::play::{Game, Halt};
-use nethack::proto::Request;
+use nethack::proto::reply::{Monster, Mood, Status};
+use nethack::proto::{Request, Row};
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::scout::Trail;
 use nethack::state::{Bless, Deed, Form, Item, State, Worn};
 use serde_json::{Value, json};
 
@@ -1053,6 +1057,92 @@ fn a_wish_of_a_wand_she_did_not_know_is_declined() {
         let world = machine.world.lock().expect("the world");
         let first: Value = serde_json::from_str(world.asked.first().expect("an answer")).expect("a request");
         assert_eq!(first["keys"].as_str() == Some(r"nothing\r"), declines, "{first}");
+    }
+}
+
+/// A hero in Gehennom with a jackal beside it, and with these things, lettered from `a`. Wands have four charges.
+fn armed(things: &[Kind]) -> (Arc<Fake>, State) {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let land: Vec<_> = (10..20u8).map(|x| json!([Square::new(x, 8).cell(), FLOOR])).collect();
+    let hero = json!({"x": 12, "y": 8, "dn": 1, "dl": 9, "dep": 35});
+    let row = json!({"t": 1, "whole": 1, "land": land, "hero": hero}).to_string();
+    s.take(Row::read(format!(r#"{{"k":"view",{}"#, &row[1..]).as_bytes()).expect("a row"));
+    (s.hero.hp, s.hero.hp_max) = (16, 16);
+    s.view.status = Some(Status::default());
+    s.view.monsters.push(Monster {
+        species: Species::named("jackal"),
+        name: "jackal".to_owned(),
+        glyph: 'd',
+        at: Square::new(13, 8),
+        mood: Mood::Hostile,
+        still: false,
+    });
+    for (n, kind) in (0u8..).zip(things) {
+        s.pack.items.push(Item {
+            id: 10 + u32::from(n),
+            letter: Some(char::from(b'a' + n)),
+            kind: *kind,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 4,
+            eroded: 0,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Default::default(),
+            name: "a thing".to_owned(),
+            contents: Vec::new(),
+        });
+    }
+    (machine, s)
+}
+
+/// The keys of the first request that this world had.
+fn first_keys(machine: &Fake) -> Option<String> {
+    let world = machine.world.lock().expect("the world");
+    let first: Value = serde_json::from_str(world.asked.first()?).expect("a request");
+    first["keys"].as_str().map(str::to_owned)
+}
+
+/// Copies of a fight zap one wand each, and few of them do. A hero with twenty wands had sleep and death behind those that harm nobody.
+#[test]
+fn a_fight_tries_the_rays_before_the_other_wands() {
+    let wands = [
+        Kind::WAN_LIGHT,
+        Kind::WAN_SLOW_MONSTER,
+        Kind::WAN_NOTHING,
+        Kind::WAN_COLD,
+        Kind::WAN_DEATH,
+        Kind::WAN_SLEEP,
+    ];
+    for (nth, keys) in ["ze", "zf", "zd", "zb", "za", "zc", "ze"].into_iter().enumerate() {
+        let (machine, s) = armed(&wands);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(flee::zap(&mut g, nth));
+        assert_eq!(first_keys(&machine).as_deref(), Some(keys), "the {nth}th");
+    }
+}
+
+/// Most copies of the climb walk to the stairs up, and none of those zapped at who stood in the way.
+#[test]
+fn a_copy_that_walks_up_with_the_amulet_zaps_sleep_at_who_is_beside_it() {
+    for (index, zaps) in [(2, true), (3, false)] {
+        let (machine, s) = armed(&[Kind::WAN_SLEEP, Kind::AMULET_OF_YENDOR]);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        g.copy = true;
+        let mut t = Trail::of(&g, index);
+        let _ = block_on(climb::to_top(&mut g, &mut t));
+        assert_eq!(first_keys(&machine).as_deref() == Some("zal"), zaps, "copy {index}");
     }
 }
 
