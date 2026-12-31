@@ -293,6 +293,15 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     if loose {
         return land(g).await;
     }
+    // Under more than a burden nobody kicks (`dokick.c`): a wand opens it, or what it digs with.
+    if locked && s.ruleset.finds_gear && s.hero.load > Load::Burdened {
+        if let Some(wand) = s.breaker(true) {
+            return g.keys(format!("z{wand}{}", dir.key())).await;
+        }
+        if let Some(pick) = pick {
+            return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
+        }
+    }
     if locked {
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
