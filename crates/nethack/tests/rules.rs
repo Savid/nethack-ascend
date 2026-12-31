@@ -1729,6 +1729,48 @@ fn a_hero_who_comes_into_the_quest_too_soon_leaves_it() {
     assert_ne!(nethack::call::next(&s, None), Decision::Play(Move::Leave));
 }
 
+/// A Priest that knew the stairs down on a level of its Quest killed there for minutes, as each of those was worth more than the steps to them.
+#[test]
+fn kills_count_for_nothing_where_the_stairs_down_of_the_quest_are_known() {
+    let stood = |stairs: bool| {
+        let land: Vec<String> = (5..40).map(|x| format!("[{},19]", Square::new(x, 8).cell())).collect();
+        let way = format!(r#"{{"i":{},"up":0}}"#, Square::new(39, 8).cell());
+        let ways = if stairs { way } else { String::new() };
+        let hero = r#"{"x":10,"y":8,"dn":3,"dl":2,"dep":17}"#;
+        let row = view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}],"ways":[{ways}]"#, land.join(",")),
+        );
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![row],
+        });
+        s.reached.extend([Goal::Xl, Goal::Wand]);
+        s.legs.quest.admitted = true;
+        s
+    };
+    let kills = |from: &State| {
+        let mut s = from.clone();
+        s.kills.extend([1, 2, 3].map(|turn| Kill {
+            species: Species::SHADE,
+            turn,
+            at: Spot {
+                place: s.hero.place,
+                at: s.hero.at,
+            },
+        }));
+        s.idle_kills(from)
+    };
+    assert_eq!(stood(true).hero.place, Place::new(Branch::Quest, 2));
+    assert_eq!(kills(&stood(true)), 120);
+    assert_eq!(kills(&stood(false)), 0, "while it looks for them");
+}
+
 /// A line that got no further went on from a save beside a jabberwock: 362 lines died there one after another, and each began the wait anew.
 /// And a line with the Candelabrum went back to a save from before it.
 #[test]

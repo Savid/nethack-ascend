@@ -581,6 +581,14 @@ impl State {
         !way.floats && !way.phases && !leads(false) && leads(true)
     }
 
+    /// What it killed since `from` that a leg begun there counts for nothing, as its stairs down are known: whoever has yet to grow for its leader is not
+    /// after those ([`Aim::Siege`]). A kill is worth 40 and a step 10, and a Priest turned some 600 undead in five minutes and never went down.
+    pub fn idle_kills(&self, from: &State) -> i64 {
+        let known = matches!(from.aim(), Some(Aim::Down(_)));
+        let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
+        if known { KILL * kills } else { 0 }
+    }
+
     /// What it is worse off by than one that is whole and has nothing about it.
     fn ails(&self) -> i64 {
         let h = &self.hero;
@@ -597,7 +605,7 @@ impl State {
         let each = if self.chooses() { 200 } else { 60 };
         let bodies = each * i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
         90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - bodies + hurt + self.risk()
-            - 40 * self.kills.len() as i64
+            - KILL * self.kills.len() as i64
             + if ill { 600 } else { 0 }
             + if asked { 3000 } else { 0 }
     }
@@ -1182,6 +1190,9 @@ struct Mark {
     steps: usize,
 }
 
+/// What a kill counts in how a copy fares, where the way to the stairs is worth 10 a step.
+const KILL: i64 = 40;
+
 /// What a copy has lost of its gear counts against it. Its armor class and Luck are counted by themselves.
 fn lost(from: &State, now: &State) -> i64 {
     /// A scroll of charging. In 11 of 710 sets the hero went on as a copy that had lost some there, up to seven at once, and nothing told of it.
@@ -1229,7 +1240,7 @@ async fn pursue(
         let fights = c.state.foe() == who && !c.state.homeward();
         Mark {
             turn,
-            worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state)
+            worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state) - c.state.idle_kills(&first)
                 + if fights { 1000 * hurt.min(hale) / hale } else { 0 },
             steps: c.log().len(),
         }
