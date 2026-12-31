@@ -1839,6 +1839,28 @@ fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
     assert!(!with(boots), "its boots do that");
 }
 
+/// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
+#[test]
+fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![wand(8), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!((s.body_floor(), s.affords()), (24, false), "a zap would leave it 23");
+    s.pack.items[0] = wand(9);
+    assert!(s.affords());
+    s.pack.items[0] = wand(8);
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!((s.body_floor(), s.affords()), (13, true));
+}
+
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
 #[test]
 fn a_helm_of_opposite_alignment_shuts_the_quest() {
@@ -1997,6 +2019,10 @@ fn ink_goes_into_the_armor_before_the_valley() {
             worn: Worn(4),
             spe: 3,
             ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+        Item {
+            spe: 14,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
         },
     ];
     assert!(!s.inks_armor(), "nothing to write on");
@@ -3651,6 +3677,10 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         },
     ];
     assert_eq!((s.frail(), s.tempers()), (2, true));
+    // Points come first: the pieces under +3 take five of six.
+    s.pack.items.push(item(Kind::SCR_ENCHANT_ARMOR, 6, Bless::Uncursed));
+    assert_eq!((s.low_pieces(), s.spare_scrolls()), (5, 1));
+    s.pack.items.pop();
     // A scroll that confuses does nothing to a man in his own body.
     s.hero.form = None;
     assert!(!s.tempers());

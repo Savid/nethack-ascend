@@ -29,6 +29,8 @@ use crate::text::Conditions;
 const LEAST: u32 = 2;
 /// What it brings each piece of its armor to before the Valley: at five the next goes up in smoke four times in five.
 const BEST: i16 = 5;
+/// The charges that a scroll gives a wand of polymorph, or nearly.
+const EACH_FILL: u32 = 8;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
@@ -267,12 +269,33 @@ impl State {
         self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
     }
 
-    /// Whether it has bodies enough to zap at its paper for anything but more of them. Those that made none of it armor came to the Valley with 21 in the
-    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least.
-    fn affords(&self) -> bool {
-        const KEPT: u32 = 16;
-        const FILL: u32 = 6;
-        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+    /// The bodies, a charge each and eight for a scroll that charges, that armor leaves it. Of 527 heroes in the Valley 246 of the 325 with 21 or more
+    /// took the Amulet, and 45 of the 95 with 12 or fewer. At the Book it was 233 of 258 with 13 or more, and 103 of 174 with fewer, with both rings of
+    /// polymorph as well as without. The way to the Bell takes eight, and the one from there to the Valley a few.
+    pub fn body_floor(&self) -> u32 {
+        const QUEST: u32 = 29;
+        const CASTLE: u32 = 24;
+        const VALLEY: u32 = 21;
+        const BOOK: u32 = 13;
+        match () {
+            () if self.pack.relics().book => BOOK,
+            () if self.in_gehennom() => VALLEY,
+            () if self.lacks_bell() => QUEST,
+            () => CASTLE,
+        }
+    }
+
+    /// Whether one more zap leaves it those: only then is its paper for anything but more of them.
+    pub fn affords(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        self.fills() > 0 && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
+    }
+
+    /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
+    pub fn low_pieces(&self) -> u32 {
+        const LOW: i16 = 3;
+        let low = |i: &&Item| i.on() && loot::clings(i) && i.spe < LOW;
+        self.pack.items.iter().filter(low).count() as u32
     }
 
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
@@ -1079,7 +1102,7 @@ impl State {
         let short = |i: &Item| i.on() && loot::clings(i) && i.spe < BEST;
         let unread = |i: &Item| i.kind == KIND && !i.cursed();
         let kept = self.leap_sheets() + LEAST.saturating_sub(self.fills());
-        let due = self.gears_up() && bound && self.inks(KIND) && self.pile() > kept;
+        let due = self.gears_up() && bound && self.affords() && self.inks(KIND) && self.pile() > kept;
         due && self.pack.items.iter().any(short) && !self.pack.items.iter().any(unread)
     }
 }
@@ -1115,7 +1138,7 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
     // The last charge is a body, and in its own it takes one more to read.
     let reader = u32::from(s.hero.form.is_none() && !s.morphs());
     let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
-    let spare = spare && (!s.gears_up() || s.affords());
+    let spare = spare && (s.invoked() || s.affords());
     if !spare || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
@@ -2594,8 +2617,9 @@ pub async fn coat(g: &mut Game) -> Result<bool, Halt> {
     let Some((coat, name)) = s.coat().and_then(|i| Some((i.letter?, i.name.clone()))) else {
         return Ok(false);
     };
-    // The last charge is a body.
+    // The last charge is a body. At the Castle's wand the paper is there still that makes it more of them.
     let spare = s.shifter().is_some() && (s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges());
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
     let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
     let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
     if g.copy || !spare || !dresses || !free || s.found.coats >= TRIES {
