@@ -1839,6 +1839,30 @@ fn a_hero_with_both_hands_stuck_goes_back() {
     assert_eq!(stuck(bound, bound), (false, true));
 }
 
+/// A Rogue whose scrolls had turned blank in the water of his Quest looked for the way out of the Plane of Earth for three minutes.
+#[test]
+fn a_hero_whose_scrolls_are_blank_goes_back() {
+    let washed = |blank: u32, reads: u32, relics: &[Kind]| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Quest, 5);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        let candles = item(Kind::WAX_CANDLE, 7, Bless::Blessed);
+        let blank = item(Kind::SCR_BLANK_PAPER, blank, Bless::Uncursed);
+        let leaves = item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed);
+        let reads = (reads > 0).then(|| item(Kind::SCR_GOLD_DETECTION, reads, Bless::Uncursed));
+        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
+        s.pack.items = [candles, blank, leaves]
+            .into_iter()
+            .chain(reads)
+            .chain(relics)
+            .collect();
+        s.past_saving().is_some_and(|why| why.contains("blanked"))
+    };
+    assert!(washed(9, 0, &[]));
+    assert!(!washed(2, 0, &[]) && !washed(9, 3, &[]) && !washed(9, 0, &[Kind::AMULET_OF_YENDOR]));
+}
+
 /// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
 #[test]
 fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {

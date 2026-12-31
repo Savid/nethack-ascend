@@ -670,6 +670,13 @@ impl State {
         if bought && below && !self.pack.free_hand() && bagged() && !self.pack.items.iter().any(lifts) && !wishes() {
             return Some("its hands are stuck to cursed things, and its bag stays shut".to_owned());
         }
+        // Water blanks all scrolls at once: those that find the portals of the Planes, and those that lift a curse from a relic. A Rogue looked for one
+        // portal for three minutes so, and a Healer never did the ritual.
+        const WASHED: u32 = 5;
+        let washed = self.pack.count(Kind::SCR_BLANK_PAPER) >= WASHED && self.pack.count(Kind::SCR_GOLD_DETECTION) == 0;
+        if bought && below && washed && !self.pack.relics().amulet && !wishes() {
+            return Some("water blanked its scrolls".to_owned());
+        }
         // One asked for a scroll there 120 times in 900 turns.
         let deep = self.in_branch(Branch::Quest) && self.hero.place.level > 1;
         if bought && deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
