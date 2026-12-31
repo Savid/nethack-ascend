@@ -14,6 +14,7 @@ use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
+use crate::legs::RELICS;
 use crate::legs::book::by_water;
 use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
@@ -1747,7 +1748,7 @@ pub async fn pick_up(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
         g.keys(",").await?;
     }
     if g.state.view.menu().is_empty() {
-        return Ok(());
+        return lift(g, names).await;
     }
     // The list's own search marks what it finds, on every page, and unmarks what was marked. A request holds 256 keys: the ten names of what fell off
     // a Priest that became a cockatrice were more, and the copies in which the Wizard turned to stone on her were given up for it.
@@ -1759,7 +1760,21 @@ pub async fn pick_up(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
         }
         marks += &format!(r":{n}\r");
     }
-    g.keys(format!(r"{marks}\r")).await
+    g.keys(format!(r"{marks}\r")).await?;
+    lift(g, names).await
+}
+
+/// Takes up a relic of the ritual whatever it weighs: the game asks where it is much. What else is too much is laid down after it.
+async fn lift(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
+    let looks = RELICS.map(|r| r.info().look);
+    if g.state.ruleset.finds_gear && names.iter().any(|n| looks.contains(n)) {
+        for _ in RELICS {
+            if !g.answer("Continue?", "y").await? {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The way to a square of bare floor beside the hero's own, and not beside `from`.

@@ -128,8 +128,11 @@ impl State {
         }
     }
 
-    /// What there is no ritual without and it cannot come by any more, once it has the Candelabrum.
+    /// What there is no ritual without and it cannot come by any more, once it has the Candelabrum, or a relic that it had and lost.
     pub fn unready_for_ritual(&self) -> Option<&'static str> {
+        if let Some(relic) = self.bereft().filter(|_| self.ruleset.finds_gear) {
+            return Some(relic);
+        }
         // Whoever took it may be caught yet, with the candles on it.
         let holds = self.reached.contains(&Goal::Candelabrum) && self.pack.relics().candelabrum;
         let due = self.ruleset.finds_gear && holds && !self.invoked();
