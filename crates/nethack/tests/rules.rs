@@ -13,7 +13,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::fit::Chore;
-use nethack::legs::planes::Tunnels;
+use nethack::legs::planes::{Tunnels, crossed};
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
@@ -128,6 +128,19 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// A run crosses no portal, or it would have ended on another plane. Of a way that bends nobody knows what it crossed.
+#[test]
+fn the_squares_that_a_run_crossed_hold_no_portal() {
+    let from = Square::new(20, 10);
+    let on = |to: (u8, u8)| crossed(from, Square::new(to.0, to.1));
+    assert_eq!(on((23, 10)), [Square::new(21, 10), Square::new(22, 10)]);
+    assert_eq!(on((17, 7)), [Square::new(19, 9), Square::new(18, 8)]);
+    assert_eq!(on((20, 12)), [Square::new(20, 11)]);
+    for none in [(20, 10), (21, 11), (23, 11), (33, 10)] {
+        assert_eq!(on(none), []);
+    }
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
