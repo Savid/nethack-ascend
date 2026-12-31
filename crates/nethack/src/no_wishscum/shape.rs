@@ -3007,7 +3007,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // Without the scroll that frees a relic there is no ritual, and all but one of these are the paper for it.
     let cursed = s.jinxed() && !s.frees() && !s.invoked();
     let spare = s.fills() > 1 && !s.pressed(3) && !cursed;
-    let bores = (!digs || s.lacks_bore()) && spare && s.spares_fill();
+    // On the way up none makes scrolls for that wand ([`State::chargeable`]) nor reads one into it: a Wizard's held eight charges at the Castle that he
+    // never used, and both of his wands of polymorph none.
+    let bores = (!digs && !s.pack.relics().amulet || s.lacks_bore()) && spare && s.spares_fill();
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
