@@ -18,7 +18,7 @@ use crate::legs::vlad::DEEPEST;
 use crate::look;
 use crate::map::route::Reach;
 use crate::map::{Level, Terrain};
-use crate::moves::{back, beside, mend, steady, take_stairs, walk};
+use crate::moves::{back, beside, mend, steady, take_portal, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -702,6 +702,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
         return Ok(());
+    }
+    // A vault's portal took a Healer of level 7 there, who stood on its other end for four minutes: the fort's army is for nobody who has yet to grow.
+    if g.state.in_branch(Branch::Ludios) {
+        return match take_portal(g).await {
+            Err(Halt::Stopped(_)) => stretch(g).await,
+            went => went,
+        };
     }
     if g.state.in_branch(Branch::Quest) {
         // Its zaps for a new hero came further down alone, and one that was through the portal never made any.
