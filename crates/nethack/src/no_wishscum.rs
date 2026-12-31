@@ -195,6 +195,9 @@ pub struct Notes {
     /// The level it last laid paper for charges on.
     #[serde(default)]
     pub laid: Option<Place>,
+    /// Its scrolls and its wands of polymorph then.
+    #[serde(default)]
+    pub stake: Option<(u32, u32)>,
     #[serde(default)]
     pub brewed: u8,
     #[serde(default)]
