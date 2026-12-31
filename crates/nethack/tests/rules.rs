@@ -1694,7 +1694,7 @@ fn a_worm_with_the_bell_goes_back_for_its_armor() {
         ruleset: &NO_WISHSCUM,
         ..State::default()
     };
-    s.reached.insert(Goal::Xl);
+    s.reached.insert(Goal::Wand);
     let goes = |s: &mut State, branch, form| {
         (s.hero.place, s.hero.form) = (Place::new(branch, 5), Some(form));
         s.fetches_shed()
