@@ -1879,6 +1879,7 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
             ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
         },
         item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed),
+        item(Kind::SPEED_BOOTS, 1, Bless::Uncursed),
     ];
     for (role, kind) in [
         (Role::Samurai, Kind::GRAY_DRAGON_SCALE_MAIL),
@@ -1887,6 +1888,43 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
         s.hero.role = role;
         assert_eq!(nethack::no_wishscum::wish(&s).map(|w| w.kind), Some(kind), "{role:?}");
     }
+}
+
+/// Three wishes in ten of the third went on holes, on leaps beside those that it had, on a marker or on mail.
+#[test]
+fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+    ];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    s.pack.items.push(Item {
+        letter: Some('k'),
+        worn: Worn::ARMOR,
+        ..item(Kind::named("kicking boots").expect("a kind"), 1, Bless::Uncursed)
+    });
+    assert_eq!(s.leather().and_then(|i| i.letter), Some('k'));
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
+    s.found.cobbled = 2;
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.pack.items.push(Item {
+        letter: Some('s'),
+        ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)
+    });
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING));
+    assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
 }
 
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
