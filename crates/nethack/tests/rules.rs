@@ -6466,3 +6466,17 @@ fn a_boulder_that_did_not_move_is_no_wall_for_good() {
     let level = s.level().expect("the level");
     assert!(!level.firm(rock) && level.firm(other));
 }
+
+/// The last charge of a wand that digs is wrested where the floor opens, and not where the Wizard's Tower may be.
+#[test]
+fn no_last_charge_is_wrested_into_a_floor_that_may_be_the_towers() {
+    let mut s = State::default();
+    s.pack.items.push(Item {
+        letter: Some('d'),
+        ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
+    });
+    for (level, wrests) in [(10, true), (11, false), (18, false), (19, true)] {
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        assert_eq!(s.wrests().is_some(), wrests, "level {level}");
+    }
+}

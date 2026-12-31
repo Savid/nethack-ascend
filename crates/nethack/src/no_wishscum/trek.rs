@@ -578,6 +578,7 @@ async fn wrest(g: &mut Game) -> Result<bool, Halt> {
     let wand = |s: &State| {
         let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         let fit = calm && s.hero.form.is_none_or(Form::hands) && s.level().is_some_and(Level::digs_down);
+        let fit = fit && !s.dungeon.may_be_tower(s.hero.place);
         s.pack
             .find(|i| i.kind == Kind::WAN_DIGGING)
             .filter(|_| fit && s.hero.place == place && s.hero.turn < begun + MOST)

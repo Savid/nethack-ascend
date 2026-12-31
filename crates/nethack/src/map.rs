@@ -412,6 +412,11 @@ impl Dungeon {
         })
     }
 
+    /// Whether a level may be one of those three, whose floors nothing opens, for all that is known of them.
+    pub fn may_be_tower(&self, place: Place) -> bool {
+        place.branch == Branch::Gehennom && self.first_towers().any(|f| (f..f + 3).contains(&place.level))
+    }
+
     /// The levels to look on for the first of them: that one once it is known, else those not told yet that would rule out one or
     /// another. On one start 15 had the tower, 14 showed too little of itself, and only a look at 17 told which is the first.
     pub fn tells_towers(&self) -> Vec<u8> {

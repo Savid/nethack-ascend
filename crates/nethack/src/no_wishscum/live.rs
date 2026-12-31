@@ -300,10 +300,12 @@ impl State {
         !self.hero.polymorphed && (pick || self.digger().is_some())
     }
 
-    /// The letter of a wand of digging that is empty. One zap in 121 has one more (`zap.c` `zappable`).
+    /// The letter of a wand of digging that is empty. One zap in 121 has one more (`zap.c` `zappable`), which turns the wand to dust: none is for a floor
+    /// that may be the Wizard's Tower's. A Wizard wrested it there, and a scroll of charging was worth nothing to him any more.
     pub fn wrests(&self) -> Option<char> {
         let empty = |i: &crate::state::Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.cursed();
-        self.pack.find(empty).filter(|_| !self.hero.polymorphed)?.letter
+        let able = !self.hero.polymorphed && !self.dungeon.may_be_tower(self.hero.place);
+        self.pack.find(empty).filter(|_| able)?.letter
     }
 
     /// Whether the Mines hold nothing more for it.
