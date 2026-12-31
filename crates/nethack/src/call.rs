@@ -445,12 +445,6 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let deep =
         g.state.ruleset.finds_gear && g.state.invoked() && (g.state.in_gehennom() || g.state.pack.relics().amulet);
     let hurried = handless || g.state.pressed(3) || deep;
-    // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
-    // Samurai died one death in every four of his lives there. So it is above Gehennom: a Ranger with the Amulet came to one and the same moment of a
-    // fight on Medusa's isle six times, from three saves, and to another beside the Wizard seven times.
-    if deep {
-        g.state.course.dice = owed.div_ceil(4);
-    }
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
@@ -473,8 +467,14 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
         }
         return crate::dice::fidget(g, moves.into()).await;
     }
-    let came = match slip(g, owed).await {
-        Ok(false) => g.replay(vec![typed(opening(&g.state, owed))]).await,
+    let slips = if g.state.ruleset.finds_gear { spread(owed) } else { owed };
+    let came = match slip(g, slips).await {
+        Ok(false) => {
+            if g.state.ruleset.finds_gear {
+                g.state.course.dice = owed.div_ceil(4);
+            }
+            g.replay(vec![typed(opening(&g.state, owed))]).await
+        }
         came => came,
     };
     // Not known to have played, it still owes them: on the old dice it would play the same end again.
@@ -487,6 +487,17 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
         g.keys(r"\e\e").await?;
     }
     Ok(())
+}
+
+/// The names at which the hand of a restored game slips, so many that none of its copies uses up as much of the dice first as a copy of the lives before
+/// it did. Those slip up to 128 times themselves. With four names more in each life 60 copies in 64 did over again what one had done in the life
+/// before, and the same one was the best of them: a Priest beside the stairs that the ritual opened had 24 sets for a new wand end alike to the last
+/// copy, in one life after another. The names take no time of the game.
+pub fn spread(owed: u16) -> u16 {
+    const APART: u16 = 131;
+    /// The lives after which it begins again, four names further on.
+    const ROUND: u16 = 16;
+    owed + APART * (owed / 4 % ROUND)
 }
 
 fn typed(keys: String) -> Step {

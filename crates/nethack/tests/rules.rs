@@ -894,6 +894,28 @@ fn a_charge_counts_for_the_wand_that_was_named() {
     assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), None);
 }
 
+/// The copies of a life had the dice of those of the life before it, but for four in 64, and the same one was the best of them.
+#[test]
+fn no_copy_has_the_dice_of_one_of_the_life_before() {
+    // Those slip up to 128 times themselves.
+    let lives: Vec<u16> = (1..16).map(|nth| nethack::call::spread(4 * nth)).collect();
+    for (n, a) in lives.iter().enumerate() {
+        assert!(lives[..n].iter().all(|b| a.abs_diff(*b) > 128), "life {n}");
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.deeds.insert(Deed::Invoked);
+    let lines = |s: &State| (0..600).map(|n| s.own_lines(n)).collect::<BTreeSet<_>>();
+    let first = lines(&s);
+    assert_eq!(first, (0..600).collect());
+    s.course.nth = 1;
+    let second = lines(&s);
+    s.course.nth = 2;
+    assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
+}
+
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
 #[test]
 fn a_line_knows_what_another_saw_of_its_level() {
