@@ -80,11 +80,11 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         })
         .await;
         let bare = &g.state.course.bare;
-        let fits = (0..CELLS)
-            .map(Square::of_cell)
-            .filter(|s| bare.against(*s) == 0)
-            .count();
-        tracing::info!(warm = bare.warm(), fits, portal = ?bare.portal, went = went.is_ok(), text = %g.state.progress().summary, "looked for the portal");
+        let fits = |s: &Square| bare.against(*s) == 0;
+        let fits: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(fits).collect();
+        // Those that the Amulet's silence leaves likely as well (`sweep`).
+        let likely = fits.iter().filter(|s| bare.silent(**s) < HALF).count();
+        tracing::info!(warm = bare.warm(), fits = fits.len(), likely, portal = ?bare.portal, went = went.is_ok(), text = %g.state.progress().summary, "looked for the portal");
         went
     } else {
         let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
