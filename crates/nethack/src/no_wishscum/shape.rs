@@ -904,6 +904,7 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
         c.keys(format!("z{l}.")).await?;
         c.answer("Become what kind of monster", format!(r"{body}\r")).await?;
         if c.state.hero.form == Some(form) {
+            regain(c).await?;
             return Ok(true);
         }
     }
@@ -2899,6 +2900,9 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
         }
         g.keys(format!("z{l}.")).await?;
         g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
+    }
+    if g.state.hero.form == Some(form) {
+        regain(g).await?;
     }
     tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())
