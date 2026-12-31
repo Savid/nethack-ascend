@@ -583,15 +583,24 @@ impl State {
     }
 
     /// Notes what of the light armor that it `had` on is gone from its pack: a worm, a cockatrice, a dragon, a bat and whatever else the ring makes
-    /// of it drop that where they are (`polyself.c` `break_armor`). Says whether something is.
-    pub fn sheds(&mut self, had: &[(u32, String)], (place, at): (Place, Square)) -> bool {
+    /// of it drop that where they are (`polyself.c` `break_armor`). `stood` is where it was before. Says whether something is.
+    pub fn sheds(&mut self, had: &[(u32, String)], stood: (Place, Square)) -> bool {
+        const LEAVES: [&str; 3] = ["You materialize", "You rise up", "You fall through"];
         let gone = had.iter().filter(|(id, _)| self.pack.items.iter().all(|i| i.id != *id));
         let gone: Vec<String> = gone.map(|(_, name)| name.clone()).collect();
         // What a spell or a blast destroyed lies nowhere.
-        let turned = self.view.messages.iter().any(|m| m.contains("You turn into "));
-        if gone.is_empty() || self.view.status.is_none() || !turned {
+        let turns = |m: &String| m.contains("You turn into ");
+        let turned = self.view.messages.iter().rposition(turns);
+        let Some(n) = turned.filter(|_| !gone.is_empty() && self.view.status.is_some()) else {
             return false;
-        }
+        };
+        // That word stops a walk of several steps, so it lies on the square that the hero has come to: an Archeologist who walked back into his Quest
+        // became a worm there, and looked for his armor where he had set out. Only one that left in the same breath stands elsewhere.
+        let left = |m: &String| LEAVES.iter().any(|w| m.contains(w));
+        let (place, at) = match self.view.messages[n..].iter().any(left) {
+            true => stood,
+            false => (self.hero.place, self.hero.at),
+        };
         match &mut self.found.shed {
             Some((p, a, names)) if (*p, *a) == (place, at) => names.extend(gone),
             shed => *shed = Some((place, at, gone)),
