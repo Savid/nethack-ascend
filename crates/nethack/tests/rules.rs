@@ -4511,9 +4511,27 @@ fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
     assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
     s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
     assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
-    // What lifts by its curse keeps that, as such a scroll leaves the open pack alone.
-    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
-    assert_eq!(s.freer(), Some('r'));
+    // Whether it is blessed only its name tells, and such a one spoils what lifts by its curse or may show a portal by one.
+    let uncursed = "an uncursed scroll of remove curse";
+    let mapped = |name: &str| Item {
+        name: name.to_owned(),
+        ..item(Kind::SCR_GOLD_DETECTION, 1, Bless::Uncursed)
+    };
+    for (spoils, held) in [
+        (true, item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed)),
+        (true, mapped("a scroll of gold detection")),
+        (false, mapped("an uncursed scroll of gold detection")),
+    ] {
+        s.pack.items.push(held);
+        let plain = std::mem::take(&mut s.pack.items[1].name);
+        assert_eq!((s.dreads_cure(), s.freer()), (spoils, (!spoils).then_some('r')));
+        s.pack.items[1].bless = Bless::Blessed;
+        assert_eq!(s.freer(), (!spoils).then_some('r'), "blessed");
+        (s.pack.items[1].bless, s.pack.items[1].name) = (Bless::Uncursed, uncursed.to_owned());
+        assert_eq!(s.freer(), Some('r'), "by its name");
+        s.pack.items[1].name = plain;
+        s.pack.items.pop();
+    }
     s.pack.items[0].bless = Bless::Uncursed;
     assert_eq!((s.bodiless(), s.freer()), (false, None));
     s.take(says(

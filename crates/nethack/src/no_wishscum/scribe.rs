@@ -668,6 +668,14 @@ impl State {
         climbs && BOTH.into_iter().all(has) && self.pack.items.iter().any(on)
     }
 
+    /// Whether it has what a blessed scroll of remove curse would spoil: a potion that lifts it a level by its curse, or a scroll of gold detection that
+    /// may show the portal of a plane by one. Nothing tells of most curses that they are there.
+    pub fn dreads_cure(&self) -> bool {
+        let named = |i: &Item| i.name.contains("uncursed") || i.name.contains("blessed");
+        let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION && !named(i);
+        self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0
+    }
+
     /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears, or any
     /// where a cursed ring keeps the one that gives it bodies off. With the Amulet a cursed scroll of teleportation does nothing (`teleport.c`
     /// `level_tele`).
@@ -687,10 +695,15 @@ impl State {
         // By its curse a potion lifts it a level, and a scroll shows the portal of a plane to who has nothing to confuse itself with.
         let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
         let keeps = self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0;
-        let due = climbs && reads && !keeps && (bound >= WORTH || self.pack.items.iter().any(on));
+        let hand = self.bodiless() && self.dreads_cure();
+        let due = climbs && reads && !keeps && (bound >= WORTH || !hand && self.pack.items.iter().any(on));
         let scroll = self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed));
-        // One that is not blessed frees what is worn alone.
-        let plain = || self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Uncursed));
+        // One that is not blessed frees what is worn alone, and only its name tells that it is not.
+        let tame = |i: &Item| i.name.contains("uncursed") || !self.dreads_cure();
+        let plain = || {
+            self.pack
+                .find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Uncursed) && tame(i))
+        };
         let frees = || plain().filter(|_| climbs && reads && self.bodiless());
         scroll.filter(|_| due).or_else(frees)?.letter
     }
@@ -714,7 +727,9 @@ pub async fn free(g: &mut Game) -> Result<bool, Halt> {
 pub async fn frees_hand(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let swamp = s.may_be_swamp() && s.shifter().is_some();
-    if g.copy || !s.brews() || swamp || !s.bodiless() || s.frees() || s.found.brewed >= VAIN {
+    // Whether what it makes is blessed no name would tell.
+    let due = s.bodiless() && !s.dreads_cure() && !s.frees();
+    if g.copy || !s.brews() || swamp || !due || s.found.brewed >= VAIN {
         return Ok(false);
     }
     if s.writes(Kind::SCR_REMOVE_CURSE) && ink::write(g, Kind::SCR_REMOVE_CURSE).await? {
@@ -723,7 +738,7 @@ pub async fn frees_hand(g: &mut Game) -> Result<bool, Halt> {
     let paper: Is = if g.state.pack.sum(Item::sound) > 0 {
         Item::sound
     } else {
-        Item::spare
+        |i| i.spare() && i.kind != Kind::SCR_GOLD_DETECTION
     };
     let zaps = g.state.shifter().is_some() && g.state.pack.sum(paper) > 0;
     Ok(zaps && change(g, paper, 1, Kind::SCR_REMOVE_CURSE).await?)
