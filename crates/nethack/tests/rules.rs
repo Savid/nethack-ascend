@@ -2343,6 +2343,24 @@ fn a_hero_with_the_amulet_leaves_two_levels_by_their_portal() {
     assert!(!climb::flees(&s));
 }
 
+/// On a square with a boulder no hole is dug. It goes off that to a bare one, or after a boulder that rolls, and not at one with something behind it.
+#[test]
+fn a_hero_among_boulders_goes_after_the_one_that_has_room_to_roll() {
+    let aside = |boulders: &[u8]| {
+        let mut s = hall(19);
+        let all: Vec<String> = boulders
+            .iter()
+            .map(|x| format!("[{},{}]", Square::new(*x, 8).cell(), Kind::BOULDER.0))
+            .collect();
+        s.take(view(6, &format!(r#""top":[{}]"#, all.join(","))));
+        s.steps_aside()
+    };
+    assert_eq!(aside(&[9]), Some(Dir::L), "to the bare side");
+    assert_eq!(aside(&[9, 11]), Some(Dir::H));
+    assert_eq!(aside(&[8, 9, 11]), Some(Dir::L), "another one is behind the first");
+    assert_eq!(aside(&[8, 9, 11, 12]), None);
+}
+
 /// A boulder that something stands behind is no way for a while, and a body that does not get by it is not asked for.
 #[test]
 fn a_boulder_that_did_not_move_is_shut_for_some_turns() {
