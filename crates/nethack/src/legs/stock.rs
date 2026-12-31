@@ -61,6 +61,21 @@ impl State {
     }
 }
 
+impl State {
+    /// Where it goes from a square that has a boulder on it as well, for a floor to dig: to a bare one, or else after a boulder that has nothing behind it. A
+    /// scroll of earth leaves one on the hero and one on each square beside it. A Wizard in the corner of a room pushed at one with a wall behind it for
+    /// 140 seconds, while the one on his other side had room.
+    pub fn steps_aside(&self) -> Option<Dir> {
+        let boulders = self.boulders();
+        let bare = |q: Square| self.bare(q) && self.monster_at(q).is_none();
+        let free = |q: Square| bare(q) && !boulders.contains(&q);
+        let rolls = |(d, q): &(Dir, Square)| bare(*q) && q.step(*d, 1).is_some_and(free);
+        let mut around = self.hero.at.around();
+        let aside = around.find(|(_, q)| free(*q));
+        aside.or_else(|| self.hero.at.around().find(rolls)).map(|(d, _)| d)
+    }
+}
+
 /// What digs through a floor: a tool, and what it is used with.
 pub fn digger(s: &State) -> Option<String> {
     let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
@@ -618,10 +633,8 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         // It stands on a boulder, which its square does not show: a Samurai dug on at one for minutes.
         if g.state.view.messages.iter().any(|m| m.contains("isn't enough room to")) {
             let at = g.state.hero.at;
-            let aside = at
-                .around()
-                .find(|(_, q)| g.state.bare(*q) && g.state.monster_at(*q).is_none());
-            let (dir, _) = aside.ok_or_else(|| Stop::NoWay("a floor to dig".to_owned()))?;
+            let aside = g.state.steps_aside();
+            let dir = aside.ok_or_else(|| Stop::NoWay("a floor to dig".to_owned()))?;
             g.keys(dir.key()).await?;
             return if g.state.hero.at == at {
                 Err(Stop::Stuck("a dig down".to_owned()).into())
