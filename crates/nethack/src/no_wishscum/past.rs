@@ -1011,7 +1011,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(turns)).await?;
         return Ok(true);
     }
-    climb::peek(g).await?;
+    // From afar each copy has the whole way to the stairs before it, and a strong hero walks there first.
+    if !g.state.sturdy() || g.state.level().and_then(Level::up) == Some(g.state.hero.at) {
+        climb::peek(g).await?;
+    }
     if climb::through(g).await? {
         return Ok(true);
     }
@@ -1081,7 +1084,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             Ok(true)
         }
         Err(Halt::Stopped(_)) => Ok(false),
-        went => went.map(|()| g.state.hero.turn > turn),
+        // A stair takes a quick one no turn, and passed for nothing done: the bare climb then looked over the next level in copies.
+        went => went.map(|()| g.state.hero.turn > turn || g.state.hero.place != from.0),
     }
 }
 
