@@ -2228,6 +2228,34 @@ fn a_hero_with_the_amulet_goes_through_the_valley_as_a_xorn_first() {
     assert_eq!([(); 2].map(|()| walks(xorn)), [(false, xorn); 2], "it has that body");
 }
 
+/// A whole arch-lich goes down through the Valley as it is, till two sets of copies in a row brought it no nearer. Then it is to be a xorn, and where the
+/// ring makes none of it in two more a vampire, or a xorn by a charge that is not the last.
+#[test]
+fn an_arch_lich_that_gets_no_further_down_the_valley_takes_another_body() {
+    let mut s = hall(19);
+    s.take(view(6, r#""over":[[1,5,30,{"valley":1}]]"#));
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    s.hero.form = Some(Form::Lich);
+    let after = |s: &mut State, left| {
+        s.bogs_down(Some(left));
+        s.sinks_as()
+    };
+    let (xorn, vampire) = (Some(Form::Xorn), Some(Form::Vampire));
+    assert_eq!([50, 40, 40, 41].map(|n| after(&mut s, n)), [None, None, None, xorn]);
+    let mut other = s.clone();
+    assert_eq!(
+        [(); 5].map(|()| after(&mut s, 40)),
+        [xorn, vampire, vampire, xorn, xorn]
+    );
+    assert_eq!(after(&mut s, 39), None, "nearer");
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 2;
+    other.pack.items.push(wand);
+    assert_eq!([(); 3].map(|()| after(&mut other, 40)), [xorn; 3]);
+    other.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert_eq!(after(&mut other, 40), None, "with the Amulet");
+}
+
 /// Lives that end one after another on the level that they begin on count as its sets do, as most end after the first.
 #[test]
 fn lives_that_end_on_one_level_with_the_amulet_take_another_body() {

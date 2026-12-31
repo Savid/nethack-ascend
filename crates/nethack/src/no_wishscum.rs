@@ -248,6 +248,9 @@ pub struct Notes {
     /// How it gets on to the stairs up of its level, with the Amulet.
     #[serde(default)]
     pub held: Option<climb::Held>,
+    /// How its sets of copies on the way down through the Valley left it.
+    #[serde(default)]
+    pub bogged: Option<shape::Bogged>,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,

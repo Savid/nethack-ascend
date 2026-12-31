@@ -195,6 +195,10 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if g.state.view.messages.iter().any(|m| m.contains("Turbulence torpedoes")) {
             ashore(g).await?;
         }
+        if aim == Aim::Down && !g.copy {
+            let on = ways(&g.state, aim).first().map(|w| left_to(&g.state, *w));
+            g.state.bogs_down(on.filter(|_| g.state.hero.place == place));
+        }
         let left = ways(&g.state, aim).first().map(|w| far(&g.state, *w));
         tracing::info!(?aim, ?went, calm = g.state.calm(), at = ?g.state.hero.at, ?left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crossing");
         tracing::debug!(view = %g.state.view.text, "after a crossing");
