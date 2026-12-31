@@ -888,13 +888,15 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let beneath = !ghosts && at_stairs(s) && looms(s).is_some() && s.found.lorded != Some((s.hero.place, false));
     // It has some 25 HP, and two beside it have them before the first teleport.
     let beset = !tengu && !ghosts && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
-    if !bound || shut || !turns || !far || beneath || beset {
+    // Beside his ghosts hardly anything else takes it on.
+    let vain = !ghosts && s.is_grounded();
+    if !bound || shut || !turns || !far || beneath || beset || vain {
         return Ok(false);
     }
     // One that comes up beside his ghosts and no further has 25 HP among them.
     let beside = at_stairs(s) && beneath_ghosts(s);
     let (from, place, fills, begun) = (s.depth(), s.hero.place, s.fills(), g.clock.now());
-    let (mut ends, mut barred) = (BTreeMap::new(), false);
+    let (mut ends, mut barred, mut hardly) = (BTreeMap::new(), false, false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
     let mut best = None;
@@ -945,8 +947,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         let vain = !ends.contains_key("waited") && !ends.contains_key("up in a crowd") && n > 0;
         // Where nine in ten never became one, as with an empty wand, no later set ever went: a Tourist asked for them for two minutes.
         let tried: u32 = ends.values().sum();
-        let heavy = ends.get("heavy").is_some_and(|h| 10 * h > 9 * tried);
-        let vain = vain || heavy || g.past(begun, LONGEST);
+        hardly = ends.get("heavy").is_some_and(|h| 10 * h > 9 * tried);
+        let vain = vain || hardly || g.past(begun, LONGEST);
         if took || barred || vain || best.is_some() {
             break;
         }
@@ -960,6 +962,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         // Where no lord of demons keeps it from that the level does, for good.
         let wait = if barred { 10_000 } else { 40 };
         g.state.found.grounded = Some((place, g.state.hero.turn + wait));
+        g.state.grounds(hardly);
     }
     tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
     Ok(went)

@@ -1089,6 +1089,32 @@ fn a_body_that_came_to_nothing_in_the_quest_gives_way_to_another() {
     assert_eq!(s.next_body(), Some(Form::Flayer));
 }
 
+/// Hardly a copy becomes a tengu by an empty wand, and the lives that begin again from the same save do not ask for one again. Those from another do.
+#[test]
+fn a_life_asks_for_no_tengu_where_one_from_its_save_did_in_vain() {
+    let mut line = State::default();
+    line.hero.place = Place::new(Branch::Gehennom, 9);
+    line.hero.turn = 100;
+    let saved = line.clone();
+    let begins = |line: &State, turn: i64| {
+        let mut next = saved.clone();
+        next.hero.turn = turn;
+        next.learns_from(line);
+        next
+    };
+    let mut life = begins(&line, 100);
+    life.hero.turn = 150;
+    life.grounds(false);
+    assert!(!life.is_grounded());
+    let mut life = begins(&life, 100);
+    life.grounds(true);
+    assert!(life.is_grounded());
+    life.hero.place.level = 8;
+    assert!(!life.is_grounded(), "another level");
+    assert!(!begins(&life, 150).is_grounded(), "another save");
+    assert!(begins(&life, 100).is_grounded());
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn lives_send_copies_down_to_the_sanctum_first_while_some_come_near() {

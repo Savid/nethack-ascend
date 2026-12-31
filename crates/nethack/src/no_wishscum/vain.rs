@@ -38,6 +38,12 @@ pub struct Stale {
     pub washed: bool,
     /// The sets of copies that no copy came through, in this life or the ones before it.
     duds: Vec<Dud>,
+    /// The place and the turn of the save that this life began from.
+    #[serde(default)]
+    from: Option<(Place, i64)>,
+    /// From which save, on which level and how often a tengu's teleport came to nothing.
+    #[serde(default)]
+    grounded: Vec<(Option<(Place, i64)>, Place, u8)>,
 }
 
 /// The last look of its copies about a level for a way on that found none.
@@ -185,6 +191,27 @@ impl State {
         self.found.stale.duds.iter().any(is)
     }
 
+    /// Whether no tengu is asked for any more on this level by a life from this save. The first call took a hero up in 1,000 of 2,335 from one save, and in 147
+    /// of 437 where hardly a copy became one, as with an empty wand. After one such in vain 7 of 127 later ones went, 43 seconds for each, and after two
+    /// others 8 of 131.
+    pub fn is_grounded(&self) -> bool {
+        const MOST: u8 = 2;
+        let stale = &self.found.stale;
+        let here =
+            |(from, place, vain): &(_, Place, u8)| (*from, *place) == (stale.from, self.hero.place) && *vain >= MOST;
+        stale.grounded.iter().any(here)
+    }
+
+    /// Notes that no copy went up as one, and whether hardly any became one.
+    pub fn grounds(&mut self, hardly: bool) {
+        let (from, place, more) = (self.found.stale.from, self.hero.place, if hardly { 2 } else { 1 });
+        let all = &mut self.found.stale.grounded;
+        match all.iter_mut().find(|(f, p, _)| (*f, *p) == (from, place)) {
+            Some((_, _, vain)) => *vain = vain.saturating_add(more),
+            None => all.push((from, place, more)),
+        }
+    }
+
     /// Whether they are given up here for the lives to come.
     pub fn gave_up(&self, what: &str) -> bool {
         self.gave_up_at(what, self.hero.place)
@@ -206,6 +233,8 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         self.holds_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
+        self.found.stale.from = Some((self.hero.place, self.hero.turn));
+        self.found.stale.grounded.clone_from(&line.found.stale.grounded);
         let next = |d: &Dud| Dud {
             rests: match d.failed {
                 _ if d.once || d.what == DOWN_FIRST && d.rests == 0 => 0,
