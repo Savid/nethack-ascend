@@ -171,7 +171,12 @@ impl State {
 
     /// Whether they are given up here for the lives to come.
     pub fn gave_up(&self, what: &str) -> bool {
-        let is = |d: &Dud| d.what == what && d.place == self.hero.place && d.rests > 0;
+        self.gave_up_at(what, self.hero.place)
+    }
+
+    /// Whether they are on some level.
+    pub fn gave_up_at(&self, what: &str, place: Place) -> bool {
+        let is = |d: &Dud| d.what == what && d.place == place && d.rests > 0;
         self.found.stale.duds.iter().any(is)
     }
 
