@@ -479,6 +479,18 @@ async fn down(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != place)
 }
 
+/// What the game draws where something unseen struck the hero.
+const UNSEEN: char = 'I';
+
+/// Whether those who stand near are worth a cockatrice though none of them is worth it alone. With the Amulet a set counts only if it was rid of one
+/// that is: in six games 177 sets began beside others, and none of them could come to anything. Something unseen that struck it may be one, and on
+/// Earth the Wizard is always about.
+pub fn gathers(s: &State) -> bool {
+    let amulet = s.pack.relics().amulet;
+    let some = s.foes_in(if amulet { 4 } else { 1 }).filter(|m| m.petrifies()).count() > 1;
+    some && (!amulet || s.depth() == EARTH || s.foes_in(1).any(|m| m.glyph == UNSEEN))
+}
+
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
 /// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
@@ -501,7 +513,6 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "master lich",
         "minotaur",
     ];
-    const UNSEEN: char = 'I';
     let s = &g.state;
     // A lord of demons is beside whoever has the Amulet a turn later.
     let far = if s.pack.relics().amulet { 4 } else { 1 };
@@ -526,7 +537,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.remakes() < few || near.len() < 2 && !worst && !lurks {
+    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());

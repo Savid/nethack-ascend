@@ -18,6 +18,7 @@ use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
+use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
@@ -1449,6 +1450,36 @@ fn a_save_out_of_gehennom_is_fit_whatever_its_god_thinks() {
         assert!(!fit(Branch::Doom, false, ill), "without the Amulet");
     }
     assert!(!fit(Branch::Doom, true, |s| s.hero.conditions = Conditions::DEADLY));
+}
+
+/// With the Amulet nobody but the Wizard, a lord of demons, a great lich or a minotaur is worth a cockatrice, and copies became one beside others.
+#[test]
+fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let stands = |s: &mut State, dn, dl, dep| {
+        let hero = format!(r#""whole":1,"hero":{{"x":20,"y":5,"dn":{dn},"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+    };
+    stands(&mut s, 1, 9, 35);
+    let foe = |name: &str, glyph, x| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph,
+        at: Square::new(x, 5),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    let crowd = || vec![foe("vrock", '&', 19), foe("hezrou", '&', 21)];
+    s.view.monsters = crowd();
+    assert!(past::gathers(&s), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!past::gathers(&s));
+    stands(&mut s, 7, 5, -1);
+    s.view.monsters = crowd();
+    assert_eq!((s.depth(), past::gathers(&s)), (-1, true), "on Earth");
 }
 
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
