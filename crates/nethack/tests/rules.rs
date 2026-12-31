@@ -2574,6 +2574,55 @@ fn a_lord_on_the_wizards_level_is_slain_from_below() {
     assert!(!climb::warded(&s, depth - 1), "slain");
 }
 
+/// With the Book it slays Orcus before the ritual, where it knows his town by the stairs down and has bodies for it beside its last charge. It gives him up
+/// after three lives.
+#[test]
+fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
+    let mut s = hall(19);
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    let down = Square::new(66, 18).cell();
+    let hero = r#"{"x":66,"y":18,"dn":1,"dl":12,"dep":37}"#;
+    let (land, way) = (format!("[{down},19]"), format!(r#"{{"i":{down}}}"#));
+    s.take(view(
+        6,
+        &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{way}]"#),
+    ));
+    assert_eq!(climb::town_told(&s), Some(12));
+    s.hero.place.level = 13;
+    assert!(!s.goes_for_orcus(), "without the Book he comes to nobody");
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert!(s.goes_for_orcus());
+    let with = |change: &dyn Fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.goes_for_orcus()
+    };
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 1;
+    assert!(!with(&|s| s.pack.items.push(wand.clone())), "its last charge");
+    assert!(
+        !with(&|s| s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH)),
+        "no body"
+    );
+    assert!(!with(&|s| s.hero.place.level = 11), "above the town");
+    assert!(!with(&|s| s.hero.place.level = 15), "by stairs that it does not know");
+    let slain = Kill {
+        species: Species::ORCUS,
+        turn: 9,
+        at: Spot {
+            place: Place::new(Branch::Gehennom, 12),
+            at: Square::new(66, 18),
+        },
+    };
+    assert!(!with(&|s| s.kills.push(slain.clone())), "slain");
+    let mut line = s.clone();
+    line.found.stale.errand.begun = Some(Duration::from_secs(200));
+    line.hero.place.level = 15;
+    assert!(line.goes_for_orcus(), "on its way");
+    s.learns_from(&line);
+    assert!(s.goes_for_orcus() && s.found.stale.errand.on(), "in its next life");
+}
+
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
 #[test]
 fn nobody_takes_wings_in_the_rock() {

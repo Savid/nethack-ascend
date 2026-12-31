@@ -1,0 +1,216 @@
+//! Orcus' town before the Amulet. Of the heroes that came up to it with the Amulet and found him alive, most lost minutes there and many never came over it.
+//! One that holds the Book goes to the level below the town first and has copies slay him from the stairs, while nothing throws it back and its leaps still
+//! work. He comes to whoever holds the Book until the ritual is done, as he does to whoever holds the Amulet (`wizard.c` `strategy`), so that before it has
+//! the Book the same copies would have to look for him.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use super::live::shifted;
+use super::trek;
+use crate::copies::{Tried, Verdict};
+use crate::data::{Kind, Species};
+use crate::geom::{Branch, Place, Square};
+use crate::legs::climb;
+use crate::look;
+use crate::map::Level;
+use crate::play::{Game, Halt};
+use crate::proto::Request;
+use crate::state::{Form, State};
+
+/// How long it may take in all lives together, after which the hero goes on as if there were no town.
+pub const LONG: Duration = Duration::from_secs(60);
+/// The lives that may end of it.
+const LIVES: u8 = 3;
+/// How often the game may come out other than the copy that slew him.
+const TRIES: u8 = 2;
+/// The levels that it goes up on foot for it, each by stairs that it knows.
+const FAR: u8 = 3;
+
+/// How far it is with that, over its lives.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Errand {
+    /// When it first set out.
+    pub begun: Option<Duration>,
+    lives: u8,
+    tries: u8,
+    /// Whether copies went to look for the town's stairs up.
+    looked: bool,
+    over: bool,
+}
+
+impl Errand {
+    pub fn on(&self) -> bool {
+        self.begun.is_some() && !self.over
+    }
+
+    /// What the life after one that ended as `line` takes over, from a save as `save`. One from before he was slain may try again in what is left of its time.
+    pub fn passes(line: &State, save: &State) -> Errand {
+        let e = &line.found.stale.errand;
+        let lost = line.killed(Species::ORCUS).is_some() && save.killed(Species::ORCUS).is_none();
+        Errand {
+            lives: e.lives + u8::from(e.on()),
+            over: e.over && !lost,
+            ..e.clone()
+        }
+    }
+}
+
+impl State {
+    /// Whether it sets out for him now, or is about it.
+    pub fn goes_for_orcus(&self) -> bool {
+        let e = &self.found.stale.errand;
+        e.on() || e.begun.is_none() && self.wants_orcus() && self.under_town().is_some_and(|to| self.is_near(to))
+    }
+
+    /// Whether he is still to be slain, by a hero with the Book that has bodies for it beside its last charge.
+    fn wants_orcus(&self) -> bool {
+        let r = self.pack.relics();
+        let bound = r.book && !r.amulet && !self.invoked() && !self.wants_candles() && self.in_branch(Branch::Gehennom);
+        let left = self.pack.charges(Kind::WAN_POLYMORPH);
+        let able = self.chooses() && (left > 1 || self.charges() || left == 0 && self.morphs());
+        bound && able && self.ruleset.finds_gear && self.killed(Species::ORCUS).is_none()
+    }
+
+    /// The level below his town, where it can tell which that is.
+    fn under_town(&self) -> Option<Place> {
+        climb::town_told(self).map(|level| Place::new(Branch::Gehennom, level + 1))
+    }
+
+    /// Whether it is a short way up to that level, or a leap that is not its last.
+    fn is_near(&self, to: Place) -> bool {
+        let here = self.hero.place.level;
+        let up = |l: u8| {
+            let level = self.dungeon.level(Place::new(Branch::Gehennom, l));
+            level.is_some_and(|l| l.up().is_some())
+        };
+        let walks = here <= to.level + FAR && (to.level + 1..=here).all(up);
+        here >= to.level && (walks || self.leaps_held() > 1 && self.leaps(self.dungeon.depth(to)))
+    }
+
+    /// All that it holds, by kind: how many, and the charges of those that have some.
+    pub fn holdings(&self) -> String {
+        let mut all: BTreeMap<String, (u32, i32)> = BTreeMap::new();
+        for i in self.pack.all() {
+            let known = i.kind.info().name;
+            let name = if known.is_empty() { i.look.as_str() } else { known };
+            let cursed = if i.cursed() { "cursed " } else { "" };
+            let held = all.entry(format!("{cursed}{:?} {name}", i.kind.class())).or_default();
+            *held = (held.0 + i.count, held.1 + i32::from(i.spe));
+        }
+        let told = |(name, (n, spe)): (String, (u32, i32))| match spe {
+            0 => format!("{n} {name}"),
+            spe => format!("{n} {name} ({spe})"),
+        };
+        all.into_iter().map(told).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Goes to the level below his town, has copies slay him from there, and learns where the stairs up of the town are if nobody saw them. Gives it up after a
+/// while, and the hero goes down to the ritual as it is.
+pub async fn first(g: &mut Game) -> Result<(), Halt> {
+    let now = g.clock.now();
+    let begun = g.state.found.stale.errand.begun.unwrap_or(now);
+    if g.state.found.stale.errand.begun.is_none() {
+        let s = &mut g.state;
+        s.found.stale.errand.begun = Some(now);
+        s.found.lorded = None;
+        tracing::info!(to = ?s.under_town(), form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "before Orcus");
+    }
+    let s = &g.state;
+    let late = g.past(begun, LONG) || s.found.stale.errand.lives >= LIVES;
+    let slain = s.killed(Species::ORCUS).map(|k| k.at.place);
+    if slain.is_some() && !late {
+        // Either body has no hands to dig or read with, and lasts for hundreds of turns.
+        let paws = matches!(s.hero.form, Some(Form::Dragon | Form::Cockatrice)) && !s.morphs();
+        if paws && !s.pressed(5) && !s.view.engulfed {
+            return g.play(Request::search(20)).await.map(|_| ());
+        }
+    }
+    if let Some(town) = slain.filter(|_| !late)
+        && learn(g, town).await?
+    {
+        return Ok(());
+    }
+    let s = &g.state;
+    if let Some(to) = s.under_town().filter(|_| !late && s.wants_orcus()) {
+        if s.hero.place != to {
+            let depth = s.dungeon.depth(to);
+            return trek::to(g, depth).await;
+        }
+        let known = |s: &State| s.level().and_then(Level::up).is_some();
+        if !known(s) {
+            return look::look_for(g, "the stairs up", 1, known).await;
+        }
+        if climb::slays(g).await? {
+            // The game came out other than the copy did.
+            if g.state.found.lorded == Some((to, false)) && g.state.killed(Species::ORCUS).is_none() {
+                g.state.found.stale.errand.tries += 1;
+                if g.state.found.stale.errand.tries < TRIES {
+                    g.state.found.lorded = None;
+                }
+            }
+            return Ok(());
+        }
+    }
+    let s = &mut g.state;
+    s.found.stale.errand.over = true;
+    // What failed here says nothing of the climb, where all this is asked again.
+    climb::forgets_lord(s);
+    if let Some(town) = slain {
+        s.found.town = Some(town.level);
+    }
+    let way = slain.and_then(|p| s.dungeon.level(p)?.up());
+    let secs = now.saturating_sub(begun).as_secs();
+    tracing::info!(slain = slain.is_some(), secs, lives = s.found.stale.errand.lives, ?way, form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "after Orcus");
+    Ok(())
+}
+
+/// With him dead goes up into the town once, as a copy that saw its stairs up and lives. Whoever came down by them knows them. Says whether it went.
+async fn learn(g: &mut Game, town: Place) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    let s = &g.state;
+    let known = s.dungeon.level(town).is_some_and(|l| l.up().is_some());
+    let on = s.hero.place == town || s.level().and_then(Level::up) == Some(s.hero.at);
+    let beside = s.hero.place.level.abs_diff(town.level) <= 1;
+    let shown = s.view.prompt.is_none() && !s.view.engulfed;
+    if known || s.found.stale.errand.looked || !on || !beside || !shown || s.hero.below(60) {
+        return Ok(false);
+    }
+    g.state.found.stale.errand.looked = true;
+    let set = g.copies(COPIES, "the town's stairs up", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.place != town {
+                c.keys("<").await?;
+            }
+            let side = c.state.level().and_then(Level::upward).map(|x| Square::new(x, 11));
+            let seen = |s: &State| s.level().and_then(Level::up).is_some();
+            look::roam_for(c, i, look::LOOK, side, seen).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        match t.out {
+            Ok(()) if !t.died() && s.hero.place == town && !s.hero.below(40) => Verdict::Worth(s.hero.hp.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.best(judge).await;
+    tracing::info!(found = best.is_some(), text = %g.state.progress().summary, "a look for the stairs up of Orcus' town");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
+/// Tells what it holds as it has the Amulet, once.
+pub fn lifted(s: &mut State) {
+    if !s.found.lifted {
+        s.found.lifted = true;
+        let slain = s.killed(Species::ORCUS).is_some();
+        tracing::info!(slain, form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "with the Amulet");
+    }
+}

@@ -99,7 +99,7 @@ where
 }
 
 /// As [`roam`], in a copy: it ends after `longest` at the most, to tell what it saw.
-async fn roam_for<F>(
+pub async fn roam_for<F>(
     c: &mut Game,
     index: usize,
     longest: Duration,

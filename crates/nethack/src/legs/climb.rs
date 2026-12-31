@@ -4,6 +4,7 @@
 //! all the way. A copy the Amulet was stolen from is never played.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,7 @@ use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{back, drink_letter, take_out, take_portal};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{brawl, flee, jump, shape};
+use crate::no_wishscum::{brawl, flee, jump, orcus, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
@@ -487,6 +488,21 @@ const TOWN: u8 = 10;
 fn town(s: &State) -> Option<u8> {
     let named = s.dungeon.special("orcus").map(|p| p.level);
     named.or(s.found.town)
+}
+
+/// The same for one that knows nobody of those: his town's stairs down lie on one of four squares, by which way it is turned (`orcus.lua`).
+pub fn town_told(s: &State) -> Option<u8> {
+    let his = |l: &&Arc<Level>| {
+        let may = l.place.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&l.place.level);
+        let down = l.way(false).map(|w| (w.at.x, w.at.y));
+        may && l.special.is_empty() && !s.dungeon.seems_tower(l.place) && matches!(down, Some((14 | 66, 4 | 18)))
+    };
+    let by_stairs = || {
+        let mut all = s.dungeon.levels().filter(his);
+        let one = all.next()?.place.level;
+        all.next().is_none().then_some(one)
+    };
+    town(s).or_else(by_stairs)
 }
 
 /// Whether it stands above Orcus' town, by where that may be if nobody has seen it.
@@ -1196,12 +1212,27 @@ pub async fn unwards(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if g.state.found.lorded == Some((here, false)) || !warded(&g.state, depth) {
         return Ok(false);
     }
+    slays(g).await
+}
+
+/// The same for whichever is up there. Says whether it did something.
+pub async fn slays(g: &mut Game) -> Result<bool, Halt> {
+    let here = g.state.hero.place;
+    if g.state.found.lorded == Some((here, false)) {
+        return Ok(false);
+    }
     g.state.found.lorded = Some((here, true));
     let went = through(g).await?;
     if !went {
         g.state.found.lorded = Some((here, false));
     }
     Ok(went)
+}
+
+/// Forgets what came of that on this level.
+pub fn forgets_lord(s: &mut State) {
+    s.found.lorded = None;
+    s.clears_dud(PAST);
 }
 
 /// Whether the hero saw one that is hostile and lives on the level right above it, at `depth`.
@@ -1217,6 +1248,8 @@ pub fn warded(s: &State, depth: i16) -> bool {
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const EACH: usize = 64;
+    /// The sets of a hero that has yet to get the Amulet.
+    const FIRST: usize = 4;
     /// How many more sets it may look on for a better one.
     const KEPT: usize = 2;
     let s = &g.state;
@@ -1247,6 +1280,9 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let here = s.hero.place;
     // On its way to the Wizard it wants him dead, and nothing further up.
     let climbs = s.pack.relics().amulet;
+    // Before the ritual he is worth neither its last charge nor more than a minute.
+    let errand = s.found.stale.errand.begun.filter(|_| s.found.stale.errand.on());
+    let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
@@ -1264,6 +1300,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
         let there = s.hero.place == here || !climbs && s.hero.place == above;
         let back = there && hale && (s.pack.relics().amulet || !climbs);
+        let left = s.pack.charges(Kind::WAN_POLYMORPH) > 0 || had == 0 || s.charges();
+        let back = back && (errand.is_none() || left);
         if t.out.is_ok() && !t.died() && slain && back {
             // Whoever stood beside it up there came down with it.
             let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
@@ -1287,7 +1325,10 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         Verdict::Never
     };
     let (mut best, mut since) = (None, 0);
-    for n in 0..SETS {
+    for n in 0..if errand.is_some() { FIRST } else { SETS } {
+        if errand.is_some_and(|begun| g.past(begun, orcus::LONG)) {
+            break;
+        }
         let set = g.copies_from(n * EACH, EACH, PAST, move |i, c| {
             Box::pin(async move {
                 c.copy = true;
