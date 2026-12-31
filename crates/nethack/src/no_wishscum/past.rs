@@ -758,7 +758,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         let place = s.hero.place;
         Arc::make_mut(&mut g.state.dungeon).knows_shore(place);
     }
-    if climb::emerge(g).await? {
+    if climb::emerge(g).await? || climb::backs_off(g).await? {
         return Ok(true);
     }
     let s = &g.state;
