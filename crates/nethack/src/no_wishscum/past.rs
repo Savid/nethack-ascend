@@ -1620,11 +1620,13 @@ impl State {
 }
 
 impl State {
-    /// The rock that a worn xorn with no other body to come goes to for its HP, once on a level: the nearest where nothing that stands on a floor comes
-    /// beside it.
+    /// The rock that a worn xorn with no other body to come goes to for its HP, once on a level: near, and with little floor beside it for others to stand
+    /// on. Most walls of a maze have some.
     pub fn bed(&self) -> Option<Square> {
         const WORN: i32 = 40;
         const FAR: u32 = 25;
+        /// The steps that a square of floor beside it is worth.
+        const OPEN: u32 = 4;
         let worn = self.hero.form == Some(Form::Xorn) && self.hero.below(WORN) && !self.alters();
         if !worn || self.view.engulfed || self.pressed(1) || self.found.bedded == Some(self.hero.place) {
             return None;
