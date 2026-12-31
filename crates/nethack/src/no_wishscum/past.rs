@@ -1099,7 +1099,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
     let spare = s.remakes() > 3 && s.fills() > 1;
-    let hops = climb::hops_by_wand(s) || s.hopper().is_some();
+    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 || s.hopper().is_some();
     let hops = hops && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.

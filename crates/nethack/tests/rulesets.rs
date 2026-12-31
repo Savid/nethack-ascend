@@ -1505,22 +1505,6 @@ fn a_copy_that_walks_up_with_the_amulet_sends_off_who_bars_the_way() {
     }
 }
 
-/// With the Amulet its last four charges are for those, but where no way leads to the stairs.
-#[test]
-fn the_last_charges_of_teleportation_take_no_hero_over_a_level() {
-    let (_, mut s) = barred(&[Kind::WAN_TELEPORTATION], "jackal");
-    assert!(climb::hops_by_wand(&s), "without the Amulet");
-    s.pack.items.push(Item {
-        id: 20,
-        letter: Some('b'),
-        kind: Kind::AMULET_OF_YENDOR,
-        ..s.pack.items[0].clone()
-    });
-    assert!(!climb::hops_by_wand(&s));
-    s.pack.items[0].spe = 5;
-    assert!(climb::hops_by_wand(&s));
-}
-
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.
 #[test]
 fn the_game_says_which_conducts_are_kept() {

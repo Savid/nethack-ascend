@@ -937,16 +937,6 @@ async fn slay(c: &mut Game) -> Result<(), Halt> {
     if slain { Ok(()) } else { Err(Stop::Hurt.into()) }
 }
 
-/// The charges of a wand of teleportation that are for who stands in the way of a hero with the Amulet, and take it nowhere itself.
-const SENDS: u32 = 4;
-
-/// Whether that wand takes the hero itself over a level: with more charges than those, or where nothing else leads to the stairs.
-pub fn hops_by_wand(s: &State) -> bool {
-    let charges = s.pack.charges(Kind::WAN_TELEPORTATION);
-    let keeps = s.ruleset.finds_gear && s.pack.relics().amulet && open(s, s.hero.form);
-    charges > if keeps { SENDS } else { 0 }
-}
-
 /// Sends who stands on the next square of the way up off by the wand of teleportation, where no way leads round it. Nobody resists that but a priest in
 /// its temple, it works on levels where the hero itself teleports nowhere, and it takes some of those behind along (`teleport.c` `u_teleport_mon`,
 /// `zap.c` `bhit`). An empty wand is as good on the Astral Plane as ever. Says whether it zapped.
@@ -999,7 +989,7 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
     const FAR: u32 = 12;
     let s = &g.state;
     let far = way_up(s, t.index).is_some_and(|up| left(s, up) > FAR || !open(s, s.hero.form));
-    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0).filter(|_| hops_by_wand(s));
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     // No way but this leads to some stairs.
     let shut = !open(s, s.hero.form);
     let due = shut || s.pressed(2) || s.hero.below(60);
