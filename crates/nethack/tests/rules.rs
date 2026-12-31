@@ -1923,6 +1923,10 @@ fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
     assert!(!s.spares_sheet());
     s.pack.items[0] = wand(8);
     assert!(s.spares_sheet() && !s.affords(), "it takes no charge to read one");
+    assert!(!s.spares_proof(), "in its own body that takes one");
+    s.hero.form = Some(Form::Lich);
+    assert!(s.spares_proof());
+    s.hero.form = None;
     s.pack.items[0] = wand(1);
     s.hero.deeds.insert(Deed::Invoked);
     assert!(s.spares_sheet(), "after the ritual");

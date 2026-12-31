@@ -69,6 +69,12 @@ impl State {
         scroll.filter(|_| free).and_then(|i| i.letter)
     }
 
+    /// Whether the way to the ritual leaves it the sheets for that, and the charge where it takes one: in its own body each copy zaps itself first.
+    pub fn spares_proof(&self) -> bool {
+        let zaps = self.hero.form.is_none() && !self.morphs();
+        self.invoked() || if zaps { self.affords() } else { self.spares_sheet() }
+    }
+
     /// Whether it may still make some of its armor proof: in a body that is no human's the scroll that confuses does so (`read.c`).
     pub fn tempers(&self) -> bool {
         // After the ritual its last body is for the way up.
@@ -90,7 +96,7 @@ pub async fn harden(g: &mut Game) -> Result<bool, Halt> {
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
     let spare = s.spare_scrolls() as usize;
     let goal = s.frail().min(spare);
-    if g.copy || !shown || !sees || goal == 0 || !s.tempers() || s.pressed(3) {
+    if g.copy || !shown || !sees || goal == 0 || !s.tempers() || !s.spares_proof() || s.pressed(3) {
         return Ok(false);
     }
     let Some(daze) = s.dazer() else {
