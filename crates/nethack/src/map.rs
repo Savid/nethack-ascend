@@ -1138,6 +1138,8 @@ impl Level {
         if self.special.is_empty() && !told.special.starts_with("wizard") {
             self.special.clone_from(&told.special);
         }
+        // What many copies saw a part of each may be enough together to know the level by NetHack's own maps.
+        self.sight.news = true;
         self.shows([]);
         self.draw();
     }
@@ -1235,6 +1237,14 @@ impl Level {
     /// The squares a thing of a special level may be at, such as its "boss", by NetHack's own maps and what was seen.
     pub fn places(&self, thing: &str) -> Vec<Square> {
         published::places(&self.fits(), thing)
+    }
+
+    /// Whether it is a maze whose walls are of water: one cold maze in four of Gehennom's is (`hellfill.lua`).
+    pub fn watery(&self) -> bool {
+        /// The squares of such walls that are enough to tell. In the other cold mazes one stands here and there.
+        const WALLS: usize = 12;
+        let walls = self.squares(Terrain::WaterWall).count();
+        self.place.branch == Branch::Gehennom && walls >= WALLS && walls > self.squares(Terrain::Wall).count()
     }
 
     /// The columns to look in for the stairs up of the Castle's level: they lie in the ten at the drawbridge's end of it, and who comes from below arrives at

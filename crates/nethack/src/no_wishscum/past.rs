@@ -741,6 +741,26 @@ async fn veils(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Whether it knows the stairs up and no way there, with a map unread that may show one. A Valkyrie came into Asmodeus' lair from below, whose stairs up
+/// she had seen on her way down: for 184 s she fought behind its hidden doors with five maps in the pack.
+fn shut_in(s: &State) -> bool {
+    let map = |i: &Item| i.kind == Kind::SCR_MAGIC_MAPPING && !i.cursed();
+    let reads = !s.hero.is(Conditions::BLIND) && !s.hero.is(Conditions::CONFUSED) && s.pack.all().any(map);
+    // Nobody maps the Sanctum.
+    let place = s.hero.place;
+    if s.burrows() || !reads || s.found.mapped.contains(&place) || s.dungeon.bottom(Branch::Gehennom) == Some(place) {
+        return false;
+    }
+    let Some(level) = s.level() else { return false };
+    let way = climb::aloft(s, &[]).unwrap_or(Way {
+        secrets: true,
+        ..s.way(&[])
+    });
+    let reach = Reach::new(level, s.hero.at, &way);
+    let ups = level.ups();
+    !ups.is_empty() && ups.iter().all(|up| reach.cost(*up).is_none())
+}
+
 /// Up with the Amulet, through the rock where it can: nothing but the Wizard follows it there. Says whether there was anything to do.
 pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -748,6 +768,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    let (place, turn) = (s.hero.place, s.hero.turn);
+    if s.found.came.is_none_or(|c| c.0 != place) {
+        g.state.found.came = Some((place, turn));
+    }
+    let s = &g.state;
     // It has read where the Castle's trap doors are: an Archeologist who looked for the stairs up there as a xorn fell back to the Valley ten times.
     if s.level().is_some_and(|l| !l.trap_doors().is_empty()) {
         let place = s.hero.place;
@@ -845,7 +870,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let open = |s: &State| climb::open(s, s.hero.form.filter(|f| *f == Form::Air).or(Some(Form::Vampire)));
     // The map comes first: heroes became elementals on levels whose doors shut those in.
     let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
-    if hidden(&g.state) && !g.state.view.engulfed {
+    if (hidden(&g.state) || shut_in(&g.state)) && !g.state.view.engulfed {
         map_told(g).await;
     }
     if climb::flit(g).await? {
