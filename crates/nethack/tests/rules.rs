@@ -2071,7 +2071,32 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
     s.hero.place.level = 14;
     s.pack.items.retain(|i| i.kind != Kind::POT_GAIN_LEVEL);
     s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
-    assert!(!climb::flees(&s), "with the last one");
+    assert!(
+        climb::flees(&s),
+        "with the last one too where lives end one after another"
+    );
+}
+
+/// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
+#[test]
+fn nobody_takes_wings_in_the_rock() {
+    let mut s = hall(19);
+    (s.hero.at, s.hero.form) = (Square::new(10, 12), Some(Form::Xorn));
+    let bodies = [(); 7].map(|()| {
+        let line = s.clone();
+        s.learns_from(&line);
+        climb::body(&s)
+    });
+    assert_eq!(bodies, [Form::Xorn; 7]);
+    assert!(climb::burrowed(&s) && !climb::shut_in(&s));
+    s.found.held = None;
+    s.hero.form = Some(Form::Vampire);
+    assert!(climb::shut_in(&s) && climb::body(&s) == Form::Xorn);
+    assert!(!climb::flees(&s), "with no potion");
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(climb::flees(&s));
+    s.hero.at = Square::new(10, 8);
+    assert!(!climb::shut_in(&s) && !climb::flees(&s), "in the hall");
 }
 
 /// Without a potion a hero keeps its last charge for him, if the ring gives it its other bodies.

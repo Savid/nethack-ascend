@@ -834,7 +834,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     // On its bottom a xorn came no further than the swamp's first water: a look in vain is no reason to take one there.
     let swamp = deep && lair == Some(Form::Titan);
+    let shut_in = climb::shut_in(&g.state);
     let body = match deep && !walled {
+        _ if shut_in || climb::burrowed(&g.state) && !swamp => Form::Xorn,
         true if g.state.swaps_body() => climb::body(&g.state),
         _ if swamp => Form::Titan,
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -889,6 +891,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let spare = s.remakes() > 3 && s.fills() > 1;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
+        _ if shut_in => false,
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(form) if s.swaps_body() => form == body,
@@ -944,6 +947,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     if !lasts && !keeps && shape::turn(g, body).await? {
+        return Ok(true);
+    }
+    // The ring gives it that body in the end, and there is no other way out.
+    if shut_in && g.state.morphs() && g.state.view.prompt.is_none() {
+        g.play(Request::search(10)).await?;
         return Ok(true);
     }
     // In the closet of the Valley's stairs only ghosts come to it, and without hands it does not get out.

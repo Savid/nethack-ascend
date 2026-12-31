@@ -60,6 +60,31 @@ pub fn entombed(s: &State) -> bool {
     s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
 }
 
+/// Whether a body that is no xorn's may not leave this square: what the map does not show counts as rock here.
+fn solid(s: &State, at: Square) -> bool {
+    let solid = [
+        Terrain::Unseen,
+        Terrain::Rock,
+        Terrain::Wall,
+        Terrain::SecretDoor,
+        Terrain::SecretCorridor,
+    ];
+    s.level().is_some_and(|l| solid.contains(&l.terrain(at)))
+}
+
+/// Whether it is a xorn inside of the rock with the Amulet, where it becomes nothing else: a Barbarian that got no further on Dlvl 47 became a vampire
+/// there, and never left the square. Before that a worm's body swallows the high priest from inside of his walls.
+pub fn burrowed(s: &State) -> bool {
+    s.burrows() && s.pack.relics().amulet && solid(s, s.hero.at)
+}
+
+/// Whether the rock shuts it in on all sides in a body that does not go through it.
+pub fn shut_in(s: &State) -> bool {
+    let sees = !s.hero.is(Conditions::BLIND) && !s.view.engulfed;
+    let all = || s.hero.at.around().all(|(_, q)| solid(s, q));
+    s.ruleset.finds_gear && s.in_gehennom() && sees && !s.burrows() && solid(s, s.hero.at) && all()
+}
+
 /// Whether its wings do not carry it for the rock that it stands in. By water that is so whatever the map has there: below Medusa's sea a Monk's
 /// showed a corridor where the game had rock, and she stood in it for five minutes. In a trap nobody flies either.
 pub fn grounded(s: &State) -> bool {
@@ -122,6 +147,9 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
 /// The body it goes up in where no rock is in its way. An air elemental, four times as fast, never had more HP than it came with. A lich has
 /// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {
+    if burrowed(s) || shut_in(s) {
+        return Form::Xorn;
+    }
     // On its feet the way out of the Sanctum leads through the graveyard there: a Monk and a Samurai with a xorn's charge left each went into
     // that as a vampire, and died in it in every line.
     if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
@@ -173,6 +201,9 @@ pub struct Held {
     /// Whether it ever was, by a hero that chooses its body or by one that does not.
     #[serde(default)]
     stuck: bool,
+    /// Whether three lives in a row ended on it.
+    #[serde(default)]
+    deadly: bool,
 }
 
 impl State {
@@ -182,11 +213,18 @@ impl State {
         self.found.held.as_ref().is_some_and(here)
     }
 
-    /// Whether it got no further on this level and has a potion to leave it by besides the one for Orcus' town. A Ranger without a ring to choose bodies by
-    /// stood below that town for 272 s and kept both of his.
+    /// Whether it leaves this level by a potion as it gets no further on it. A Ranger without a ring to choose bodies by stood below Orcus' town for 272 s and
+    /// kept both of his. The last one goes only where the rock shuts it in, or every copy or three lives in a row died: whoever dies below the town again and
+    /// again needs none there. A Wizard lost three lives to one crowd with it in his pack.
     pub fn rises_on(&self) -> bool {
-        let stuck = |h: &Held| h.place == self.hero.place && h.stuck;
-        self.spare_rise() && self.found.held.as_ref().is_some_and(stuck)
+        let here = self.found.held.as_ref().filter(|h| h.place == self.hero.place);
+        let c = &self.course;
+        let lost = (c.beaten > 0 || c.vain > 0) && self.pressed(3) || here.is_some_and(|h| h.deadly) || shut_in(self);
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && self.in_gehennom();
+        // Off the lowest level it has a rule of its own ([`spares`]).
+        let above = self.dungeon.bottom(Branch::Gehennom) != Some(self.hero.place);
+        let last = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+        climbs && above && (self.spare_rise() && here.is_some_and(|h| h.stuck) || last && lost)
     }
 
     fn spare_rise(&self) -> bool {
@@ -219,6 +257,7 @@ impl State {
         let most = if self.chills_none() { 1 } else { VAIN };
         let was = self.found.held.take().filter(|h| h.place == place);
         let (round, lives, stuck) = was.as_ref().map_or((0, 0, false), |h| (h.round, h.lives, h.stuck));
+        let deadly = was.as_ref().is_some_and(|h| h.deadly);
         let new = Held {
             place,
             form,
@@ -227,6 +266,7 @@ impl State {
             lives,
             round,
             stuck,
+            deadly,
         };
         // How far it is depends on the body.
         self.found.held = Some(match was {
@@ -249,12 +289,15 @@ impl State {
         const LIVES: u8 = 3;
         let place = self.hero.place;
         let known = self.level().and_then(Level::up).is_some();
-        let bound = self.in_gehennom() && self.pack.relics().amulet && (known || self.spare_rise());
+        let bound = self.in_gehennom()
+            && self.pack.relics().amulet
+            && (known || self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0);
         if !bound || line.hero.place != place {
             return;
         }
         let here = |s: &State| s.found.held.clone().filter(|h| h.place == place);
         let was = here(line).or_else(|| here(self));
+        let deadly = was.as_ref().is_some_and(|h| h.deadly);
         let (round, lives, stuck) = was.map_or((0, 1, false), |h| (h.round, h.lives + 1, h.stuck));
         let vain = lives >= LIVES;
         // How near it came in another life says nothing of this one.
@@ -266,6 +309,7 @@ impl State {
             lives: if vain { 0 } else { lives },
             round: round.wrapping_add(u8::from(vain && known)),
             stuck: stuck || vain,
+            deadly: deadly || vain,
         });
     }
 }
