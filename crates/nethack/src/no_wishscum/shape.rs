@@ -1213,8 +1213,9 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
     /// other body (`allmain.c` `regen_hp`).
-    const FIT: i32 = 70;
-    const TURNS: i64 = 400;
+    const FIT: i32 = 75;
+    /// The least that it goes on with, well over where it would need another body at once.
+    const LEAST: i32 = 55;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
     let from = g.state.clone();
@@ -1223,14 +1224,9 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             c.copy = true;
             shifted(c, i).await?;
             let done = become_a(c, "human", 0).await?;
-            let end = c.state.hero.turn + TURNS;
-            while done && rests && c.state.hero.below(FIT) && c.state.hero.turn < end {
-                let turn = c.state.hero.turn;
-                rest(c, 100, 3).await?;
-                // Somebody came.
-                if c.state.pressed(3) || c.state.hero.turn == turn {
-                    break;
-                }
+            // Whoever comes meanwhile it beats off: of those that gave up for that hardly one in Gehennom had its HP back.
+            if done && rests {
+                mend(c, FIT).await?;
             }
             Ok(done)
         })
@@ -1240,7 +1236,7 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
         let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
         let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
         let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
-        let fit = !rests || !s.hero.below(FIT);
+        let fit = !rests || !s.hero.below(LEAST) && !s.pressed(1);
         match t.out {
             Ok(true)
                 if !t.died() && man && clad && fit && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() =>
@@ -1250,7 +1246,7 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             _ => Verdict::Never,
         }
     };
-    let Some(best) = set.within(Duration::from_secs(4)).best(judge).await else {
+    let Some(best) = set.within(Duration::from_secs(6)).best(judge).await else {
         return Ok(false);
     };
     g.replay(best.log).await?;
