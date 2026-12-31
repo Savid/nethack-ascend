@@ -5323,8 +5323,9 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
         race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
     };
     let lost = || End::Restore("the relic it hunts is lost".to_owned());
-    assert_ne!(from(7, 1, lost()), PointId(1));
+    let died = || End::Died("killed by a dragon".to_owned());
+    assert_ne!(from(7, 2, died()), PointId(1));
+    assert_eq!(from(7, 4, died()), PointId(1));
     assert_eq!(from(7, 2, lost()), PointId(1));
-    assert_eq!(from(7, 4, End::Died("killed by a dragon".to_owned())), PointId(1));
-    assert_ne!(from(1, 2, lost()), PointId(1), "that one holds nothing more");
+    assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
 }
