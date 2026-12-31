@@ -527,7 +527,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // began over 1,000 lives from one of those.
     let own = after.hero.form.map_or(0, |_| after.hero.own_hp().0);
     let dazed = dulled(after) && after.hero.hp + own < 20;
-    let spent = climbs && dazed && after.course.kept.is_some();
+    // Nor ill with nothing that cures it: 28 lives of one Caveman were kept so, and none lived for 22 turns more.
+    let spent = climbs && (dazed || after.sickens()) && after.course.kept.is_some();
     let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
     if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())

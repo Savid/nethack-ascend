@@ -349,6 +349,10 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
         }
+        // Out of Juiblex' swamp a Caveman with nothing to cure him came up ill 45 times, and was dead of it on the next level.
+        if now.sickens() {
+            cost += 250;
+        }
         // The last cursed potion of gain level is the way over Orcus' town, and there is hardly another.
         if climb::spilt(before, now) {
             cost += 250;
