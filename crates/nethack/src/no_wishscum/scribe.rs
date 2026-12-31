@@ -712,7 +712,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // seconds from Sokoban to Earth.
     // Nor for ever where its marker writes one as it needs it.
     let tries = if s.writes(Kind::SCR_CHARGING) { 1 } else { VAIN };
-    let takes = s.shifter().is_some() && s.chargeable().is_some() && (s.found.scribed < tries || afresh);
+    // Out of Gehennom with the Amulet it wants no more of them, but for one with neither a charge nor the ring that brings bodies: of 33 heroes that came to
+    // the Astral Plane 26 had no charge as they came to Earth, and 28 used none on the Planes. A Samurai with six zapped at piles on Dlvl 8 for 67 seconds.
+    let bodied = s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.morphs();
+    let done = s.pack.relics().amulet && !s.in_gehennom() && bodied;
+    let takes = !done && s.shifter().is_some() && s.chargeable().is_some() && (s.found.scribed < tries || afresh);
     let due = takes && pile >= least && (s.fills() < most || more);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
@@ -744,7 +748,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     }
     // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
-    let raging = !s.hero.genocided.contains(&Species::MINOTAUR) && !s.pack.holds(Kind::SCR_GENOCIDE);
+    let raging = !done && !s.hero.genocided.contains(&Species::MINOTAUR) && !s.pack.holds(Kind::SCR_GENOCIDE);
     let rich = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.fills() > 0 && !s.pressed(1);
     if let Some((paper, n)) = s
         .sheets()
