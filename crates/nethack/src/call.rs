@@ -448,6 +448,11 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let hurried = handless || g.state.pressed(3) || deep;
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
+        // Those come of that number for its copies, and it has no turn left for its own: a Priest with 3 HP among giant ants died of that move at the
+        // beginning of each life, before a copy was made.
+        if g.state.near_death() {
+            return Ok(());
+        }
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
         let moves = if handless { owed } else { owed.div_ceil(4) };

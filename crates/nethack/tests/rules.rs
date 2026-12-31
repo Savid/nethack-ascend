@@ -3608,3 +3608,24 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
         assert!(s.chooses());
     }
 }
+
+/// At few HP beside a foe a life has no turn for other dice, and a body comes before a potion. That body's HP are worn down before its own.
+#[test]
+fn a_hero_is_near_death_by_the_hp_of_its_body_and_its_own() {
+    let mut s = State::default();
+    (s.hero.hp, s.hero.hp_max, s.hero.at) = (3, 77, Square::new(10, 10));
+    assert!(!s.near_death(), "nobody is near");
+    s.view.monsters.push(Monster {
+        species: Species::named("giant ant"),
+        name: "giant ant".to_owned(),
+        glyph: 'a',
+        at: Square::new(12, 10),
+        mood: Mood::Hostile,
+        still: false,
+    });
+    assert!(s.near_death());
+    (s.hero.form, s.hero.under) = (Some(Form::Lich), Some((7, 77)));
+    assert!(s.near_death(), "in a body with as little");
+    s.hero.under = Some((50, 77));
+    assert!(!s.near_death(), "with its own HP to come");
+}
