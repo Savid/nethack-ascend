@@ -555,13 +555,24 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         _ => 3,
     };
     let (once, place) = (stones_once(s), s.hero.place);
-    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || once && s.found.stoned.contains(&place) {
+    // It is given up for each of them by itself: another one is another matter.
+    let who = WORST.iter().find(|w| near.iter().any(|m| m.name.contains(*w)));
+    let who = who.filter(|_| !him && !lurks).copied();
+    let what = format!(
+        "a cockatrice, {}",
+        who.unwrap_or(if worst || lurks { WORST[0] } else { "a crowd" })
+    );
+    let vain = once && s.found.stoned.contains(&place) || s.is_dud(&what);
+    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || vain {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
+    let (mut landed, mut dead) = (0, 0);
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
+        landed += 1;
+        dead += usize::from(t.died());
         let end = match &t.out {
             Ok(fell) => format!("{fell:?} {:?}", t.state.hero.form),
             Err(halt) => format!("{halt:?}"),
@@ -661,11 +672,16 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let Some((worth, best)) = best else {
-        tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
+        // In Orcus' town 103 such tries of one Wizard found nobody to stone, for 279 s of ten minutes, and in 38 of them all the copies died.
+        if landed > 0 {
+            g.state.gives_up(&what, dead == landed);
+        }
+        tracing::info!(lurks, veiled, %what, landed, dead, given_up = g.state.gave_up(&what), ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
     let (copy, fell) = (best.index, best.out.as_ref().ok().copied());
     let same = g.replay(best.log).await?;
+    g.state.clears_dud(&what);
     if fell.is_some_and(|f| f.2 > 0) {
         g.state.falls(Species::WIZARD_OF_YENDOR, g.state.hero.turn);
     }
