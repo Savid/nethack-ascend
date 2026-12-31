@@ -304,10 +304,20 @@ impl State {
         self.weapon().map_or(0, |i| self.cuts(i))
     }
 
+    /// Whether one that can be a tengu could not go up a stair as that with so much more in its pack, and throws things out for it.
+    pub fn too_heavy_with(&self, more: u32) -> bool {
+        let flies = self.chooses() && self.in_gehennom() && (self.pack.holds(Kind::WAN_POLYMORPH) || self.morphs());
+        flies && self.pack.weight() + more > self.climbs_under()
+    }
+
     /// What taking a thing up is worth, 0 for nothing.
     fn wants_kind(&self, kind: Kind) -> u32 {
         let pack = &self.pack;
         let info = kind.info();
+        // A Barbarian laid his pick-axe down for the climb and took it up again 16 times on one level.
+        if kind.picks() && pack.relics().amulet && self.too_heavy_with(info.weight.into()) {
+            return 0;
+        }
         match kind.class() {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
