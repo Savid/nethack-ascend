@@ -707,6 +707,9 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
     set.best(judge).await;
     if came > 0 {
         g.state.found.lorded = Some((here, 3 * lords > came));
+    } else if at_stairs(&g.state) && beneath_orcus(&g.state) && town(&g.state) == here.level.checked_sub(1) {
+        // None lived to look, but he is by those stairs.
+        g.state.found.lorded = Some((here, true));
     } else {
         g.state.found.unseen = Some((here, g.state.hero.turn));
     }
