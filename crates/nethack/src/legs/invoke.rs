@@ -14,12 +14,13 @@ use crate::legs::vlad::{DEEPEST, candles, leave_tower};
 use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
-use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
+use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, rest, steady, take_out};
 use crate::no_wishscum::{ink, loot, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
+use crate::text::Conditions;
 
 const COPIES: usize = 16;
 /// The share of HP a copy drinks under.
@@ -73,6 +74,7 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         }
         found?;
     }
+    see(g).await?;
     // Copies that played the ritual whole went a step in four seconds from the far side of the maze.
     if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at)
         && (!scribe::lands(g, to).await? || g.state.hero.at != to)
@@ -80,6 +82,7 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         Box::pin(trek::over(g, to)).await?;
     }
     if square(&g.state) == Some(g.state.hero.at) {
+        see(g).await?;
         ready(g).await?;
         if g.state.ruleset.finds_gear && probe(g).await? {
             clean(g).await?;
@@ -90,6 +93,27 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         douse(g).await?;
     }
     went.map(|_| ())
+}
+
+/// Waits till it sees again, where that comes of itself and nobody is near. A Valkyrie that made the ritual blind lost 40 lives by the Sanctum's stairs, and a
+/// Healer had 72 sets of copies there that did nothing.
+async fn see(g: &mut Game) -> Result<(), Halt> {
+    const RESTS: usize = 30;
+    let covered = |i: &Item| i.on() && matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL);
+    for _ in 0..RESTS {
+        let s = &g.state;
+        let blind = s.hero.is(Conditions::BLIND) && !s.pack.items.iter().any(covered);
+        if !s.ruleset.finds_gear || !blind || s.pressed(3) || s.view.engulfed || s.view.prompt.is_some() {
+            break;
+        }
+        let hp = s.hero.hp;
+        rest(g, 10, 3).await?;
+        // Who strikes it is not seen.
+        if g.state.hero.hp < hp {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Puts the Candelabrum out where the ritual came to nothing. A Monk fought on beside his till its seven candles had burned away, and stood on the

@@ -18,6 +18,7 @@ use crate::kit::{Goal, Phase};
 use crate::no_wishscum;
 use crate::no_wishscum::castle::{HOLDS_OUT, SIEGE};
 use crate::no_wishscum::ready::Part;
+use crate::push::dulled;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
@@ -99,6 +100,8 @@ pub struct Record<'a> {
     sieges: BTreeMap<&'a str, (usize, bool)>,
     /// How many games in a row began at one moment of a climb and ended with no copy made and nothing gained.
     barren: BTreeMap<(Place, i64), usize>,
+    /// How many in a row began at one moment and ended badly with no goal more, or no level higher with the Amulet.
+    futile: BTreeMap<(Place, i64), usize>,
     /// How many games began on the Astral Plane and ended badly.
     mobbed: usize,
 }
@@ -148,6 +151,11 @@ fn moment(s: &State) -> (Place, i64) {
     (s.hero.place, s.hero.turn)
 }
 
+/// Whether its hero sees nothing or goes astray. On the Planes most do, from the scroll that shows the portal, and nothing better is to be had.
+fn unsound(s: &State) -> bool {
+    s.ruleset.finds_gear && dulled(s) && !s.in_branch(Branch::Planes)
+}
+
 fn level(s: &State) -> &str {
     s.level().map_or("", |l| &l.id)
 }
@@ -190,6 +198,7 @@ impl<'a> Record<'a> {
             live: BTreeMap::new(),
             sieges: BTreeMap::new(),
             barren: BTreeMap::new(),
+            futile: BTreeMap::new(),
             mobbed: 0,
         };
         let mut lacked = BTreeSet::new();
@@ -260,6 +269,12 @@ impl<'a> Record<'a> {
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
                 if matches!(g.end, Some(End::Won(_))) || on {
                     r.gained.insert(point);
+                }
+                if let Some(p) = from.filter(|p| p.ruleset.finds_gear) {
+                    let rose = p.pack.relics().amulet && g.state.depth() < p.depth();
+                    let row = r.futile.entry(moment(p)).or_default();
+                    let on = on || rose || matches!(g.end, Some(End::Won(_)));
+                    *row = if on { 0 } else { *row + usize::from(failed) };
                 }
                 if let Some(p) = from.filter(|p| p.ruleset.finds_gear && p.pack.relics().amulet) {
                     let row = r.barren.entry(moment(p)).or_default();
@@ -396,6 +411,13 @@ impl<'a> Record<'a> {
         self.barren.get(&moment(s)).is_some_and(|n| *n >= TIMES)
     }
 
+    /// Whether three games in a row came to nothing from the moment of a hero that is blind, stunned or confused. It does nearly nothing that it is to do:
+    /// a Valkyrie that had made the ritual blind lost 40 lives by the Sanctum's stairs.
+    fn blunted(&self, s: &State) -> bool {
+        const TIMES: usize = 3;
+        unsound(s) && self.futile.get(&moment(s)).is_some_and(|n| *n >= TIMES)
+    }
+
     /// Whether line after line from its level comes to nothing.
     fn stuck(&self, s: &State) -> bool {
         let row = self.stuck.get(&(level(s), s.reached.len()));
@@ -465,7 +487,8 @@ impl<'a> Record<'a> {
                 false if bound && p.runs_dry(3) => 1,
                 _ => 0,
             };
-            let goals = 2 * (come - (spent / most) as i64) - dry;
+            // Of two as far on the sound one comes first.
+            let goals = 2 * (come - (spent / most) as i64) - dry - i64::from(unsound(p));
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -665,14 +688,14 @@ fn chosen(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let fresh = |p: &Point<State>| !record.barren(&p.state);
+    let fresh = |p: &Point<State>| !record.barren(&p.state) && !record.blunted(&p.state);
     let leads = |p: &Point<State>| {
         fresh(p) && !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state)
     };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
-        // Any other is better than one that no life comes to a copy from.
+        // Any other is better than one that no life comes to a copy from, or that a blind hero stands at.
         .or_else(|| {
             let emptied = record.ready().any(|(_, p)| !fresh(p));
             emptied.then(|| record.best(line, |_, p| fresh(p))).flatten()

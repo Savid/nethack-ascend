@@ -18,7 +18,7 @@ use crate::legs::stock::Buy;
 use crate::map::TrapKind;
 use crate::map::route::drowns;
 use crate::no_wishscum::castle::HOLDS_OUT;
-use crate::push::gloves;
+use crate::push::{dulled, gloves};
 use crate::rules::Offer;
 use crate::state::{Bless, Deed, Item, Prop, State};
 use crate::stuck::Trouble;
@@ -510,7 +510,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // But not dazed with next to no HP, if a save with the Amulet is there already: such a hero can neither zap itself nor choose a body, and a Caveman
     // began over 1,000 lives from one of those.
     let own = after.hero.form.map_or(0, |_| after.hero.own_hp().0);
-    let dazed = after.hero.is(Conditions::ASTRAY) && after.hero.hp + own < 20;
+    let dazed = dulled(after) && after.hero.hp + own < 20;
     let spent = climbs && dazed && after.course.kept.is_some();
     let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
     if !(due && (passed || lifted))

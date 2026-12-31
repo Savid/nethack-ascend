@@ -3059,7 +3059,7 @@ fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
         at: Duration::ZERO,
         state: Arc::new(s.clone()),
     };
-    let dies = |id: u32, copies: u64, secs: u64| {
+    let dies = |saves: &[State; 2], id: u32, copies: u64, secs: u64| {
         let mut line = game(saves[id as usize - 1].clone(), 1, 1);
         line.origin = Origin::Restored {
             point: PointId(id),
@@ -3075,16 +3075,28 @@ fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
         dice: 0,
         seats: 1,
         start: None,
-        games: (1..=12).map(|n| (GameId(n), dies(1, 5, 1))).collect(),
+        games: (1..=12).map(|n| (GameId(n), dies(&saves, 1, 5, 1))).collect(),
         points: BTreeMap::from([(PointId(1), point(&saves[0])), (PointId(2), point(&saves[1]))]),
     };
     let mut from = Vec::new();
     for n in 12..23 {
         from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
-        run.games.insert(GameId(n + 1), dies(2, 0, 50));
+        run.games.insert(GameId(n + 1), dies(&saves, 2, 0, 50));
     }
     assert_eq!(from[..10], [2; 10]);
     assert_eq!(from[10], 1);
+    // One that is a goal further on, but blind, has three.
+    let mut saves = saves;
+    saves[1].reached.insert(Goal::Invocation);
+    saves[1].hero.conditions = Conditions::BLIND;
+    run.points.insert(PointId(2), point(&saves[1]));
+    run.games = BTreeMap::from([(GameId(1), dies(&saves, 1, 5, 50))]);
+    from.clear();
+    for n in 1..5 {
+        from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
+        run.games.insert(GameId(n + 1), dies(&saves, 2, 5, 50));
+    }
+    assert_eq!(from, [2, 2, 2, 1]);
 }
 
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
