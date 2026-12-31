@@ -558,7 +558,8 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
         let n = if c.state.scrawl(1).is_some() {
             left.min(dice::MOST / 2)
         } else {
-            left %= dice::WAITS;
+            // As many turns as [`dice::fidget`] is given below.
+            left %= 211;
             left
         };
         left -= n;

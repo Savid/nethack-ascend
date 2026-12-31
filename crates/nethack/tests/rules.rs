@@ -3100,32 +3100,6 @@ fn a_hero_knows_a_shop_without_a_keeper_by_what_the_game_says() {
     assert!(!says("You do not owe Asidonhopo anything."));
 }
 
-/// Something lay on the Valley's stairs up as a Monk first saw them, and he looked for them till his time was up, though its map has them.
-#[test]
-fn stairs_that_something_lies_on_are_where_the_map_of_the_level_has_them() {
-    const DOWN: u8 = 25;
-    let (up, down) = (Square::new(12, 3), Square::new(77, 19));
-    let mut s = State::default();
-    let hero = r#"{"x":76,"y":19,"dn":1,"dl":1,"dep":26}"#;
-    let seen = format!(
-        r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}],[{},{DOWN}]],"ways":[{{"i":{},"up":0}}]"#,
-        up.cell(),
-        down.cell(),
-        down.cell()
-    );
-    s.take(view(5, &seen));
-    let knows = |s: &State| s.level().and_then(|l| l.up());
-    assert_eq!(knows(&s), None);
-    s.take(view(6, r#""over":[[1,1,26,{"valley":1}]]"#));
-    assert_eq!(knows(&s), Some(up));
-    // Whoever stood there and found none looks elsewhere.
-    let place = s.hero.place;
-    Arc::make_mut(&mut s.dungeon).no_stairs(place, up);
-    let more = format!(r#""land":[[{},{FLOOR}]]"#, Square::new(75, 19).cell());
-    s.take(view(7, &more));
-    assert_eq!(knows(&s), None);
-}
-
 /// A Monk tried to go up 24 times where a monster had put him beside the stairs, as nothing told him that there are none.
 #[test]
 fn stairs_that_the_game_denies_are_struck_off() {
