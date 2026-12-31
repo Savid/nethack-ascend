@@ -340,6 +340,7 @@ impl State {
                 let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
+            Class::Weapon if kind == Kind::DWARVISH_MATTOCK && !pack.holds(kind) && self.takes_mattock() => 100,
             Class::Weapon if blade(self.hero.role, kind) > self.edge() => 90,
             // It throws them by twos and threes as nobody else does, and it threw them all away before it was level 8.
             Class::Weapon if self.juggles(kind) => {
@@ -399,9 +400,28 @@ impl State {
         of(what).is_some_and(|k| self.juggles(k))
     }
 
-    /// Whether its best weapon takes both hands, in hand or not.
+    /// Whether its best weapon takes both hands, in hand or not, or what it digs with does.
     pub fn two_handed(&self) -> bool {
-        self.weapon().is_some_and(|i| i.kind.two_handed())
+        self.weapon().is_some_and(|i| i.kind.two_handed()) || self.mattock().is_some()
+    }
+
+    /// Whether it digs with a dwarvish mattock where it finds one: it has nothing else to dig with, and no shield that is stuck to its arm or that it goes
+    /// up in. A Knight looked for a way to the stairs of the Mines for 280 s, and left one lying where he stood.
+    fn takes_mattock(&self) -> bool {
+        let pick = self.pack.all().any(|i| i.kind.digs());
+        let bound = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
+        self.ruleset.finds_gear && !pick && self.digger().is_none() && !bound
+    }
+
+    /// The mattock that it digs with for want of a pick-axe. It does so with no shield on (`apply.c` `use_pick_axe`).
+    pub fn mattock(&self) -> Option<&Item> {
+        let is = |i: &Item| i.kind == Kind::DWARVISH_MATTOCK && !i.cursed() && !i.name.contains("unpaid");
+        self.pack.find(is).filter(|_| self.takes_mattock())
+    }
+
+    /// Whether that is it, or a pick-axe.
+    fn tool(&self, i: &Item) -> bool {
+        i.kind.digs() || self.mattock().is_some_and(|m| m.id == i.id)
     }
 
     /// Whether it is hungry with nothing to eat in its pack.
@@ -519,7 +539,7 @@ impl State {
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
         // For anything but the one instrument that opens the Castle it does not part with what it digs with: a Ranger laid hers down before a
         // shop, bought a scroll, and went on without it.
-        let lays = self.pack.items.iter().any(|i| i.kind.digs());
+        let lays = self.pack.items.iter().any(|i| self.tool(i));
         let buys = |k: Kind| match k.class() {
             _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.takes_paper(),
@@ -600,7 +620,7 @@ impl State {
         50 * self.edge()
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
-            + 100 * any(&|i| i.kind.digs() && mine(i))
+            + 100 * any(&|i| self.tool(i) && mine(i))
             - 100 * i64::from(self.wants_paper())
             + 4 * i64::from(potions.min(10))
             + 40 * i64::from(self.papers().min(PAPERS))
@@ -637,7 +657,7 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     if let Some(l) = g
         .state
         .pack
-        .find(|i| i.kind.digs())
+        .find(|i| g.state.tool(i))
         .filter(|_| shop)
         .and_then(|i| i.letter)
     {
@@ -2011,7 +2031,7 @@ impl State {
             || mine
             || self.saves_blink() && i.blinks()
             || self.shoots(i.kind)
-            || i.kind.digs()
+            || self.tool(i)
             || plays(i)
             || i.candle()
         {
@@ -2143,6 +2163,7 @@ impl State {
             let mine = own == Some(i.id) || self.shoots(i.kind) || i.smoky() || i.artifact.is_some() || kept(self, i);
             let spare = match i.kind.class() {
                 _ if i.kind.digs() => digs > 1,
+                _ if self.tool(i) => false,
                 Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other | Class::Coin => true,
                 Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
                 // An unknown one may save its life.
@@ -2287,7 +2308,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             Class::Food if meals(i) => true,
             Class::Food | Class::Potion if crushed => true,
             // Its own weapon, laid by for the pick-axe.
-            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) || s.tool(i) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
             Class::Armor if i.slot().is_some_and(|slot| s.pack.armor(slot).is_none()) => {
                 s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
@@ -2424,13 +2445,8 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let gold = i.kind.class() == Class::Coin;
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
-            let needed = i.kind.digs() && digs < 2
-                || i.candle()
-                || food(i) && meals < 2
-                || s.excess(i) == 0
-                || pen
-                || gold
-                || tune;
+            let needed =
+                s.tool(i) && digs < 2 || i.candle() || food(i) && meals < 2 || s.excess(i) == 0 || pen || gold || tune;
             // Nor is a smoky potion let go of (`guard.rs` `parts_with`): each copy of a Tourist that was to leap ended at his, and he walked down through
             // Gehennom with six scrolls for it.
             let line = kept(s, i) || i.smoky();

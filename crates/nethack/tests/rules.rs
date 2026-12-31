@@ -4763,3 +4763,45 @@ fn a_hero_in_a_web_pulls_at_no_other_trap() {
     webs.extend(at.around().map(|(_, q)| q));
     assert_eq!(caught(&webs).pulls(), None);
 }
+
+/// A Knight in the Mines had nothing to dig with, and a mattock lay before him.
+#[test]
+fn a_hero_with_no_pick_axe_digs_with_a_mattock() {
+    let thing = |id: u32, kind, worn| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        worn,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let shield = Kind::named("small shield").expect("a kind");
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Knight;
+    s.pack.items = vec![
+        Item {
+            artifact: Some(Artifact::Excalibur),
+            ..thing(0, Kind::LONG_SWORD, Worn::WIELDED)
+        },
+        thing(1, shield, Worn(8)),
+    ];
+    assert!(s.wants_name("a dwarvish mattock"));
+    assert!(!s.two_handed() && s.pick().is_none());
+    // The shield comes off for it first.
+    s.pack.items.push(thing(2, Kind::DWARVISH_MATTOCK, Worn(0)));
+    assert!(s.two_handed() && s.pick().is_none() && !s.wants_name("a dwarvish mattock"));
+    s.pack.items[1].worn = Worn(0);
+    assert_eq!(s.pick(), Some('c'));
+    assert!(s.digs());
+    // In a fight it has its sword in hand again.
+    assert_eq!(s.weapon().map(|i| i.id), Some(0));
+    s.pack.items[2].bless = Bless::Cursed;
+    assert_eq!(s.pick(), None);
+    s.pack.items[2].bless = Bless::Uncursed;
+    s.pack.items.push(thing(3, Kind::PICK_AXE, Worn(0)));
+    assert!(
+        s.pick() == Some('d') && !s.two_handed(),
+        "with a pick-axe it wants none"
+    );
+}
