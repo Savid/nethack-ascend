@@ -1500,7 +1500,7 @@ fn a_copy_that_walks_up_with_the_amulet_sends_off_who_bars_the_way() {
         assert_eq!(
             first["keys"].as_str() == Some("zal"),
             zaps,
-            "copy {index} with {things:?} before a {foe}"
+            "copy {index} with {things:?} before a {foe}: {first}"
         );
     }
 }
