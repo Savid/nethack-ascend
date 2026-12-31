@@ -5255,3 +5255,76 @@ fn speed_boots_that_are_gone_cost_a_copy_dear() {
     lost.found.shed = Some((lost.hero.place, lost.hero.at, vec!["+2 pair of speed boots".to_owned()]));
     assert!(!lost.barefoot(&had));
 }
+
+/// A Caveman's dragon got away over five levels of the Quest, and each of 12 lives went on from a save with an empty wand. The last from before he met it
+/// held seven charges.
+#[test]
+fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
+    let role = Role::Caveman;
+    let on = |turn, met: bool, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.role, s.hero.turn) = (role, turn);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
+        s.hero.place = Place::new(Branch::Quest, 5);
+        s.legs.quest.admitted = true;
+        s.reached.insert(Goal::Wand);
+        s.pack.items = vec![Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        }];
+        if met {
+            s.sighted.push(Sighting {
+                species: role.info().nemesis,
+                turn,
+                at: s.spot(),
+                peaceful: false,
+            });
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    assert!(!on(1, false, 7).hunts_bell() && on(1, true, 0).hunts_bell());
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let from = |before: i16, n: u32, end: End| {
+        let points = BTreeMap::from([
+            (PointId(1), point(on(100, false, before))),
+            (PointId(2), point(on(200, true, 0))),
+            (PointId(3), point(on(300, true, 0))),
+        ]);
+        let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 0), 1, 0))]);
+        for i in 0..n {
+            let mut line = game(on(400, true, 0), 1, 2);
+            line.origin = Origin::Restored {
+                point: PointId(3 - i % 2),
+                after: None,
+            };
+            line.stage = Stage::Ended;
+            line.end = Some(end.clone());
+            games.insert(GameId(2 + i), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games,
+            points,
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
+    };
+    let lost = || End::Restore("the relic it hunts is lost".to_owned());
+    assert_ne!(from(7, 1, lost()), PointId(1));
+    assert_eq!(from(7, 2, lost()), PointId(1));
+    assert_eq!(from(7, 4, End::Died("killed by a dragon".to_owned())), PointId(1));
+    assert_ne!(from(0, 2, lost()), PointId(1), "that one holds nothing more");
+}
