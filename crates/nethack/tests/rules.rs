@@ -1780,6 +1780,31 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// A scroll of enchant armor is a sheet, and that is eight bodies.
+#[test]
+fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |spe| Item {
+        spe,
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(s.spares_sheet(), "with no wand it is no paper");
+    s.pack.items = vec![wand(0)];
+    assert!(s.spares_sheet(), "nor with an empty one");
+    s.pack.items = vec![wand(7), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert!(!s.spares_sheet());
+    s.pack.items[0] = wand(8);
+    assert!(s.spares_sheet());
+    s.pack.items[0] = wand(1);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.spares_sheet(), "after the ritual");
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {

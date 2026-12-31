@@ -27,6 +27,8 @@ use crate::text::Conditions;
 
 /// The fewest scrolls that are worth a charge.
 const LEAST: u32 = 2;
+/// The charges that a scroll gives a wand of polymorph, or nearly.
+const EACH_FILL: u32 = 8;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
@@ -256,6 +258,31 @@ impl State {
         const KEPT: u32 = 16;
         const FILL: u32 = 6;
         self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+    }
+
+    /// The bodies, a charge each and eight for a scroll that charges, that armor leaves it. Of 527 heroes in the Valley 246 of the 325 with 21 or more
+    /// took the Amulet, and 45 of the 95 with 12 or fewer. At the Book it was 233 of 258 with 13 or more, and 103 of 174 with fewer, with both rings of
+    /// polymorph as well as without. The way to the Bell takes eight, and the one from there to the Valley a few.
+    pub fn body_floor(&self) -> u32 {
+        const QUEST: u32 = 29;
+        const CASTLE: u32 = 24;
+        const VALLEY: u32 = 21;
+        const BOOK: u32 = 13;
+        match () {
+            () if self.pack.relics().book => BOOK,
+            () if self.in_gehennom() => VALLEY,
+            () if self.lacks_bell() => QUEST,
+            () => CASTLE,
+        }
+    }
+
+    /// Whether it may use a sheet for its armor that costs no charge: it has those bodies, or nothing that makes any of a sheet. A scroll of enchant armor is
+    /// paper as any other till then. After the ritual none is made of paper that it still holds.
+    pub fn spares_sheet(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        let takes = self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let paper = takes && (charges > 0 || self.charges());
+        self.invoked() || !paper || charges + EACH_FILL * self.fills() >= self.body_floor()
     }
 
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
