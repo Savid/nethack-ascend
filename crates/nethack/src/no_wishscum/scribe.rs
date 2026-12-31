@@ -924,7 +924,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
                 {
                     return change(g, Item::sound, 1, kind).await;
                 }
-                let paper = s.pile() >= 1 + s.leap_sheets();
+                let paper = s.pile() > s.leap_sheets();
                 whole && rich && paper && plain > 0 && calm && bound && !way
             } else {
                 let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
