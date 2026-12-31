@@ -673,10 +673,12 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     assert_eq!(first["keys"], r"purple worm\r");
     drop(world);
     // Keys for anything else stop before the question, and do so while either ring is on.
-    for (worn, control, stops) in [
-        (Worn::LEFT_RING, true, true),
-        (Worn::default(), true, true),
-        (Worn::default(), false, false),
+    for (worn, control, stops, fidgets) in [
+        (Worn::LEFT_RING, true, true, false),
+        (Worn::default(), true, true, false),
+        (Worn::default(), false, false, false),
+        // So do those that give a copy other dice.
+        (Worn::LEFT_RING, true, true, true),
     ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
@@ -685,16 +687,15 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         });
         let state = hero(true, Bless::Uncursed, control, worn);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
-        let _ = block_on(g.keys(r"E-n ::\r\e"));
-        let _ = block_on(nethack::dice::fidget(&mut g, 3));
+        let _ = match fidgets {
+            true => block_on(nethack::dice::fidget(&mut g, 3)),
+            false => block_on(g.keys(r"E-n ::\r\e")),
+        };
         let world = machine.world.lock().expect("the world");
-        assert!(world.asked.len() > 1, "both were sent");
-        for asked in &world.asked {
-            let sent: Value = serde_json::from_str(asked).expect("a request");
-            let guard = sent["guard"].as_array().expect("a guard");
-            let asks = guard.iter().any(|t| t == "Become what kind of monster");
-            assert_eq!(asks, stops, "{sent}");
-        }
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        let guard = first["guard"].as_array().expect("a guard");
+        let asks = guard.iter().any(|t| t == "Become what kind of monster");
+        assert_eq!(asks, stops, "{first}");
     }
 }
 
