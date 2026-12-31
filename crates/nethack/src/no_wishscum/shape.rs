@@ -2869,8 +2869,10 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     if let Some(id) = other {
         *g.state.found.refills.entry(id).or_default() += 1;
     }
+    // One of teleportation was empty by its count for ever, and a Samurai read nineteen scrolls into it in 41 s.
+    const COUNTED: [Kind; 3] = [Kind::WAN_POLYMORPH, Kind::WAN_DIGGING, Kind::WAN_TELEPORTATION];
     g.state.pack.learn(|i| {
-        if i.letter == Some(wand) && matches!(i.kind, Kind::WAN_POLYMORPH | Kind::WAN_DIGGING) {
+        if i.letter == Some(wand) && COUNTED.contains(&i.kind) {
             i.spe = if full { FULL } else { 1 };
         }
     });
