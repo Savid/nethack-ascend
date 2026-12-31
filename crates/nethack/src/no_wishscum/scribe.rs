@@ -708,27 +708,32 @@ pub async fn free(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Makes the scroll that frees its hand for the ring of polymorph, before it writes any other. It is worth a charge too: with that ring on it gets a body
+/// every hundred turns for none. A Samurai went up eight levels in 148 s in his own body and the last of others, a charge and two scrolls in his pack. Says
+/// whether it made one.
+pub async fn frees_hand(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let swamp = s.may_be_swamp() && s.shifter().is_some();
+    if g.copy || !s.brews() || swamp || !s.bodiless() || s.frees() || s.found.brewed >= VAIN {
+        return Ok(false);
+    }
+    if s.writes(Kind::SCR_REMOVE_CURSE) && ink::write(g, Kind::SCR_REMOVE_CURSE).await? {
+        return Ok(true);
+    }
+    let paper: Is = if g.state.pack.sum(Item::sound) > 0 {
+        Item::sound
+    } else {
+        Item::spare
+    };
+    let zaps = g.state.shifter().is_some() && g.state.pack.sum(paper) > 0;
+    Ok(zaps && change(g, paper, 1, Kind::SCR_REMOVE_CURSE).await?)
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
     if !g.state.brews() || g.state.may_be_swamp() && g.state.shifter().is_some() {
         return Ok(false);
-    }
-    // A scroll that frees its hand is worth any other, and a charge too: with that ring on it gets a body every hundred turns for none. A Samurai went up
-    // eight levels in 148 s in his own body and the last of others, a charge and two scrolls in his pack.
-    if g.state.bodiless() && !g.state.frees() && !g.copy && g.state.found.brewed < VAIN {
-        if g.state.writes(Kind::SCR_REMOVE_CURSE) && ink::write(g, Kind::SCR_REMOVE_CURSE).await? {
-            return Ok(true);
-        }
-        let paper: Is = if g.state.pack.sum(Item::sound) > 0 {
-            Item::sound
-        } else {
-            Item::spare
-        };
-        let zaps = g.state.shifter().is_some() && g.state.pack.sum(paper) > 0;
-        if zaps && change(g, paper, 1, Kind::SCR_REMOVE_CURSE).await? {
-            return Ok(true);
-        }
     }
     // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
     // Planes died of four of them.
