@@ -611,6 +611,10 @@ impl Eyes {
             held,
             struck: self.now.hp < before.hp,
             blanks: &late.blanks,
+            ghosts: late
+                .messages
+                .iter()
+                .any(|m| m.contains("shade") || m.contains(" ghost")),
             calm: late
                 .messages
                 .iter()

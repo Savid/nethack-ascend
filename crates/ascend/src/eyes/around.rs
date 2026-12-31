@@ -9,7 +9,7 @@ use screen::types::Pos;
 use serde_json::json;
 
 use super::Row;
-use super::ground::{Ground, square};
+use super::ground::{Ground, shown, square};
 use super::peek::Peek;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +49,8 @@ pub struct Around {
     grip: Option<Pos>,
     /// Those told of last.
     told: Vec<One>,
+    /// Whether one that no glyph shows was about as the hero left the last level: whoever stands beside it comes along.
+    trailed: bool,
 }
 
 /// More blanks than there are ghosts are a map forgotten.
@@ -65,6 +67,8 @@ pub struct Since<'a> {
     pub struck: bool,
     /// Where the hands saw ground go blank within the request, as under a ghost.
     pub blanks: &'a [Pos],
+    /// Whether the game spoke of a ghost or a shade.
+    pub ghosts: bool,
     /// Whether somebody was angered.
     pub anger: bool,
     /// Whether some may have made their peace: by a scroll, a spell or a harp.
@@ -125,6 +129,14 @@ impl Look {
             god: gods.iter().find(|(god, _)| of.starts_with(god.as_str())).map(|g| g.1),
         }
     }
+}
+
+/// A line of the game's list of monsters: the square, and its glyph and name, such as "<12,4>   d  peaceful jackal".
+fn listed(line: &str) -> Option<(Square, &str)> {
+    let (at, rest) = line.trim_start().strip_prefix('<')?.split_once('>')?;
+    let (x, y) = at.split_once(',')?;
+    let at = Square::new(x.trim().parse().ok()?, y.trim().parse().ok()?);
+    Some((at, rest.trim()))
 }
 
 /// The kind a look's words name.
@@ -223,6 +235,7 @@ struct Shown {
 impl Around {
     /// All go with the level.
     pub fn leave(&mut self) {
+        self.trailed = self.list.iter().any(|m| m.glyph == ' ');
         self.list.clear();
         self.told.clear();
         self.grip = None;
@@ -312,6 +325,17 @@ impl Around {
         }
         let new: Vec<Shown> = new.into_iter().map(|s| Shown { ..*s }).collect();
         self.name(peek, ground, &new, since);
+        // A ghost or a shade is seen only where a blank stands for ground that is known: not in the dark, in a wall or on a level that the hero has just
+        // come to. Of 1,051 sets of copies whose last words told of a shade's touch 511 named none.
+        const REACH: u8 = 3;
+        let near = |m: &One, r| m.glyph == ' ' && hero.is_some_and(|h| h.chebyshev(m.at) <= r);
+        old.retain(|m| near(m, REACH));
+        let trailed = std::mem::take(&mut self.trailed);
+        if turns == 0 && since.fell.is_empty() {
+            self.list.append(&mut old);
+        } else if sighted && (trailed || !old.is_empty() || since.ghosts && !self.list.iter().any(|m| near(m, 1))) {
+            self.haunts(peek, since);
+        }
         if !held {
             self.grip = None;
         } else if self.list.iter().all(|m| Some(m.at) != self.grip) {
@@ -332,6 +356,32 @@ impl Around {
         }
     }
 
+    /// Asks the game for those near that are drawn as nothing, a ghost or a shade.
+    fn haunts<W: Wire>(&mut self, peek: &mut Peek<W>, since: &Since) {
+        let view = peek.view().clone();
+        for (at, words) in peek.read(b"/m").iter().filter_map(|line| listed(line)) {
+            let at = shown(at);
+            let known = Some(at) == view.hero || self.list.iter().any(|m| m.at == at);
+            if known || view.ch(at) != ' ' {
+                continue;
+            }
+            if let Look::Monster {
+                species, mood, rest, ..
+            } = Look::read(words, ' ', since.gods)
+            {
+                self.list.push(One {
+                    species,
+                    at,
+                    glyph: ' ',
+                    shade: view.shade(at),
+                    mood,
+                    rest,
+                    god: None,
+                });
+            }
+        }
+    }
+
     /// Looks at each of `new`.
     fn name<W: Wire>(&mut self, peek: &mut Peek<W>, ground: &mut Ground, new: &[Shown], since: &Since) {
         /// From so many on one list of them all is cheaper than a look at each.
@@ -339,19 +389,13 @@ impl Around {
         let mut words: Vec<(usize, String)> = Vec::new();
         if new.len() >= LIST {
             let list = peek.read(b"/M");
-            for line in list.iter().filter_map(|l| l.trim_start().strip_prefix('<')) {
-                // "<12,4>   d  peaceful jackal"
-                let Some((at, rest)) = line.split_once('>') else {
+            for (at, what) in list.iter().filter_map(|line| listed(line)) {
+                let Some(i) = new.iter().position(|s| square(s.at) == at) else {
                     continue;
                 };
-                let Some((x, y)) = at.split_once(',') else { continue };
-                let (Ok(x), Ok(y)) = (x.trim().parse::<u8>(), y.trim().parse::<u8>()) else {
-                    continue;
-                };
-                let is = |s: &Shown| square(s.at) == Square::new(x, y);
-                if let (Some(i), Some(what)) = (new.iter().position(is), rest.trim_start().get(1..)) {
-                    words.push((i, what.trim().to_owned()));
-                }
+                // A shade's glyph is a blank, and its name was read without the first letter: it passed for bare ground from then on.
+                let what = if new[i].glyph == ' ' { Some(what) } else { what.get(1..) };
+                words.extend(what.map(|what| (i, what.trim().to_owned())));
             }
         } else {
             for (i, s) in new.iter().enumerate() {
@@ -445,5 +489,71 @@ impl One {
             one.insert("god".to_owned(), json!(god));
         }
         one
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use screen::link::{LinkError, Term, Terminal};
+
+    use super::*;
+
+    /// A dark level with the hero on it, and what the game lists there.
+    struct Dark(Vec<u8>);
+
+    const MAP: &str = "\x1b[H\x1b[2J\x1b[11;20H.@d\x1b[12;20Hddd\x1b[23;1HTest the Aspirant         St:18 Dx:10 Co:16 In:9 Wi:18 Ch:7  \
+                       Lawful\x1b[24;1HDlvl:42 $:0 HP:94(94) Pw:30(30) AC:-6 Xp:14/21000 T:4900\x1b[11;21H";
+    const LIST: &str = "\x1b[H\x1b[2JAll monsters currently shown on the map:\r\n\r\n <21,8>        shade\r\n <22,9>   d  jackal\r\n \
+                        <20,10>   d  jackal\r\n <21,10>   d  jackal\r\n <22,10>   d  peaceful jackal\r\n--More--";
+
+    impl Wire for Dark {
+        fn exchange(&mut self, input: &[u8], _: u32) -> Result<bool, LinkError> {
+            let lists = input.ends_with(b"/m") || input.ends_with(b"/M");
+            self.0 = if lists { LIST } else { MAP }.into();
+            Ok(true)
+        }
+
+        fn output(&self) -> &[u8] {
+            &self.0
+        }
+    }
+
+    /// The square north of the hero shows nothing, whether ground is known there or not, and a shade on it touches him.
+    #[test]
+    fn a_shade_beside_the_hero_is_known_though_no_glyph_shows_it() {
+        let beside = |lit: bool, ghosts| {
+            let mut term = Term::over(Dark(Vec::new()));
+            term.send(b" ").expect("a screen");
+            let mut ground = Ground::new(Place::new(Branch::Gehennom, 13));
+            let blanks = if lit {
+                vec![shown(Square::new(21, 8))]
+            } else {
+                Vec::new()
+            };
+            let since = Since {
+                turns: 1,
+                fell: &[],
+                held: false,
+                struck: true,
+                blanks: &blanks,
+                ghosts,
+                anger: false,
+                calm: false,
+                gods: &[],
+            };
+            let mut around = Around::default();
+            around.watch(&mut Peek::new(&mut term), &mut ground, &since);
+            let shade = Species::named("shade");
+            let at = around
+                .list
+                .iter()
+                .filter(|m| Some(m.species) == shade)
+                .map(|m| square(m.at));
+            (at.collect::<Vec<_>>(), around.list.len())
+        };
+        let there = vec![Square::new(21, 8)];
+        assert_eq!(beside(true, false), (there.clone(), 5), "on ground that is known");
+        assert_eq!(beside(false, true), (there, 5), "in the dark");
+        assert_eq!(beside(false, false), (Vec::new(), 4), "nothing told of it");
     }
 }
