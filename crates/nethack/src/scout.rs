@@ -16,8 +16,8 @@ use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
-use crate::no_wishscum::live;
 use crate::no_wishscum::trek::{USED, dry};
+use crate::no_wishscum::{live, loot};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -325,6 +325,12 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         };
         let bodies = |s: &State| i64::from(s.remakes());
         cost += 50 * (bodies(before) - bodies(now)).max(0);
+        // Past the ritual no other armor counts, but the light pieces stay on through its changes. A Ranger took a wolf's shape for its HP, a xorn
+        // teleported him away from what fell off him, and he went on as that copy with nothing on.
+        const PIECE: i64 = 25;
+        if before.invoked() {
+            cost += PIECE * (loot::light(before) - loot::light(now)).max(0);
+        }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
