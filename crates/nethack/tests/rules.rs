@@ -2097,8 +2097,7 @@ fn a_save_where_lines_die_at_once_is_left() {
 }
 
 /// A Ranger did the ritual and began ten lives in a row, 324 s, from the save after it, with no charge, no scroll and no way to the Amulet. The one from four
-/// seconds before had a charge, a teleport and a scroll. With something to teleport by the save after the ritual is as good as ever, and none goes back to
-/// before a wish.
+/// seconds before had a charge, a teleport and a scroll. One that has a body and a teleport is as good as ever, and none goes back to before a wish.
 #[test]
 fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     let stood = |turn, invoked: bool, charges: i16, jumps: i16| {
@@ -2162,18 +2161,13 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
         from
     };
     let old = stood(900, false, 1, 1);
-    assert_eq!(begins(old.clone(), stood(1000, true, 0, 0)), [false; 4], "nothing left");
-    assert_eq!(
-        begins(old.clone(), stood(1000, true, 3, 0)),
-        [true, true, false, false],
-        "bodies"
-    );
-    assert_eq!(begins(old.clone(), stood(1000, true, 0, 3)), [true; 4], "a teleport");
-    assert_eq!(
-        begins(stood(900, false, 0, 0), stood(1000, true, 0, 0)),
-        [true; 4],
-        "no older one has more"
-    );
+    let left = |bodies, jumps| begins(old.clone(), stood(1000, true, bodies, jumps));
+    assert_eq!(left(0, 0), [false; 4], "nothing left");
+    assert_eq!(left(3, 0), [true, true, false, false], "bodies alone");
+    assert_eq!(left(0, 3), [true, true, false, false], "teleports alone");
+    assert_eq!(left(1, 1), [true; 4], "both");
+    let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
+    assert_eq!(poor, [true; 4], "no older one has more");
     let mut wished = stood(1000, true, 0, 0);
     wished.hero.wishes = 1;
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");

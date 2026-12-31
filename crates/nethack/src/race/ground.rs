@@ -33,7 +33,7 @@ const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
 /// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
 const WORN: usize = 15;
-/// Bad ends of games from one save after the ritual, with nothing to teleport by, after which an older one that holds more comes first.
+/// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
 const BARREN: usize = 2;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
@@ -345,27 +345,33 @@ impl<'a> Record<'a> {
         s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
     }
 
-    /// Whether a point on the way from the ritual to the Amulet is left for an older one that holds more: there is nothing to teleport by, and either no
-    /// other body, or two games from it came to nothing. In 204 recorded games with the ritual 194 lives began from saves with neither, for 1,654 s, and
-    /// none had the Amulet. Of the third and later ones from saves with bodies and no teleport 2 of 123 had it, one in 677 s. Heroes who went back to
-    /// before the ritual had it once in 97 s, by a save that was some seconds older.
+    /// Whether a point on the way from the ritual to the Amulet is left for an older one that holds more. The way takes something to teleport by, and
+    /// another body for the high priest: without either it is left at once, and without one of them after two games that came to nothing. In 204
+    /// recorded games with the ritual 194 lives began from saves with neither, for 1,654 s, and none had the Amulet. Of the third and later ones from
+    /// saves with bodies and no teleport 2 of 123 had it, one in 677 s. A Monk with two teleports and no body began eight in 360 s. Heroes who went back
+    /// to before the ritual had it once in 97 s, by a save that was some seconds older.
     fn barren(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
         let relics = p.pack.relics();
         let there = p.invoked() || self.rited && relics.book;
-        if !p.ruleset.finds_gear || !there || relics.amulet || p.jumps_below() {
+        if !p.ruleset.finds_gear || !there || relics.amulet {
             return false;
         }
         let failed = self.failed.get(&id).copied().unwrap_or(0);
-        (p.bodies_held() == 0 || p.invoked() && failed >= BARREN) && self.richer(p)
+        let poor = match (p.bodies_held() > 0, p.jumps_below()) {
+            (true, true) => false,
+            (false, false) => true,
+            _ => p.invoked() && failed >= BARREN,
+        };
+        poor && self.richer(p)
     }
 
-    /// Whether an older point leads to the ritual with more bodies or with something to teleport by, and has not been tried too often itself. None that
-    /// would give back a wish.
+    /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
+    /// often itself. None that would give back a wish.
     fn richer(&self, p: &State) -> bool {
         self.ready().any(|(id, point)| {
             let q = &point.state;
-            let more = q.bodies_held() > p.bodies_held() || q.jumps_below();
+            let more = q.bodies_held() > p.bodies_held() || q.jumps_below() && !p.jumps_below();
             let spent = self.spent.get(&id).copied().unwrap_or(0);
             more && q.hero.turn < p.hero.turn
                 && q.hero.wishes >= p.hero.wishes
