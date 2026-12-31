@@ -374,10 +374,12 @@ impl State {
     }
 
     /// The sheets of a `pile` that become scrolls of charging while it gears up: what its leaps take stays, or the `batch` that takes it to its Quest and back,
-    /// which is some of the same. Taken off one after the other they left a hero 4 of 17. Without such a scroll four go into that all the same.
+    /// which is some of the same. Taken off one after the other they left a hero 4 of 17. Short of bodies, with one such scroll or none, four go into that all the
+    /// same: a Caveman with 14 and seven sheets would have made none.
     pub fn charging_sheets(&self, pile: u32, batch: u32) -> u32 {
         const FIRST: u32 = 4;
-        let least = if self.fills() == 0 { pile.min(FIRST) } else { 0 };
+        let short = self.fills() < 2 && !self.affords();
+        let least = if short { pile.min(FIRST) } else { 0 };
         pile.saturating_sub(self.leap_sheets().max(batch)).max(least)
     }
 
@@ -962,7 +964,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
         // What its armor wants of its paper it gets once there are bodies enough.
-        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has none of those.
+        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has one of those or none.
         () if s.gears_up() => s.charging_sheets(sheets, 0),
         () if more => sheets.saturating_sub(SPARE),
         () if plated => sheets.saturating_sub(s.withholds()),

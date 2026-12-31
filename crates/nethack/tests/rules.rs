@@ -1819,6 +1819,16 @@ fn the_sheets_of_its_leaps_are_held_back_once() {
         (4, 3),
         "the first scrolls"
     );
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 4, "one is not worse than none");
+    s.pack.items[0] = wand(22);
+    assert_eq!(s.charging_sheets(6, 0), 0, "it has bodies enough");
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 0);
 }
 
 /// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
