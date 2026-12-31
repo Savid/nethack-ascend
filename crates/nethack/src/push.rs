@@ -262,6 +262,22 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         }
         return strike(g, dir, 3).await;
     }
+    // Where a door may be hidden on either side it searches from between the two, which finds both.
+    let secret = |q: Square| level.terrain(q) == Terrain::SecretDoor;
+    let door = path.iter().take(2).map(|(_, q)| *q).find(|q| secret(*q));
+    if let Some(door) = door.filter(|_| s.ruleset.finds_gear && !cross.phases && level.special == "baalz") {
+        let doors = |q: Square| q.around().filter(|(_, n)| secret(*n)).count();
+        let here = if at.beside(door) { doors(at) } else { 0 };
+        let free = |q: Square| level.terrain(q) == Terrain::Floor && s.monster_at(q).is_none();
+        let all = at
+            .around()
+            .filter(|(_, q)| q.beside(door) && free(*q) && doors(*q) > here);
+        return match all.max_by_key(|(_, q)| (doors(*q), *q == next)) {
+            Some((dir, _)) => step(g, dir.key().to_string()).await,
+            None if here > 0 => g.play(Request::search(5)).await,
+            None => step(g, dir.key().to_string()).await,
+        };
+    }
     let boulder = !cross.phases && s.boulders().contains(&next);
     let locked = !cross.phases && level.terrain(next) == Terrain::Door(Door::Locked);
     let rock = !cross.phases

@@ -216,6 +216,12 @@ pub fn is_tower((fits, against): (u32, u32)) -> Option<bool> {
     }
 }
 
+/// Whether a square is a hidden door by one way that still fits and wall by the others, which nothing seen tells apart.
+pub fn may_hide(fits: &[Laid], s: Square) -> bool {
+    let hides = |l: &Laid| l.terrain(s) == Some(Terrain::SecretDoor);
+    fits.iter().any(hides) && fits.iter().all(|l| hides(l) || l.terrain(s) == Some(Terrain::Wall))
+}
+
 /// What a square is by every way that still fits, if they agree. It says nothing of what play has changed since. A door that is
 /// locked by one and shut by another is taken for locked: of the Astral Plane's two wings no look tells which is which.
 pub fn agreed(fits: &[Laid], s: Square) -> Option<Terrain> {

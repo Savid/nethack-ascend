@@ -129,6 +129,9 @@ pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
     let held: Vec<Square> = s.boulders();
+    let here = |name: &str| s.dungeon.special(name) == Some(s.hero.place);
+    // Three hidden doors in a row part the stairs down of these two from the rest. Whoever can be a xorn goes through the rock instead.
+    let lair = (here("baalz") || here("asmodeus")) && s.ruleset.finds_gear && !s.alters();
     let way = Way {
         floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && (s.burrows() || !entombed(s)),
         phases: false,
@@ -137,7 +140,7 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         handless: form == Some(Form::Air),
         // Only what these levels' own maps hide is there for certain: the Valley's stairs from below are in a closet with a locked door, and on
         // one of Medusa's four levels those up are behind a hidden one.
-        secrets: form != Some(Form::Air) && (s.dungeon.special("valley") == Some(s.hero.place) || by_medusa(s)),
+        secrets: form != Some(Form::Air) && (here("valley") || by_medusa(s) || lair),
         avoid: &held,
         ..s.gait(&[])
     };
