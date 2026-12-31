@@ -10,7 +10,7 @@ use crate::geom::{Branch, Dir, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
@@ -441,10 +441,22 @@ impl State {
         self.hero.polymorphed && [" the Vampire B", " the Fog C", " the Wolf"].iter().any(is)
     }
 
+    /// Whether a change of shape where it is loses what it has: a bat and a cloud carry no load, and the lava below takes all of that. A Priest over it
+    /// lost five scrolls of charging to one.
+    fn sinks(&self) -> bool {
+        self.underfoot() == Terrain::Lava
+    }
+
     /// Whether a vampire is in need of another body, or on its way back to its own.
     pub fn wanes(&self) -> bool {
+        /// The hundredths of its HP under which the next blow ends that body, and all falls in as well.
+        const LAST: i32 = 10;
         // One that did so at three quarters of them before a single foe never came to a blow.
-        let low = if self.foes_in(3).next().is_some() { 50 } else { 75 };
+        let low = match () {
+            () if self.sinks() => LAST,
+            () if self.foes_in(3).next().is_some() => 50,
+            () => 75,
+        };
         let free = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         self.ruleset.finds_gear
             && free
@@ -1455,7 +1467,9 @@ pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
 pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     let s = &c.state;
     let form = s.takes_for(form);
-    let able = s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
+    // What has no hands drops all that it holds and wears, and few of those fly.
+    let falls = !form.hands() && form != Form::Air && drowns(s.underfoot());
+    let able = !falls && s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
