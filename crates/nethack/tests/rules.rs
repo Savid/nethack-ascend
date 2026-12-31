@@ -4310,3 +4310,27 @@ fn a_hero_that_stumbles_knows_its_gloves() {
     s.take(says(6, "You stumble."));
     assert!(s.hampered().is_none());
 }
+
+/// A part of a level that is solid rock shows no floor to whoever stands in it.
+#[test]
+fn a_hero_looks_at_each_part_of_a_level_before_it_comes_to_one_again() {
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let hero = r#"{"x":10,"y":5,"dn":0,"dl":20,"dep":20}"#;
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[]"#)));
+    let parts = |s: &State| {
+        let combed = s.found.combed.as_ref().map_or(&[][..], |(_, mids)| mids);
+        past::unseen(s.level().expect("a level"), combed)
+    };
+    let all = parts(&s);
+    let mut looked = Vec::new();
+    for _ in 0..all.len() {
+        s.hero.at = parts(&s)[0];
+        looked.push(s.hero.at);
+        past::combs(&mut s);
+    }
+    assert_eq!(looked, all);
+    assert_eq!(parts(&s), all, "they all come round again");
+}

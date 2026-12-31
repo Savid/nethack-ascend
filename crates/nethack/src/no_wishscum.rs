@@ -250,6 +250,9 @@ pub struct Notes {
     /// The level with a shop whose keeper it owes more than it has and can sell him.
     #[serde(default)]
     pub debt: Option<Place>,
+    /// The level on which it looks for the stairs up through rock, and the middles of its parts that it stood by since they last all came round.
+    #[serde(default)]
+    pub combed: Option<(Place, Vec<Square>)>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
