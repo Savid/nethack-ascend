@@ -18,7 +18,7 @@ use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, Sighting, State};
+use crate::state::{Bless, Item, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
