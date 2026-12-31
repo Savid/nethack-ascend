@@ -1878,7 +1878,18 @@ impl State {
             .items
             .iter()
             .any(|o| o.id < i.id && o.kind == i.kind && o.look == i.look);
+        let climbs = self.pack.relics().amulet;
         match i.kind.class() {
+            // With its eyes covered it gets by Medusa on the way up. Heroes with a full pack threw that out first, and were stone 122 times.
+            Class::Tool if matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL) && !i.cursed() && self.passes_medusa() => 0,
+            // What it crosses her sea by, moves by and is whole again by.
+            Class::Ring if climbs && matches!(i.kind, Kind::RIN_LEVITATION | Kind::RIN_FREE_ACTION) && !twin => 0,
+            Class::Scroll
+                if climbs && matches!(i.kind, Kind::SCR_REMOVE_CURSE | Kind::SCR_TELEPORTATION) && !i.cursed() =>
+            {
+                0
+            }
+            Class::Potion if heals(i.kind) => 0,
             Class::Gem | Class::Other => 9,
             Class::Weapon | Class::Armor | Class::Spellbook => 8,
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
@@ -1904,6 +1915,15 @@ impl State {
             _ if twin => 2,
             _ => 0,
         }
+    }
+}
+
+impl State {
+    /// Whether Medusa may still be on its way up: she lives, and it is not above her level with the Amulet.
+    fn passes_medusa(&self) -> bool {
+        let level = self.dungeon.special("medusa").map_or(21, |p| p.level);
+        let behind = self.pack.relics().amulet && self.in_branch(Branch::Doom) && self.hero.place.level < level;
+        self.ruleset.finds_gear && self.killed(Species::MEDUSA).is_none() && !behind
     }
 }
 
