@@ -651,7 +651,9 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     const MAP: Kind = Kind::SCR_MAGIC_MAPPING;
     let s = &g.state;
     let relics = s.pack.relics();
-    let due = relics.candelabrum || s.invoked();
+    // Above Gehennom each charge is for the Planes, which take four, and copies make maps of what paper it has.
+    let late = relics.amulet && !s.in_gehennom();
+    let due = (relics.candelabrum || s.invoked()) && !late;
     if g.copy || !due || s.hexed() || s.in_branch(Branch::Planes) || s.pack.sum(Item::map) > 0 {
         return Ok(false);
     }
