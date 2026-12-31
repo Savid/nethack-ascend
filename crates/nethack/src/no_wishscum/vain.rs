@@ -43,7 +43,7 @@ pub struct Stale {
     from: Option<(Place, i64)>,
     /// From which save, on which level and how often a tengu's teleport came to nothing.
     #[serde(default)]
-    grounded: Vec<(Option<(Place, i64)>, Place, u8)>,
+    grounded: Vec<Grounded>,
 }
 
 /// The last look of its copies about a level for a way on that found none.
@@ -57,6 +57,15 @@ struct Look {
     seen: i64,
     /// How often it was not repeated since.
     spared: u8,
+}
+
+/// A level that no tengu's teleport took a hero up from, in the lives that began from one save.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Grounded {
+    from: Option<(Place, i64)>,
+    place: Place,
+    /// How often, twice for a call in which hardly a copy became one.
+    vain: u8,
 }
 
 /// A kind of set that no copy came through on a level, and what the hero had for it.
@@ -191,24 +200,27 @@ impl State {
         self.found.stale.duds.iter().any(is)
     }
 
-    /// Whether no tengu is asked for any more on this level by a life from this save. The first call took a hero up in 1,000 of 2,335 from one save, and in 147
-    /// of 437 where hardly a copy became one, as with an empty wand. After one such in vain 7 of 127 later ones went, 43 seconds for each, and after two
-    /// others 8 of 131.
+    /// Whether no tengu is asked for any more on this level by a life from this save: after one call in vain where hardly a copy became one, as with an empty
+    /// wand, or after two others. In 190 games 65 of the 978 calls after that went, 57 seconds for each, and before it 2,407 of 6,611, 8 seconds for each.
     pub fn is_grounded(&self) -> bool {
         const MOST: u8 = 2;
         let stale = &self.found.stale;
-        let here =
-            |(from, place, vain): &(_, Place, u8)| (*from, *place) == (stale.from, self.hero.place) && *vain >= MOST;
+        let here = |g: &Grounded| g.from == stale.from && g.place == self.hero.place && g.vain >= MOST;
         stale.grounded.iter().any(here)
     }
 
     /// Notes that no copy went up as one, and whether hardly any became one.
     pub fn grounds(&mut self, hardly: bool) {
-        let (from, place, more) = (self.found.stale.from, self.hero.place, if hardly { 2 } else { 1 });
+        let (from, place) = (self.found.stale.from, self.hero.place);
+        let more = if hardly { 2 } else { 1 };
         let all = &mut self.found.stale.grounded;
-        match all.iter_mut().find(|(f, p, _)| (*f, *p) == (from, place)) {
-            Some((_, _, vain)) => *vain = vain.saturating_add(more),
-            None => all.push((from, place, more)),
+        match all.iter_mut().find(|g| g.from == from && g.place == place) {
+            Some(g) => g.vain = g.vain.saturating_add(more),
+            None => all.push(Grounded {
+                from,
+                place,
+                vain: more,
+            }),
         }
     }
 

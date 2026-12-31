@@ -945,7 +945,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         let took = set.better(&mut best, judge).await;
         // None was light enough, or lived for it. Ten sets of 64 beside a crowd took a Healer over a minute.
         let vain = !ends.contains_key("waited") && !ends.contains_key("up in a crowd") && n > 0;
-        // Where nine in ten never became one, as with an empty wand, no later set ever went: a Tourist asked for them for two minutes.
+        // Where nine in ten never became one, as with an empty wand, a later set seldom went: 65 of 345 such calls did, 37 seconds for each.
         let tried: u32 = ends.values().sum();
         hardly = ends.get("heavy").is_some_and(|h| 10 * h > 9 * tried);
         let vain = vain || hardly || g.past(begun, LONGEST);
