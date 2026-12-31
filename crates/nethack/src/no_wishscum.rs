@@ -25,6 +25,7 @@ pub mod stroll;
 pub mod tower;
 pub mod trap;
 pub mod trek;
+pub mod vain;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -348,6 +349,9 @@ pub struct Notes {
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
+    /// What came to nothing. On the heap, as a hero's notes are kept whole in every step that waits for something.
+    #[serde(default)]
+    pub stale: Box<vain::Stale>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,

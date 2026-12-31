@@ -2734,6 +2734,29 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
+/// Copies made a wand of old ones in vain in the first turns of each life from one save.
+#[test]
+fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
+    let mut s = State::default();
+    s.hero.turn = 100;
+    assert!(!s.is_dud("wings"));
+    s.notes_dud("wings");
+    // At the same moment its copies would do the same, and a turn later they may not.
+    assert!(s.is_dud("wings") && !s.is_dud("arms"));
+    s.hero.turn = 101;
+    assert!(!s.is_dud("wings"));
+    let mut line = s;
+    for life in 0..5 {
+        let mut next = State::default();
+        next.learns_from(&line);
+        assert_eq!(next.is_dud("wings"), life < 4, "life {life}");
+        next.hero.place.level += 1;
+        assert!(!next.is_dud("wings"), "another level");
+        next.hero.place.level -= 1;
+        line = next;
+    }
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {
