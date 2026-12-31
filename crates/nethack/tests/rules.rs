@@ -4902,3 +4902,25 @@ fn an_unknown_tool_or_piece_of_armor_weighs_what_it_looks_like() {
     s.pack.items.push(seen(Class::Tool, "horn"));
     assert!(!s.way(&[]).slim);
 }
+
+/// Out of Gehennom with the Amulet and a last charge a hero still makes scrolls that charge of its paper, whatever ring it wears, till it has the bodies
+/// for the Planes.
+#[test]
+fn a_hero_near_the_planes_makes_bodies_till_it_has_enough_for_them() {
+    let mut s = hall(19);
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Blessed)
+    };
+    s.pack.items.push(wand(6));
+    assert!(!s.bodied_for_planes(), "in Gehennom");
+    s.hero.place = Place::new(Branch::Doom, 12);
+    assert!(s.bodied_for_planes(), "with six charges");
+    s.pack.items.retain(|i| i.kind != Kind::WAN_POLYMORPH);
+    s.pack.items.push(wand(1));
+    assert!(!s.bodied_for_planes(), "with one charge and the ring");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Cursed));
+    assert!(!s.bodied_for_planes(), "a cursed one fills nothing");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Uncursed));
+    assert!(s.bodied_for_planes(), "with a scroll");
+}
