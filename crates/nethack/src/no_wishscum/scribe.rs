@@ -2339,7 +2339,8 @@ pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
     let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let n = s.pile();
-    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
+    // An empty wand takes one copy in ten there, by its last charge, and a scroll nearly every one.
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     if g.copy || !due || bodies < if lich { 1 } else { 2 } {
         return Ok(false);
     }
