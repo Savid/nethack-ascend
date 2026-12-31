@@ -1903,6 +1903,31 @@ fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
     assert_eq!((s.body_floor(), s.affords()), (13, true));
 }
 
+/// A scroll of enchant armor is a sheet, and that is eight bodies.
+#[test]
+fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |spe| Item {
+        spe,
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(s.spares_sheet(), "with no wand it is no paper");
+    s.pack.items = vec![wand(0)];
+    assert!(s.spares_sheet(), "nor with an empty one");
+    s.pack.items = vec![wand(7), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert!(!s.spares_sheet());
+    s.pack.items[0] = wand(8);
+    assert!(s.spares_sheet() && !s.affords(), "it takes no charge to read one");
+    s.pack.items[0] = wand(1);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.spares_sheet(), "after the ritual");
+}
+
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
 #[test]
 fn a_helm_of_opposite_alignment_shuts_the_quest() {

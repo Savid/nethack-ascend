@@ -1662,7 +1662,8 @@ pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
 /// Reads a scroll of enchant armor that it knows, wherever it stands. The game picks the piece, and one past +3 may go up in smoke instead
 /// (`read.c`), so copies read first and the hero goes on as the one whose armor came out best. Such a scroll was tried once among what it did
 /// not know, by four copies with the same dice, and not at all from Dlvl 20 on. With the Castle's wand it reads for its light armor alone, two
-/// points or more a scroll: a worm or a xorn bursts the rest long before the way up. Says whether it read.
+/// points or more a scroll: a worm or a xorn bursts the rest long before the way up. Short of bodies it keeps them as paper ([`State::spares_sheet`]). Says
+/// whether it read.
 pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
     /// Turns that it keeps one for, once no copy was better for it.
@@ -1691,7 +1692,10 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let armed = s.reached.contains(&Goal::Wand);
     // Before the Valley a point is worth a sheet too.
     let least = if s.gears_up() { 0 } else { 1 };
-    let poor = !armed && s.found.plated > 0 && s.papers() <= MORE;
+    let poor = match armed {
+        true => !s.spares_sheet(),
+        false => s.found.plated > 0 && s.papers() <= MORE,
+    };
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
         return Ok(false);
     }

@@ -298,6 +298,15 @@ impl State {
         self.fills() > 0 && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
     }
 
+    /// Whether it may use a sheet for its armor that costs no charge: it has those bodies, or nothing that makes any of a sheet. A scroll of enchant armor is
+    /// paper as any other till then. After the ritual none is made of paper that it still holds.
+    pub fn spares_sheet(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        let takes = self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let paper = takes && (charges > 0 || self.charges());
+        self.invoked() || !paper || charges + EACH_FILL * self.fills() >= self.body_floor()
+    }
+
     /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
     pub fn low_pieces(&self) -> u32 {
         const LOW: i16 = 3;
