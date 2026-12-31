@@ -16,9 +16,9 @@ use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map};
-use crate::map::route::{Reach, Way};
-use crate::map::{Level, Terrain};
-use crate::moves::{back, drink_letter, take_out};
+use crate::map::route::{Reach, Way, route};
+use crate::map::{Level, Terrain, TrapKind};
+use crate::moves::{back, drink_letter, take_out, take_portal};
 use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, shape};
 use crate::play::{Game, Halt, Stop};
@@ -527,6 +527,10 @@ pub fn spilt(before: &State, now: &State) -> bool {
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
+    // Nobody rises off a branch's first level (`dungeon.c` `Can_rise_up`).
+    if ported(s) {
+        return false;
+    }
     let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
     // Of 57 tries to drink one in the town 45 took the hero over it, and of 1,955 visits without one 25 came through. Heroes that waited till Orcus was
     // in sight died there with it, 260 times of 328. The last is for nowhere else below the town: of 18 that were drunk on the level under it, where
@@ -571,7 +575,33 @@ pub async fn drink_one(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether it is in a branch that is no way out.
 fn aside(s: &State) -> bool {
-    s.in_branch(Branch::Sokoban) || s.in_branch(Branch::Vlad)
+    s.in_branch(Branch::Sokoban) || s.in_branch(Branch::Vlad) || ported(s)
+}
+
+/// Whether no stairs lead up from its level, and a magic portal alone leads off it: Fort Ludios is one level, and the Quest's first has its portal
+/// (`dungeon.lua`). A Samurai with the Amulet looked for stairs in the fort till his time was up.
+pub fn ported(s: &State) -> bool {
+    s.in_branch(Branch::Ludios) || s.hero.place == Place::new(Branch::Quest, 1)
+}
+
+/// Back through the portal that it came by, in a xorn's body where no way for its own leads there: the fort's walls are not to be dug through, and a moat
+/// lies about them. Says whether it did anything.
+pub async fn leave(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let portal = s.level().and_then(|l| l.trap_of(TrapKind::MagicPortal)).map(|t| t.at);
+    let walks = |l: &Level, to: Square| route(l, s.hero.at, to, &s.way(&[])).is_some();
+    let shut = portal.is_some_and(|to| s.level().is_some_and(|l| !walks(l, to)));
+    if shut && !s.view.engulfed && shape::turn(g, Form::Xorn).await? {
+        return Ok(true);
+    }
+    let turn = g.state.hero.turn;
+    let went = scout(g, 2 * COPIES, "the portal back", |g, _| Box::pin(take_portal(g))).await;
+    let (at, turns) = (g.state.hero.place, g.state.hero.turn - turn);
+    tracing::info!(?went, ?portal, ?at, turns, text = %g.state.progress().summary, "back through a portal");
+    match went {
+        Err(Halt::Stopped(_)) => Ok(turns > 0),
+        went => went.map(|_| turns > 0),
+    }
 }
 
 /// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
@@ -660,7 +690,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
-            back(g).await?;
+            if ported(&g.state) {
+                take_portal(g).await?;
+            } else {
+                back(g).await?;
+            }
             // Sokoban lies above the level it is left for: a Valkyrie with the Amulet stood there for 500 turns, as each copy gave up below.
             from = g.state.depth();
             continue;

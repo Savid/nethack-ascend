@@ -2046,6 +2046,21 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     assert_eq!(walks(24, xorn), Form::Vampire);
 }
 
+/// Fort Ludios and the Quest's first level have no stairs up, and no potion lifts anybody off them.
+#[test]
+fn a_hero_with_the_amulet_leaves_two_levels_by_their_portal() {
+    let mut s = hall(19);
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 5, Bless::Cursed));
+    let at = |s: &mut State, branch, level| {
+        s.hero.place = Place::new(branch, level);
+        climb::ported(s)
+    };
+    assert!(!at(&mut s, Branch::Quest, 2) && !at(&mut s, Branch::Doom, 18) && !at(&mut s, Branch::Vlad, 1));
+    assert!(at(&mut s, Branch::Quest, 1));
+    assert!(at(&mut s, Branch::Ludios, 1));
+    assert!(!climb::flees(&s));
+}
+
 /// A boulder that something stands behind is no way for a while, and a body that does not get by it is not asked for.
 #[test]
 fn a_boulder_that_did_not_move_is_shut_for_some_turns() {

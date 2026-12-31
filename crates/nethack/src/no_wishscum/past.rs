@@ -825,6 +825,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.in_branch(Branch::Vlad) || g.state.in_branch(Branch::Sokoban) {
         return back(g).await.map(|()| true);
     }
+    // Nor has a level any that only a portal leads off.
+    if climb::ported(&g.state) {
+        return climb::leave(g).await;
+    }
     // Wings do not get past a boulder that shuts the only way, and a xorn does.
     let open = |s: &State| climb::open(s, s.hero.form.filter(|f| *f == Form::Air).or(Some(Form::Vampire)));
     // The map comes first: heroes became elementals on levels whose doors shut those in.
