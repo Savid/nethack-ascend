@@ -3150,3 +3150,26 @@ fn stairs_that_the_game_denies_are_struck_off() {
     assert!(s.finds_none(here));
     assert_eq!(ups(&s), [real]);
 }
+
+/// Till the ritual a cursed relic comes before a potion that wants a curse, and gets the only scroll there is.
+#[test]
+fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
+    for (bell, scrolls, spares) in [
+        (Bless::Cursed, 1, false),
+        (Bless::Cursed, 2, true),
+        (Bless::Uncursed, 1, true),
+        (Bless::Uncursed, 0, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, bell));
+        if scrolls > 0 {
+            s.pack
+                .items
+                .push(item(Kind::SCR_REMOVE_CURSE, scrolls, Bless::Uncursed));
+        }
+        assert_eq!(s.spares_cure(), spares, "{bell:?} {scrolls}");
+    }
+}

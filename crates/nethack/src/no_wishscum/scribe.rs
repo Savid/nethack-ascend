@@ -308,6 +308,14 @@ impl State {
         self.pack.relics().book && !self.invoked() && (self.hero.cursed_turn > self.found.proved || self.jinxed())
     }
 
+    /// Whether it has a scroll of remove curse for something else than the relics known to be cursed, without which there is no ritual. On the level of
+    /// the vibrating square a Monk made one six times for his Bell, and read each confused for the curse that a potion of gain level needs: the
+    /// ritual was at 304 s, and at 16 s for another from the same save.
+    pub fn spares_cure(&self) -> bool {
+        let scrolls = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
+        scrolls > if self.invoked() { 0 } else { self.cursed_relics() }
+    }
+
     /// How many relics are known to be cursed. A scroll of remove curse that is not blessed frees one, taken in hand.
     pub fn cursed_relics(&self) -> u32 {
         let bound = |i: &&Item| i.cursed() && RELICS.contains(&i.kind);
@@ -2791,6 +2799,9 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
 /// (`read.c` `seffect_remove_curse`). A copy that then rises has them cursed.
 async fn curse(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
+    if !s.spares_cure() {
+        return Ok(false);
+    }
     let letter = |is: &dyn Fn(&Item) -> bool| s.pack.find(is).and_then(|i| i.letter);
     let potion = letter(&Item::lifts);
     let scroll = letter(&|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
