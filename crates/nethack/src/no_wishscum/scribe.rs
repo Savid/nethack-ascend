@@ -2313,9 +2313,11 @@ pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
     // Fewer than two bring too little for the charge, but where nothing else digs: of 256 copies some ten make that of one wand. Good enough is a full
     // wand that digs and one that teleports, for a hero with neither, or with nothing that digs a wand with four charges for that.
     let (fewest, tries, good) = if s.lacks_bore() { (1, 4, 190) } else { (2, 2, 240) };
-    // The next one is the ring's, and the last a body.
+    // The next one is the ring's, and the last a body, whatever it holds to fill the wand with: a Knight spent it on a wand that digs, and the scrolls that
+    // he counted on had been cursed unseen.
     let fills = if old.len() < 2 { s.fills() > 1 } else { s.charges() };
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.shifter().is_some() && fills;
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    let spare = bodies > 2 || bodies > 1 && fills;
     if g.copy || !spare || old.len() < fewest || s.found.rearmed >= tries || !s.brews() || s.pressed(1) {
         return Ok(false);
     }
