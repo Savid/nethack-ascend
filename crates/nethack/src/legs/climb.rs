@@ -647,8 +647,59 @@ pub async fn leave(g: &mut Game) -> Result<bool, Halt> {
 /// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
 /// has swallowed is dead of it in thirty turns.
 pub fn wades(s: &State) -> bool {
+    let told = s.dungeon.special("juiblex").is_some() || s.found.fen == Some((s.hero.place, true));
+    told && may_wade(s)
+}
+
+fn may_wade(s: &State) -> bool {
     let able = s.chooses() && (s.remakes() > 0 || s.charger().is_some());
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
+}
+
+/// Whether copies have yet to tell if the level above is his. In a titan's body, taken on the chance of that, 4 of 17 stays in the lairs of Asmodeus and of
+/// Baalzebub led further up, and 57 of 72 in any other. In his own swamp it were 20 of 24, and 14 of 26.
+pub fn unfathomed(s: &State) -> bool {
+    may_wade(s) && s.dungeon.special("juiblex").is_none() && s.found.fen.is_none_or(|(p, _)| p != s.hero.place)
+}
+
+/// Has copies go up the stairs that it stands on, and tell whether they came to that swamp: its stairs down are at its left edge, by water (`juiblex.lua`).
+pub async fn fathom(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let here = s.hero.place;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !at_stairs(s) || !unfathomed(s) {
+        return Ok(());
+    }
+    let (mut came, mut wet) = (0, 0);
+    let set = g.copies(COPIES, "a look for the swamp above", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.keys("<").await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        if s.hero.place.level + 1 == here.level && s.hero.place.branch == here.branch {
+            came += 1;
+            wet += usize::from(fenny(s));
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    // Where none came up it takes that body as before.
+    let swamp = 2 * wet >= came;
+    g.state.found.fen = Some((here, swamp));
+    tracing::info!(came, wet, swamp, text = %g.state.progress().summary, "a look for the swamp above");
+    Ok(())
+}
+
+/// Whether a hero that just came up a stair may stand in it.
+pub fn fenny(s: &State) -> bool {
+    /// The last column that his stairs down may be in.
+    const EDGE: u8 = 11;
+    s.hero.at.x <= EDGE && (s.swamped() || s.level().is_some_and(Level::swamp))
 }
 
 /// Whether Medusa may stand by the stairs that it comes up, one to four levels above the Castle (`dungeon.lua`): her gaze does nothing to what
@@ -745,7 +796,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
         let dresses = g.state.ruleset.finds_gear
-            && (wades(&g.state) || stares(&g.state) || wary(&g.state) || beneath_foes(&g.state));
+            && (wades(&g.state)
+                || unfathomed(&g.state)
+                || stares(&g.state)
+                || wary(&g.state)
+                || beneath_foes(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
