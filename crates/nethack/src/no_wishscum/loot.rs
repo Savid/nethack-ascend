@@ -20,6 +20,9 @@ use crate::text::{Conditions, Hunger, Load};
 /// How far it goes for a thing.
 const FAR: u32 = 40;
 
+/// The meals that it takes into the Valley.
+const MEALS: u32 = 3;
+
 /// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
 /// those with 14 came eight levels deeper in the same time than those with 3. With 16 for the most 38 of 48 had them all a quarter into their way, after
 /// 139 s of 524, and copies chose no scroll any more of what 130 later kills left.
@@ -208,11 +211,39 @@ impl State {
         if self.martial() {
             return None;
         }
-        let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
+        let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
         let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i);
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
             .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+    }
+
+    /// Whether a light shield of its own keeps both its hands from one weapon: from the Castle's wand on it strikes in bodies that need none.
+    fn shielded(&self) -> bool {
+        let armed = self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !self.martial();
+        let shield = |i: &Item| i.slot() == Some(Slot::Shield) && lasts(i) && !self.found.unfit.contains(&i.id);
+        armed
+            && self
+                .pack
+                .items
+                .iter()
+                .any(|i| shield(i) && (i.on() || !i.cursed() && !i.name.contains("unpaid")))
+    }
+
+    /// The parts of it that light armor clothes and that it has nothing for, while its paper goes into that ([`State::gears_up`]).
+    fn lacks_piece(&self, slot: Slot) -> bool {
+        const PARTS: [Slot; 5] = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak];
+        let has = |i: &Item| i.slot() == Some(slot) && (i.on() || !i.cursed() && !self.found.unfit.contains(&i.id));
+        let bars = slot == Slot::Shield && self.martial();
+        self.gears_up() && PARTS.contains(&slot) && !bars && !self.pack.items.iter().any(has)
+    }
+
+    /// Whether it looks for a piece, or for food to have in the Valley, among what fell at the Castle and lies about.
+    pub fn wants_gear(&self) -> bool {
+        let bare = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak]
+            .iter()
+            .any(|s| self.lacks_piece(*s));
+        bare || self.gears_up() && self.larder() < MEALS
     }
 
     /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
@@ -258,6 +289,10 @@ impl State {
                     return 0;
                 }
                 let worn = pack.armor(slot).map_or(0, Item::ac);
+                // A light shield is worth more than a weapon for both hands then.
+                if self.lacks_piece(slot) && info.weight <= 50 && info.ac > 0 {
+                    return 60;
+                }
                 let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
@@ -280,6 +315,7 @@ impl State {
                 match self.larder() {
                     // Whoever has nothing to eat takes a ration however much it carries.
                     ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    ..MEALS if light && self.gears_up() && self.hero.load <= Load::Burdened => 50,
                     _ if light && self.hero.load == Load::Free => 10,
                     _ => 0,
                 }
@@ -358,7 +394,7 @@ impl State {
         /// How far it goes for less than a bugle.
         const NEAR: u32 = 10;
         let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
-        if done && self.larder() > 0 {
+        if done && self.larder() > 0 && !self.wants_gear() {
             return None;
         }
         let level = self.level()?;
@@ -1116,6 +1152,15 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
                 let Some(l) = c.state.bare_parts(&left).first().copied() else {
                     break;
                 };
+                let shield = c.state.pack.letter(l).is_some_and(|i| i.slot() == Some(Slot::Shield));
+                if shield
+                    && c.state
+                        .pack
+                        .wielded()
+                        .is_some_and(|w| w.kind.two_handed() && !w.cursed())
+                {
+                    c.keys(r"w-\e").await?;
+                }
                 for _ in 0..TRIES {
                     if c.state.pack.letter(l).is_none_or(Item::on) {
                         break;
@@ -1443,6 +1488,8 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
     /// Turns that it keeps one for, once no copy was better for it.
     const LATER: i64 = 500;
+    /// The same before the Valley.
+    const SOON: i64 = 30;
     /// The scrolls beside it that one keeps which made it of such: with ten it goes on to the Castle.
     const MORE: u32 = 10;
     let s = &g.state;
@@ -1457,7 +1504,9 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
         .filter(|i| i.on() && i.slot().is_some())
         .map(|i| (i.id, i.ac()))
         .collect();
-    let dresses = (s.hero.form).map_or(!s.hero.polymorphed, Form::dresses);
+    // What it goes up in stays on a xorn, which reads as well as anybody.
+    let fits = if s.gears_up() { Form::hands } else { Form::dresses };
+    let dresses = (s.hero.form).map_or(!s.hero.polymorphed, fits);
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
     let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
     let armed = s.reached.contains(&Goal::Wand);
@@ -1501,7 +1550,7 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
             }
         });
     } else {
-        g.state.found.unread = turn + LATER;
+        g.state.found.unread = turn + if g.state.gears_up() { SOON } else { LATER };
     }
     let worn: Vec<&str> = (g.state.pack.items.iter())
         .filter(|i| i.on() && i.slot().is_some())

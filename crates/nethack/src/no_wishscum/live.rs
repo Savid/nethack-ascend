@@ -670,7 +670,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
     }
     let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
-        || g.state.invoked() && !g.state.pack.relics().amulet;
+        || g.state.invoked() && !g.state.pack.relics().amulet
+        || g.state.gears_up();
     if Box::pin(shape::fetch(g)).await? {
         return Ok(());
     }
@@ -716,7 +717,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if calm && g.state.hampered().is_some() && loot::dress(g).await? {
         return Ok(());
     }
-    if calm && (g.state.fallen().is_some() || g.state.wants_paper()) && loot::gather(g).await? {
+    // In a body with hands too it takes up what it lacks before the Valley.
+    let s = &g.state;
+    let handy = s.gears_up() && s.hero.form.is_some_and(Form::hands) && !s.pressed(4) && !s.view.engulfed;
+    let gears = (calm || handy) && s.wants_gear();
+    if (gears || calm && (s.fallen().is_some() || s.wants_paper())) && loot::gather(g).await? {
         return Ok(());
     }
     // Before it digs on or goes into the Castle: two heroes stood there with such scrolls and never came to read them.

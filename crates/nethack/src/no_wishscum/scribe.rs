@@ -902,7 +902,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
     let tries = if gears { GEARS } else { TRIES[usize::from(armed)] };
     let due = s.found.plated < tries && !known && !s.in_shop();
-    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let fits = if gears { Form::hands } else { Form::dresses };
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, fits);
     let able = match armed {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
         true => {
