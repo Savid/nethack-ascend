@@ -2117,6 +2117,78 @@ pub(super) async fn sound_rings(g: &mut Game, rings: Vec<char>) -> Result<Vec<ch
     Ok(rings.into_iter().filter(|l| !cursed.contains(l)).collect())
 }
 
+impl State {
+    /// The rings that may be one of levitation for all it knows, with their letters.
+    pub(super) fn odd_rings(&self) -> Vec<(u32, char)> {
+        let may = |i: &&Item| i.kind.class() == Class::Ring && i.kind.is_unknown() && !i.on() && !i.cursed();
+        let new = self
+            .pack
+            .items
+            .iter()
+            .filter(may)
+            .filter(|i| !self.found.floored.contains(&i.id));
+        new.filter_map(|i| Some((i.id, i.letter?))).collect()
+    }
+}
+
+/// Has copies put on each ring that it does not know, where wings would find a way on and its feet do not: one of levitation lifts whoever puts it on, and
+/// the game says what it is. A Barbarian stood behind the Castle's moat for ten minutes with one that he did not know. Says whether it has one now that
+/// comes off again.
+pub async fn airs(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let rings = s.odd_rings();
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.floats();
+    let calm = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !drowns(s.underfoot());
+    if g.copy || rings.is_empty() || !hands || !calm || s.pack.ring(Kind::RIN_LEVITATION) {
+        return Ok(false);
+    }
+    let all = rings.clone();
+    let set = g.copies(rings.len(), "a ring that lifts it", move |i, c| {
+        let l = all[i].1;
+        Box::pin(async move {
+            c.copy = true;
+            let on = |c: &Game, l| c.state.pack.letter(l).is_some_and(Item::on);
+            let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.kind != Kind::RIN_POLYMORPH_CONTROL;
+            if let Some(o) = c.state.pack.find(other).and_then(|i| i.letter) {
+                c.keys(c.state.pack.takes_off(o)).await?;
+            }
+            c.keys(format!("P{l}")).await?;
+            finger(c).await?;
+            if !on(c, l) || !c.state.hero.floats() {
+                return Ok(false);
+            }
+            c.keys(c.state.pack.takes_off(l)).await?;
+            Ok(!on(c, l))
+        })
+    });
+    let (mut lifts, mut tried) = (None, Vec::new());
+    let judge = |t: &Tried<bool>| {
+        match t.out {
+            Ok(true) => lifts = Some(rings[t.index].0),
+            // One that died may have died of anything.
+            Err(Halt::Over(_) | Halt::Lost(_)) => {}
+            _ => tried.push(rings[t.index].0),
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    g.state.found.floored.extend(tried);
+    if let Some(id) = lifts {
+        if let Some(look) = g.state.pack.items.iter().find(|i| i.id == id).map(Item::known_by) {
+            Arc::make_mut(&mut g.state.dungeon)
+                .looks
+                .insert(look, Kind::RIN_LEVITATION);
+        }
+        g.state.pack.learn(|i| {
+            if i.id == id {
+                (i.kind, i.bless) = (Kind::RIN_LEVITATION, Bless::Uncursed);
+            }
+        });
+    }
+    tracing::info!(rings = rings.len(), ?lifts, text = %g.state.progress().summary, "rings that may lift it");
+    Ok(lifts.is_some())
+}
+
 /// What a copy learned of the ring that it made.
 enum Proof {
     /// It is one of polymorph, by its look. One that comes off again has its letter, and how much of the log leads to where it is in the pack.
