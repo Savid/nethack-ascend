@@ -2339,8 +2339,11 @@ pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
     let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let n = s.pile();
-    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
-    if g.copy || !due || bodies < if lich { 1 } else { 2 } {
+    // An empty wand takes one copy in ten there, by its last charge, and a scroll nearly every one. But who has that one keeps the last body for the high
+    // priest, unless a scroll gives more: without any one of 796 copies that came near him took the Amulet, and with some one in twenty.
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    let last = s.pack.holds(Kind::WAN_TELEPORTATION) && !s.charges();
+    if g.copy || !due || bodies < if lich && !last { 1 } else { 2 } {
         return Ok(false);
     }
     // On the stairs one sheet by itself stays where it is laid.
