@@ -2114,6 +2114,29 @@ fn hall(symbol: u8) -> State {
     s
 }
 
+/// Copies of a Healer went along the edge of a maze as xorns, and from each square pushed four times at the row beyond, where no xorn comes through.
+#[test]
+fn what_is_past_the_edge_of_a_level_lets_no_xorn_through() {
+    let mut s = hall(19);
+    let firm = |s: &State, x, y| s.level().expect("the level").firm(Square::new(x, y));
+    assert!(firm(&s, 30, 1) && firm(&s, 79, 10) && firm(&s, 1, 10));
+    assert!(!firm(&s, 30, 2) && !firm(&s, 78, 10) && !firm(&s, 2, 10));
+    let place = s.hero.place;
+    // The outermost wall of a smaller one lies further in, and one step into it tells of all the row.
+    let mut refused = |x, y| Arc::make_mut(&mut s.dungeon).firm(place, Square::new(x, y));
+    refused(30, 3);
+    refused(4, 4);
+    refused(50, 12);
+    refused(3, 14);
+    assert!(firm(&s, 60, 3) && firm(&s, 60, 2) && !firm(&s, 60, 4));
+    assert!(!firm(&s, 4, 5), "a corner tells of itself alone");
+    assert!(
+        firm(&s, 50, 12) && !firm(&s, 51, 12),
+        "and so does what is far from the edge"
+    );
+    assert!(firm(&s, 3, 9) && firm(&s, 2, 18) && !firm(&s, 5, 9));
+}
+
 /// An arch-lich's touch is cold and nothing else, which no ghost minds: one stood in the Valley for 854 s and took only other arch-liches' bodies.
 #[test]
 fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {

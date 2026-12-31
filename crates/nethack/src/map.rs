@@ -658,7 +658,7 @@ impl Dungeon {
     /// Takes in that the rock there let no xorn through.
     pub fn firm(&mut self, place: Place, at: Square) {
         if let Some(level) = self.levels.get_mut(&place) {
-            Arc::make_mut(level).firm.insert(at.cell() as u16);
+            Arc::make_mut(level).stops(at);
         }
     }
 
@@ -1568,6 +1568,26 @@ impl Level {
         self.inner = Room { low, high };
     }
 
+    /// Takes in that the rock at a square let no xorn through. One square past the outermost of what a level has none does (`mkmaze.c`
+    /// `bound_digging`), so near the map's edge, with nothing open beyond, that goes for all of its row or column.
+    fn stops(&mut self, at: Square) {
+        const NEAR: u8 = 4;
+        self.firm.insert(at.cell() as u16);
+        let (wide, high) = (NEAR + 1..79 - NEAR, NEAR + 1..20 - NEAR);
+        let beyond = |s: Square| match (wide.contains(&at.x), high.contains(&at.y)) {
+            (true, false) if at.y <= NEAR => s.y <= at.y,
+            (true, false) => s.y >= at.y,
+            (false, true) if at.x <= NEAR => s.x <= at.x,
+            (false, true) => s.x >= at.x,
+            // In a corner nothing tells which of the two it is.
+            _ => false,
+        };
+        let all: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(|s| beyond(*s)).collect();
+        if all.iter().all(|s| self.cell(*s).solid()) {
+            self.firm.extend(all.iter().map(|s| s.cell() as u16));
+        }
+    }
+
     /// Whether a square is in the maze about the Castle, whose walls are dug through as any maze's are.
     pub fn castle_maze(&self, s: Square) -> bool {
         /// The Castle's own map, whichever way it is turned.
@@ -1601,8 +1621,14 @@ impl Level {
     }
 
     /// Whether the rock there is known to stop even who walks through rock: where NetHack's own maps say so, past the outermost walls of
-    /// the Sanctum's rooms, and where the hero has tried.
+    /// the Sanctum's rooms, at the map's edge, and where the hero has tried.
     pub fn firm(&self, s: Square) -> bool {
+        // A maze's outer walls are in these rows and columns, and nobody passes what is beyond them (`mkmaze.c` `bound_digging`). Copies of a Healer went
+        // along such a wall as xorns and pushed at the row behind it four times from each square: 77 of 100 things that they asked passed no turn.
+        const MAZE: Room = Room {
+            low: Square::new(2, 2),
+            high: Square::new(78, 20),
+        };
         const ROOMS: Room = Room {
             low: Square::new(6, 2),
             high: Square::new(72, 19),
@@ -1615,7 +1641,8 @@ impl Level {
             };
             !ROOMS.holds(s) || band.contains(&s.x)
         };
-        self.firm.contains(&(s.cell() as u16))
+        !MAZE.holds(s) && self.place.branch != Branch::Planes
+            || self.firm.contains(&(s.cell() as u16))
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
                 "astral" => true,
