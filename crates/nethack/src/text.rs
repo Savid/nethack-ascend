@@ -282,6 +282,9 @@ pub enum Said {
 /// Each message is searched for these in order. The first stands.
 const WORDS: &[(&str, Said)] = &[
     ("You feel as if you need some help", Said::CursedItems),
+    // Vlad's throne makes some of all that it carries cursed and others blessed, and any throne may curse some (`sit.c`).
+    ("You feel like you need some help", Said::CursedItems),
+    ("A curse upon thee for sitting", Said::CursedItems),
     ("malignant aura surround", Said::CursedItems),
     ("black glow surround", Said::CursedItems),
     ("You feel like someone is helping you", Said::CursesLifted),

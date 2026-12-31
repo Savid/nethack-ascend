@@ -971,6 +971,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.unclad() && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    shape::tries_rings(g).await?;
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }

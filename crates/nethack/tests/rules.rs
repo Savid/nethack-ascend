@@ -4491,6 +4491,38 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
     }
 }
 
+/// A Ranger's ring of teleport control was cursed on the hand for 379 s, and the scroll that frees no more than what is worn does for that.
+#[test]
+fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let bound = Item {
+        worn: Worn::RIGHT_RING,
+        ..item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Cursed)
+    };
+    let scroll = Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![bound, scroll, item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    // What lifts by its curse keeps that, as such a scroll leaves the open pack alone.
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert_eq!(s.freer(), Some('r'));
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!((s.bodiless(), s.freer()), (false, None));
+    s.take(says(
+        5,
+        "You sit on the opulent throne.  You feel like you need some help.",
+    ));
+    assert!(s.hero.cursed_turn.is_some());
+}
+
 /// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
 #[test]
 fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {

@@ -211,6 +211,9 @@ pub struct Notes {
     pub mapped: Vec<Place>,
     #[serde(default)]
     pub cancels: u8,
+    /// The turn that its copies last tried on, with the Amulet, which of its rings come off again.
+    #[serde(default)]
+    pub tested: Option<i64>,
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,
