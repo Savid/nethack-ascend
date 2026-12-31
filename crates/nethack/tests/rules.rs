@@ -4894,6 +4894,7 @@ fn a_hero_of_its_own_body_changes_for_the_planes() {
     assert!(on(5, -1, None) && !on(5, -1, Some(Form::Xorn)));
     assert!(on(4, -2, Some(Form::Xorn)) && !on(4, -2, Some(Form::Vampire)));
     assert!(!on(2, -4, None) && !on(1, -5, None), "there it goes as itself");
+    assert!(on(1, -5, Some(Form::Air)), "that sees no altar");
 }
 
 /// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.
@@ -4904,6 +4905,7 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
         ruleset: &NO_WISHSCUM_OWN,
         ..State::default()
     };
+    s.hero.role = Role::Samurai;
     s.reached.insert(Goal::Wand);
     s.reached.insert(Goal::Bell);
     s.pack.items = vec![Item {
@@ -4911,16 +4913,34 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
         ..item(Kind::SCR_CHARGING, 1, Bless::Uncursed)
     }];
     let mut asked = Vec::new();
-    for _ in 0..3 {
-        let kind = asks(&s).expect("a wish");
-        asked.push(kind);
+    for _ in 0..4 {
+        let wish = nethack::no_wishscum::wish(&s).expect("a wish");
+        asked.push(wish.kind);
         s.pack.items.push(Item {
             spe: 4,
-            ..item(kind, 1, Bless::Blessed)
+            artifact: wish.artifact,
+            ..item(wish.kind, 1, Bless::Blessed)
         });
     }
-    let lasting = [Kind::WAN_POLYMORPH, Kind::SPEED_BOOTS, Kind::GRAY_DRAGON_SCALE_MAIL];
+    let lasting = [
+        Kind::WAN_POLYMORPH,
+        Kind::SPEED_BOOTS,
+        Kind::SILVER_SABER,
+        Kind::GRAY_DRAGON_SCALE_MAIL,
+    ];
     assert_eq!(asked, lasting);
+    s.pack.items.truncate(3);
+    // The game refused that blade, and it asks for the next.
+    s.view.messages = vec!["For a moment, you feel something in your hands, but it disappears!".to_owned()];
+    s.hears_slip();
+    assert_eq!(asks(&s), Some(Kind::LONG_SWORD));
+    s.hero.role = Role::Monk;
+    assert_eq!(
+        asks(&s),
+        Some(Kind::CLOAK_OF_MAGIC_RESISTANCE),
+        "bare hands want no blade"
+    );
+    s.hero.role = Role::Samurai;
     s.pack.items.truncate(2);
     // Cursed ones are as fast.
     s.hero.favor.luck = -1;

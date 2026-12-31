@@ -34,7 +34,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
-use crate::data::{Kind, Species};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
 use crate::legs::stock;
@@ -42,7 +42,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Artifact, Bless, Item, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -801,6 +801,31 @@ pub fn wish(s: &State) -> Option<Wish> {
     })
 }
 
+impl State {
+    /// The blade that a hero of its own body wishes for: Grayswandir, or Frost Brand once that slipped away. None for who fights with a named one, or with
+    /// bare hands. The first burns one that is not lawful, 1 time in 4 that it takes it up (`artifact.c` `touch_artifact`), which costs some of its HP.
+    pub fn blade_lacked(&self) -> Option<Wish> {
+        const BLADES: [Wish; 2] = [
+            Wish::artifact(Artifact::Grayswandir, Kind::SILVER_SABER),
+            Wish::artifact(Artifact::FrostBrand, Kind::LONG_SWORD),
+        ];
+        let named = |i: &Item| i.kind.class() == Class::Weapon && i.artifact.is_some();
+        let has = self.martial() || self.pack.all().any(named);
+        let left = |w: &Wish| {
+            w.artifact.is_some_and(|a| !self.wishes.vain.contains(&a)) && loot::blade(self.hero.role, w.kind) > 0
+        };
+        BLADES.into_iter().find(left).filter(|_| !has)
+    }
+
+    /// Takes in that a wish for a blade came to nothing: the game refuses one now and then where it holds others already (`objnam.c` `readobjnam`).
+    pub fn hears_slip(&mut self) {
+        let slipped = |m: &String| m.starts_with("For a moment, you feel") && m.contains("but it disappears");
+        if self.ruleset.own_body && self.view.messages.iter().any(slipped) {
+            self.wishes.vain.extend(self.blade_lacked().and_then(|w| w.artifact));
+        }
+    }
+}
+
 /// What a hero of its own body asks for: what stays on it, and what no zap makes. The wand of polymorph is a tool to it, which makes scrolls of its old ones.
 fn lasting(s: &State, last: bool) -> Wish {
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
@@ -819,13 +844,14 @@ fn lasting(s: &State, last: bool) -> Wish {
     let climbs = s.strands() && !s.bears_up();
     // Below 0 Luck what it asks for blessed comes cursed. Cursed boots are as fast and cursed mail as good, for one that never takes them off, but no ring is.
     let sound = s.luck() >= 0;
+    let blade = s.blade_lacked().filter(|_| sound);
     let warded = s.has(Prop::MagicResistance) || has(MAIL.kind) || has(COAT.kind);
     match () {
         _ if s.invoked() => RISES,
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        _ if s.enthroned() && blade.is_some() => blade.unwrap_or(MAIL),
         // It takes it over the Castle's moat and Medusa's sea in its own body.
         _ if s.enthroned() && !has(FLIES.kind) && sound => FLIES,
-        _ if s.enthroned() && !has(FREE.kind) && sound => FREE,
         // One of them gives the Castle's wand its charge back. A zap at old scrolls makes them too, by a wand that it has or asks for.
         _ if !s.found.charged && !last && !s.fills_wands() && !s.enthroned() => {
             if s.pile() > 2 && s.shifter().is_none() {
@@ -840,6 +866,8 @@ fn lasting(s: &State, last: bool) -> Wish {
         // A zap at a magic piece makes them too, and the last wish waits for none.
         _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,
+        // With a named blade it comes further than with mail that keeps magic off. Below 0 Luck it comes cursed, and sticks to the hand.
+        _ if blade.is_some() => blade.unwrap_or(MAIL),
         _ if !warded && s.martial() => COAT,
         // Without seven of them there is no ritual: an Archeologist had no wish left for them, and 13 lives ended for it. What keeps magic off it another way
         // needs no mail for that.

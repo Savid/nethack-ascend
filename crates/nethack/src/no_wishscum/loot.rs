@@ -328,7 +328,13 @@ impl State {
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
         let fit =
             |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i) && !self.provokes(i);
-        let own = self.pack.items.iter().filter(fit);
+        // Nor does it hold silver in a body that this burns.
+        let own = self
+            .pack
+            .items
+            .iter()
+            .filter(fit)
+            .filter(|i| !(self.ruleset.own_body && self.sears(i)));
         own.filter(|i| !(one && i.kind.two_handed())).max_by_key(|i| {
             (
                 self.ruleset.own_body && real(i) && self.cuts(i) > 1,
@@ -375,6 +381,12 @@ impl State {
             0 => 0,
             // Up to 5 more to hit, and 10 more to a blow (`artilist.h`).
             hits if i.artifact == Some(Artifact::Excalibur) => hits + i64::from(i.spe) + 8,
+            // Both strike twice as hard as others of their kind.
+            hits if self.ruleset.own_body
+                && matches!(i.artifact, Some(Artifact::Grayswandir | Artifact::FrostBrand)) =>
+            {
+                hits + i64::from(i.spe) + 8
+            }
             hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
         }
     }

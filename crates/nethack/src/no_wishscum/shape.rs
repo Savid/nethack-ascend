@@ -9,7 +9,7 @@ use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
-use crate::legs::planes::{AIR, EARTH, FIRE};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER};
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way, drowns};
@@ -38,6 +38,8 @@ const BURNS: &str = "salamander";
 /// The HP that a piece of light armor is worth: some four points of it.
 pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
+/// The depth of the last plane.
+const ASTRAL: i16 = WATER - 1;
 
 impl State {
     /// Whether it goes on in its own body and changes shape only in an emergency, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
@@ -1062,11 +1064,15 @@ impl State {
         self.hangs_over()
     }
 
-    /// The body for a crossing: wings, which leave all its armor on, and through the rock of Earth a xorn's, with cloak and suit in the pack.
+    /// The body for a crossing: wings, which leave all its armor on, and through the rock of Earth a xorn's, with cloak and suit in the pack. An air
+    /// elemental has three times the HP at home and nothing there swallows it (`polyself.c` `polymon`): as a vampire of some 60 HP a Samurai lost 57 lives
+    /// on Air. On the last plane it needs eyes and hands.
     fn crosses_in(&self) -> Option<Form> {
         match self.depth() {
             EARTH => Some(Form::Xorn),
-            AIR | FIRE => Some(Form::Vampire),
+            AIR => Some(Form::Air),
+            FIRE => Some(Form::Vampire),
+            ASTRAL if self.hero.form == Some(Form::Air) => Some(Form::Lich),
             _ if self.in_branch(Branch::Planes) => None,
             _ => Some(Form::Vampire),
         }
@@ -1080,6 +1086,8 @@ impl State {
         // Out of Earth's rock it comes to Air as a xorn, which falls there.
         let own = self.hero.form.is_none() || planes && self.hero.form == Some(Form::Xorn);
         let own = own && !self.hero.polymorphed && !self.hero.floats();
+        // An elemental sees no altar on the last plane and opens no door there.
+        let own = own || planes && self.depth() == ASTRAL && self.hero.form == Some(Form::Air);
         let ring = self.pack.ring(Kind::RIN_LEVITATION);
         let rises = self.pack.relics().amulet && self.pack.all().any(climb::lifts);
         let calm = planes || !ring && !rises && !self.pressed(2);
@@ -1225,7 +1233,14 @@ async fn ferry(g: &mut Game) -> Result<bool, Halt> {
 /// Becomes a xorn before rock that it has nothing to dig with ([`State::tunnels`]). Says whether it did.
 pub fn through_rock(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     Box::pin(async move {
-        if g.copy || !g.state.tunnels() {
+        if g.copy || !g.state.stays() {
+            return Ok(false);
+        }
+        // What a walk came to nothing over may be the last thing it was told, and that shows no status.
+        if g.state.view.status.is_none() && g.state.view.prompt.is_none() {
+            g.play(Request::Look).await?;
+        }
+        if !g.state.tunnels() {
             return Ok(false);
         }
         g.state.found.ferried = Some((g.state.hero.place, g.state.hero.turn));
@@ -1237,6 +1252,11 @@ pub fn through_rock(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
 
 async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
     refill(g).await?;
+    // Whoever becomes a vampire drops the silver that it holds (`artifact.c` `retouch_equipment`), and keeps what lies in the pack.
+    let silver = |i: &Item| i.kind == Kind::SILVER_SABER && !i.cursed();
+    if body == Form::Vampire && g.state.pack.wielded().is_some_and(silver) {
+        g.keys("w-").await?;
+    }
     turn(g, body).await
 }
 
