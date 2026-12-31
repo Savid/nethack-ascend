@@ -11,7 +11,7 @@ use crate::data::{Class, Kind, Species};
 use crate::dice;
 use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::guard::Refusal;
-use crate::legs::stock::{ashore, dig};
+use crate::legs::stock::{self, ashore, dig};
 use crate::look;
 use crate::machine::Step;
 use crate::map::route::{Reach, Way, drowns, route};
@@ -164,6 +164,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if stood == 0 && stroll(g, place, aim).await? {
             continue;
         }
+        closes(g).await?;
         let (from, seen) = ((g.state.hero.place, g.state.hero.at), g.state.mapped());
         let moment = Moment {
             turn: g.state.hero.turn,
@@ -927,7 +928,22 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
             0
         };
     }
+    closes(g).await?;
     Ok(found(&g.state))
+}
+
+/// Declines the question that a step on its way ended at, as before a trap that it knows ("Really step onto that dart trap?"). Copies decline it
+/// for themselves, and nobody did for the hero: with the question open it took no other body and read nothing, and a Caveman with the ring of
+/// polymorph on, whole and alone, stood beside a trap for 41 crossings.
+async fn closes(g: &mut Game) -> Result<(), Halt> {
+    if g.state.view.prompt.is_none() || stock::asked(&g.state) {
+        return Ok(());
+    }
+    // What a ring on its hand asks is answered before any key ([`State::becomes`]).
+    if g.state.becomes().is_none() && shape::asked(g).await? {
+        return Ok(());
+    }
+    g.keys(r"\e").await
 }
 
 /// The nearest boulder that shuts the way: the steps to where it is pushed from, that square and the direction. One with walls behind it
