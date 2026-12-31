@@ -42,10 +42,11 @@ const BARE_STALL: Duration = Duration::from_secs(20);
 /// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
 /// games. The others wore themselves out there, among more and more of what comes for them.
 const QUEST: Duration = Duration::from_secs(75);
-/// The same on the way down Gehennom and up with the Amulet ([`State::marches`]). In 203 recorded games 47 such stands went past that many copies, or
-/// twice the time. Three heroes still got on, one in 440 s, and lives begun from a save instead came past that place once in 166 s. With a limit of 60 s
-/// nine did, as often as new lives. A Samurai who was an arch-lich again each time that body gave out stood in one crowd for 145 s, and a Barbarian on
-/// a level without a way down for 452.
+/// The same on the way down Gehennom and up with the Amulet ([`State::marches`]). In 217 recorded games 51 such stands went past that many copies, or
+/// twice the time, and five of these heroes still got on. Before the ritual it was one, in 703 s, where lives begun from a save instead came past that
+/// place once in 151. With the Amulet both did as well, once in 176 s and in 161, so that nothing is lost there either. With a limit of 60 s twelve still
+/// got on. A Samurai who was an arch-lich again each time that body gave out stood in one crowd for 145 s, and a Barbarian on a level without a way
+/// down for 452.
 const STAND: Duration = Duration::from_secs(75);
 const STAND_SLOWEST: u32 = 2;
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
