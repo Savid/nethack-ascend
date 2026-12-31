@@ -1429,7 +1429,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     const FAR: u32 = 80;
     let (turn, at, place) = (g.state.hero.turn, g.state.hero.at, g.state.hero.place);
     let parts = parts(&g.state);
-    let kept = g.state.found.aim.filter(|(on, _)| *on == place);
+    let kept = g.state.found.stale.aim.filter(|(on, _)| *on == place);
     let kept = kept.map(|(_, mid)| mid).filter(|mid| parts.contains(mid));
     let mids = parts.clone();
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
@@ -1455,8 +1455,8 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         .iter()
         .copied()
         .max_by_key(|mid| (nearer(*mid), kept == Some(*mid)));
-    g.state.found.aim = best.filter(|mid| nearer(*mid) > 0).map(|mid| (place, mid));
-    tracing::info!(?went, aim = ?g.state.found.aim, again, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
+    g.state.found.stale.aim = best.filter(|mid| nearer(*mid) > 0).map(|mid| (place, mid));
+    tracing::info!(?went, aim = ?g.state.found.stale.aim, again, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|_| g.state.hero.turn > turn),
