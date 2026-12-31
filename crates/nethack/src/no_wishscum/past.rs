@@ -111,12 +111,16 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     loot::scatter(g).await?;
-    if tower::snuff(g).await? || tower::enthrone(g).await? || tower::vault(g).await? || tower::withdraw(g).await? {
+    if tower::snuff(g).await?
+        || Box::pin(tower::enthrone(g)).await?
+        || tower::vault(g).await?
+        || tower::withdraw(g).await?
+    {
         return Ok(true);
     }
     let place = g.state.hero.place;
     // As soon as the wand has granted what it does, but for one that goes up from there first: deeper down nothing leaves it the turns.
-    if g.state.grown_up() && !g.state.jumps() && scribe::supply(g).await? {
+    if g.state.grown_up() && !g.state.jumps() && Box::pin(scribe::supply(g)).await? {
         return Ok(true);
     }
     // One that lacks the Bell and is above Medusa's level again grows there till the Quest takes it.
@@ -804,7 +808,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if last && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
         g.state.found.stale.drunk = false;
     }
-    if scribe::supply(g).await? {
+    if Box::pin(scribe::supply(g)).await? {
         return Ok(true);
     }
     if lighten(g).await? {

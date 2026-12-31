@@ -663,7 +663,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);
-        if !beset && scribe::stock(g).await? {
+        if !beset && Box::pin(scribe::stock(g)).await? {
             return Ok(());
         }
         // Before its wishes most have no charge to spare for it.
@@ -681,7 +681,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
         return Ok(());
     }
-    if scribe::unhex(g).await? {
+    if Box::pin(scribe::unhex(g)).await? {
         return Ok(());
     }
     // The first wish comes before any fight at the chest.
@@ -706,7 +706,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if g.state.unlet() && shape::grow(g).await? {
             return Ok(());
         }
-        return quest::on(g).await;
+        return Box::pin(quest::on(g)).await;
     }
     if past::dive(g).await?
         || shape::shift(g).await?

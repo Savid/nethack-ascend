@@ -160,7 +160,7 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
     g.keys(":").await?;
     // A greased ring slips off turns after the spray too: a Valkyrie's of polymorph control was cleared away with what else lay there, and she blasted for
     // the Wizard in vain for 206 seconds.
-    if !g.state.lying().is_empty() && retrieve(g).await? {
+    if !g.state.lying().is_empty() && Box::pin(retrieve(g)).await? {
         return Ok(true);
     }
     if !g.state.lying().is_empty() {

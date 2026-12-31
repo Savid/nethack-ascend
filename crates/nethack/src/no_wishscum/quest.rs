@@ -864,7 +864,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
-    if jump::home(g).await? {
+    if Box::pin(jump::home(g)).await? {
         g.state.found.slow = 0;
         return Ok(());
     }
@@ -876,7 +876,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let again = g.state.legs.quest.reshaped.is_none_or(|t| turn >= t + AGAIN);
     if g.state.hero.form.is_none() && !near && again && g.state.penned() {
         g.state.legs.quest.reshaped = Some(turn);
-        let went = shape::turn(g, Form::Xorn).await?;
+        let went = Box::pin(shape::turn(g, Form::Xorn)).await?;
         tracing::info!(went, form = ?g.state.hero.form, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a xorn by chance");
         if went {
             g.state.found.slow = 0;

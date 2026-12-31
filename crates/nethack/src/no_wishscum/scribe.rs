@@ -611,7 +611,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
-    if stock(g).await? || chart(g).await? {
+    if Box::pin(stock(g)).await? || chart(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -748,7 +748,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     // One zap may make what takes it on its way as well.
-    if way_out(g).await? || haul(g).await? {
+    if Box::pin(way_out(g)).await? || Box::pin(haul(g)).await? {
         return Ok(true);
     }
     // One with no scroll that charges makes that first, and keeps what its leaps take if four sheets are left for it: an Archeologist made three scrolls of

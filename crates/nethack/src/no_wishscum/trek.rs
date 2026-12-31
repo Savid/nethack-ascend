@@ -227,7 +227,8 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
-            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || soar(g, aim).await? || bore(g, aim).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if hop(g, aim).await? || Box::pin(soar(g, aim)).await? || Box::pin(bore(g, aim)).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());

@@ -469,7 +469,7 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
             took => _ = took?,
         }
     }
-    if scroll(&g.state).is_none() && bathe(g).await? {
+    if scroll(&g.state).is_none() && Box::pin(bathe(g)).await? {
         return Ok(true);
     }
     if scroll(&g.state).is_none() && !g.copy {
