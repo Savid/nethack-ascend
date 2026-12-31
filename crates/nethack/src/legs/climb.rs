@@ -981,6 +981,33 @@ async fn cross_town(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     walk_up(g, t).await
 }
 
+/// Goes back down the stairs of Orcus' town, where he is dead and it stands on them with no potion: of 165 sets of copies that began by them after
+/// a first one five came away. From below each copy comes up anew ([`crosses`]). Says whether it went.
+pub async fn backs_off(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let here = s.hero.place;
+    let below = Place::new(here.branch, here.level + 1);
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let climbs = shown && s.ruleset.finds_gear && s.pack.relics().amulet && s.in_branch(Branch::Gehennom);
+    let there = slain_at(s).is_some_and(|p| town(s).unwrap_or(p.level) == here.level);
+    let on = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
+    let drinks = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+    let due = climbs && there && on && !drinks && s.hero.form != Some(Form::Tengu);
+    if g.copy || !due || s.gave_up_at(ACROSS, below) {
+        return Ok(false);
+    }
+    g.state.found.dares = true;
+    let went = g.keys(">").await;
+    g.state.found.dares = false;
+    match went {
+        Err(Halt::Refused(_) | Halt::Stopped(_)) => {}
+        went => went?,
+    }
+    let back = g.state.hero.place == below;
+    tracing::info!(back, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "back from Orcus' stairs");
+    Ok(back)
+}
+
 /// Whether its last charge is the tengu that crosses the town of a dead Orcus, right above.
 pub fn saves(s: &State) -> bool {
     s.remakes() == 1 && warps(s) && ghostly(s, above(s)) && open(s, None) && !s.hero.below(40)
