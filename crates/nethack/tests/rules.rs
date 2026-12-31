@@ -2424,6 +2424,40 @@ fn a_hero_goes_on_before_its_copies_look_again_from_about_there() {
     );
 }
 
+/// In Orcus' town a Wizard was a cockatrice for nobody in 103 tries, with all copies dead in 38 of them.
+#[test]
+fn a_hero_gives_up_being_a_cockatrice_where_that_stones_nobody() {
+    let who = "Orcus";
+    let next = |line: &State| {
+        let mut s = State::default();
+        s.learns_from(line);
+        s
+    };
+    let mut s = State::default();
+    s.stoned_nobody(who, false);
+    assert!(!s.stones_nobody(who), "once is chance");
+    let mut second = next(&s);
+    assert!(!second.stones_nobody(who));
+    second.stoned_nobody(who, false);
+    assert!(second.stones_nobody(who) && !second.stones_nobody("arch-lich"));
+    let mut line = second.clone();
+    for life in 0..5 {
+        line = next(&line);
+        assert_eq!(line.stones_nobody(who), life < 4, "life {life}");
+    }
+    let mut richer = second.clone();
+    richer.pack.items.push(Item {
+        spe: 1,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    });
+    assert!(!richer.stones_nobody(who), "it has a body more for it");
+    second.stoned_some(who);
+    assert!(!next(&second).stones_nobody(who), "it came off");
+    s.stoned_some(who);
+    s.stoned_nobody(who, true);
+    assert!(s.stones_nobody(who) && next(&s).stones_nobody(who), "all died");
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {

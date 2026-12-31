@@ -636,16 +636,23 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) {
-        return Ok(false);
-    }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
     // The Planes let nobody go on past him.
     let weighs = climbs && !s.in_branch(Branch::Planes);
+    // It is given up for each of them by itself: another one is another matter.
+    let who = WORST.iter().find(|w| near.iter().any(|m| m.name.contains(*w)));
+    let who = who.copied().unwrap_or("a crowd");
+    let vain = weighs && s.stones_nobody(who);
+    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || vain {
+        return Ok(false);
+    }
     let (from, end) = (s.clone(), s.hero.turn + SPAN);
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
+    let (mut landed, mut dead) = (0, 0);
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
+        landed += 1;
+        dead += usize::from(t.died());
         let end = match &t.out {
             Ok(fell) => format!("{fell:?} {:?}", t.state.hero.form),
             Err(halt) => format!("{halt:?}"),
@@ -753,9 +760,14 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let Some((worth, best)) = best else {
-        tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
+        // After five tries or more in vain on a level 23 of 663 others turned somebody to stone, and after a set in which all died 53 of 829.
+        if weighs && landed > 0 {
+            g.state.stoned_nobody(who, dead == landed);
+        }
+        tracing::info!(lurks, veiled, who, landed, dead, given_up = g.state.stones_nobody(who), ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
+    g.state.stoned_some(who);
     if weighs && let Some((other, stay)) = stays(g, COPIES, SPAN).await {
         tracing::info!(cockatrice = worth, other, copy = stay.index, from = g.state.hero.hp, form = ?g.state.hero.form, left = best.state.hero.hp, hp = stay.state.hero.hp, body = ?stay.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "a cockatrice or not");
         if other >= worth {
