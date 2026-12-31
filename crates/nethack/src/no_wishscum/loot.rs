@@ -1125,9 +1125,9 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     const FIRST: i64 = 60;
     /// The HP that a point of armor is worth: at AC -6 four blows in five land down there, and at -20 one in two, and each does ten less.
     const POINT: i64 = 6;
-    /// The points that the strength of gauntlets of power is worth.
+    /// The points that the strength of gauntlets of power is worth, and that magic kept off it is.
     const MIGHT: i64 = 3;
-    let might = |s: &State| i64::from(s.pack.wearing(Kind::GAUNTLETS_OF_POWER));
+    let might = |s: &State| s.pack.items.iter().filter(|i| i.on() && mighty(i)).count() as i64;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     // A vampire that is hurt gets its HP back first, and all falls off it as it does.

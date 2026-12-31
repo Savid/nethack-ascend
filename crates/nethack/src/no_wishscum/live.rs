@@ -654,6 +654,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if !beset
             && (Box::pin(proof::harden(g)).await?
                 || loot::enchants(g).await?
+                || scribe::inscribe(g).await?
                 || scribe::plate(g).await?
                 || scribe::stock(g).await?)
         {
