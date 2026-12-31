@@ -59,7 +59,7 @@ impl State {
         let dazes = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let leaps = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
-        let free = dazes > leaps || self.found.dazing;
+        let free = dazes > leaps.max(self.leaps_due()) || self.found.dazing;
         let scroll = self.pack.find(|i| i.kind == Kind::SCR_CONFUSE_MONSTER);
         scroll.filter(|_| free).and_then(|i| i.letter)
     }

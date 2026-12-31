@@ -278,22 +278,53 @@ impl State {
     /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
     /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
     pub fn leap_sheets(&self) -> u32 {
+        let (plain, daze) = self.leap_lacks();
+        plain + daze
+    }
+
+    /// The leaps that it has still to read for, whatever does alone counted off: how many scrolls of teleportation go with one that confuses.
+    ///
+    /// Two are for the way to the Book. While it gears up those that take it to its Quest and down from there are beside them: its armor took what
+    /// they left, and of heroes with such armor half came to the Valley with no leap. Without one at the Book the ritual was at 180 s, and at 42 with it.
+    pub fn leaps_due(&self) -> u32 {
         let relics = self.pack.relics();
         let leaps: u32 = match () {
             () if self.invoked() || !self.reached.contains(&Goal::Wand) => 0,
-            // The rest of its paper there is for its armor.
-            () if relics.book || self.gears_up() => 1,
+            () if self.gears_up() => {
+                let up = self.strands() && self.lacks_bell();
+                let down = self.lacks_bell() || !self.past_medusa();
+                2 + u32::from(up) + u32::from(down)
+            }
+            () if relics.book => 1,
             () if relics.candelabrum => 2,
             () => 3,
         };
         // The Orb of Fate leaps for no scroll.
         let orb = if self.pack.items.iter().any(Item::leaps) { 2 } else { 0 };
-        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        leaps.saturating_sub(orb + self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed))
+    }
+
+    /// How many scrolls of teleportation, and how many that confuse, it lacks for those.
+    fn leap_lacks(&self) -> (u32, u32) {
+        let due = self.leaps_due();
+        let plain =
+            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
-        let left = leaps.saturating_sub(orb + cursed);
-        let daze = if self.forgets() { 0 } else { left.saturating_sub(dazes) };
-        left.saturating_sub(plain) + daze
+        let daze = if self.forgets() { 0 } else { due.saturating_sub(dazes) };
+        (due.saturating_sub(plain), daze)
+    }
+
+    /// The scroll that it makes next for those leaps, and how many, once it has the Bell: what goes with one that it holds comes first. A sheet is no
+    /// leap: 28 heroes of 100 came to the Valley with scrolls of teleportation and nothing that confuses.
+    pub fn lacks_leap(&self) -> Option<(Kind, u32)> {
+        if !self.gears_up() || self.lacks_bell() {
+            return None;
+        }
+        match self.leap_lacks() {
+            (0, 0) => None,
+            (plain, daze) if daze > plain || plain == 0 => Some((DAZE, daze - plain.min(daze - 1))),
+            (plain, _) => Some((Kind::SCR_TELEPORTATION, plain)),
+        }
     }
 
     /// Whether it has the Book and no relic of it is cursed. What it needs from there on is charges: one swallows the high priest, and the
@@ -825,7 +856,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
         // What its armor wants of its paper it gets once there are bodies enough.
-        () if more && s.gears_up() => pile.saturating_sub(s.leap_sheets()),
+        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has none of those.
+        () if s.gears_up() => {
+            let least = if s.fills() == 0 { pile.min(4) } else { 0 };
+            pile.saturating_sub(s.leap_sheets()).max(least)
+        }
         () if more => pile.saturating_sub(SPARE),
         () if plated => pile.saturating_sub(s.withholds()),
         () => pile,
@@ -882,6 +917,39 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
+}
+
+/// Writes or makes the scrolls of its leaps down to the Book before its armor gets any paper, from the Bell on. A leap is worth three charges, and the last
+/// scroll that charges stays unread for it. Says whether it did something.
+pub async fn outfit(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let bound = s.sets_out() || s.in_branch(Branch::Quest);
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let calm = bound && hands && !s.pressed(2) && !s.in_shop() && s.brews();
+    let Some((kind, n)) = s.lacks_leap().filter(|_| calm && !g.copy) else {
+        return Ok(false);
+    };
+    if haul(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if s.writes(kind) {
+        return ink::write(g, kind).await;
+    }
+    // With one charge left it reads the last scroll that charges.
+    let least = match s.fills() {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > least;
+    let tried = if kind == DAZE { s.found.brewed } else { s.found.flown };
+    // A stack becomes one kind, and two stacks seldom the same.
+    let n = n.min(s.stacks().into_iter().max().unwrap_or(0));
+    if !spare || n == 0 || tried >= VAIN {
+        return Ok(false);
+    }
+    change(g, Item::sound, n, kind).await
 }
 
 /// Makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph: a stack stays a stack, and what it does not read

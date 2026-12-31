@@ -1671,9 +1671,20 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     s.reached.insert(Goal::Wand);
     assert_eq!(
         s.leap_sheets(),
-        2,
-        "one leap till it is in the Valley: the rest is for its armor"
+        6,
+        "two leaps in the Valley, and the one that takes it there: the rest is for its armor"
     );
+    // With the Bell it makes them.
+    let mut bell = s.clone();
+    bell.reached.insert(Goal::Bell);
+    bell.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_CONFUSE_MONSTER, 2)));
+    bell.pack
+        .items
+        .push(item(Kind::SCR_CONFUSE_MONSTER, 2, Bless::Uncursed));
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
+    bell.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
+    assert_eq!((bell.lacks_leap(), bell.leap_sheets()), (None, 0));
     s.reached.insert(Goal::Valley);
     s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
     assert_eq!(s.leap_sheets(), 4, "one more of those, and three that confuse");
@@ -1740,7 +1751,7 @@ fn ink_goes_into_the_armor_before_the_valley() {
     s.reached.insert(Goal::Wand);
     s.pack.items = vec![
         item(Kind::MAGIC_MARKER, 1, Bless::Uncursed),
-        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+        item(Kind::SCR_TELEPORTATION, 3, Bless::Cursed),
         item(Kind::SCR_CHARGING, 2, Bless::Uncursed),
         Item {
             worn: Worn(4),

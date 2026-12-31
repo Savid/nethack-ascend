@@ -655,7 +655,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         // Its armor before the rest of its paper goes for bodies, and after what its leaps take.
         if !beset
-            && (Box::pin(proof::harden(g)).await?
+            && (Box::pin(scribe::outfit(g)).await?
+                || Box::pin(proof::harden(g)).await?
                 || loot::enchants(g).await?
                 || scribe::inscribe(g).await?
                 || scribe::plate(g).await?
