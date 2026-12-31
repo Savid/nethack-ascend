@@ -745,6 +745,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     2 => _ = shape::turn(c, Form::Vampire).await?,
                     _ => {}
                 }
+                // A cockatrice that is itself again by now takes up what fell off it: on the way past him three pieces lay by the stairs for good.
+                shape::regain(c).await?;
                 c.keys("<").await?;
                 // Whoever comes up a stair stands on the one down.
                 let down = (c.state.hero.place != here).then_some(c.state.hero.at);
