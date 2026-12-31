@@ -3468,6 +3468,16 @@ fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
         s.view.monsters = vec![foe(who, x)];
         assert_eq!(s.strolls(), walks, "{who} at {x}, {hp} HP, AC {ac}");
     }
+    // With a potion that makes it whole it goes on further down, and drinks on the way.
+    s.view.monsters = vec![foe("silver dragon", 21)];
+    s.pack.items.push(sword);
+    s.hero.hp = 110;
+    assert!(!s.strolls());
+    s.pack.items.push(Item {
+        letter: Some('p'),
+        ..item(Kind::POT_FULL_HEALING, 1, Bless::Blessed)
+    });
+    assert!(s.strolls());
     s.view.monsters.clear();
     assert!(s.strolls());
     s.pack.items.remove(0);

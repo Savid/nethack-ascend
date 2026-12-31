@@ -3,21 +3,25 @@
 
 use std::collections::BTreeSet;
 
-use crate::data::Species;
-use crate::geom::{Branch, Square};
-use crate::legs::climb;
+use super::past;
+use crate::data::{Kind, Species};
+use crate::geom::Square;
 use crate::legs::planes::crossed;
+use crate::legs::{climb, sanctum};
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
+use crate::moves::heal;
 use crate::play::{Game, Halt};
 use crate::push::{advance, care};
 use crate::scout::Trail;
 use crate::state::foes::RAY;
-use crate::state::{Form, Prop, State};
+use crate::state::{Form, Item, Prop, State};
 use crate::text::Conditions;
 
-/// The share of its HP under which copies go first again, and under which a move drinks.
+/// The share of its HP under which copies go first again, with nothing to drink and with a potion that makes it whole.
 const FLOOR: i32 = 50;
+const DEEP: i32 = 20;
+/// The share under which it drinks that.
 const LOW: i32 = 40;
 /// The turns of blows from all about it that it can take before it is down to that.
 const TURNS: f64 = 10.0;
@@ -75,18 +79,28 @@ impl State {
         Some(all.sum())
     }
 
-    /// Whether it goes up on its own feet from here with no copy before it.
-    pub fn strolls(&self) -> bool {
+    /// Whether it is one to go up on its own feet, and stands where that is the way.
+    fn walks(&self) -> bool {
         let hands = matches!(self.hero.form, None | Some(Form::Xorn | Form::Lich | Form::Vampire));
         let dazed = Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0 | Conditions::SICK.0);
         let own = hands && !self.hero.polymorphed && !self.hero.is(dazed);
         // There the way is another one: over water, past a gaze, or out of a temple.
-        let bottom = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
         let castle = self.dungeon.special("castle") == Some(self.hero.place);
-        let apart = bottom || castle || climb::by_medusa(self);
-        let able = self.sturdy() && own && !apart && !self.view.engulfed && self.pack.relics().amulet;
-        let spare = f64::from(self.hero.hp - self.hero.hp_max * FLOOR / 100);
-        able && spare > 0.0 && self.bleeds().is_some_and(|n| n * TURNS <= spare)
+        let apart = sanctum::inside(self) || castle || climb::by_medusa(self);
+        self.sturdy() && own && !apart && !self.view.engulfed && self.pack.relics().amulet
+    }
+
+    /// Whether it does so from here with no copy before it.
+    pub fn strolls(&self) -> bool {
+        let floor = if self.renews() { DEEP } else { FLOOR };
+        let spare = f64::from(self.hero.hp - self.hero.hp_max * floor / 100);
+        self.walks() && spare > 0.0 && self.bleeds().is_some_and(|n| n * TURNS <= spare)
+    }
+
+    /// Whether it has a potion at hand that gives it all its own HP back.
+    fn renews(&self) -> bool {
+        let whole = |i: &Item| i.kind == Kind::POT_FULL_HEALING && !i.cursed();
+        self.hero.form.is_none() && self.pack.find(whole).is_some()
     }
 }
 
@@ -126,13 +140,23 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     const MOVES: usize = 300;
     /// Moves in a row that brought it nowhere and killed nobody.
     const VAIN: u16 = 20;
-    if g.copy || g.state.view.prompt.is_some() || g.state.view.status.is_none() || !g.state.strolls() {
+    if g.copy || g.state.view.prompt.is_some() || g.state.view.status.is_none() || !g.state.walks() {
+        return Ok(false);
+    }
+    // Whoever is about: a Samurai fought on in sets of copies from 143 HP down to 26 of 250, a turn or two each, with five of these in his pack.
+    if g.state.hero.below(LOW) && g.state.renews() {
+        heal(g).await?;
+        tracing::info!(text = %g.state.progress().summary, "a drink on the way up");
+        return Ok(true);
+    }
+    if !g.state.strolls() {
         return Ok(false);
     }
     let h = &g.state.hero;
     let (from, begun, start, hp) = (h.place, h.turn, h.at, h.hp);
     let mut trail = Trail::of(g, 0);
     let (mut trod, mut vain, mut moves) = (BTreeSet::from([start]), 0, 0);
+    let mut told = false;
     let (why, on) = loop {
         if g.state.hero.place != from {
             break ("the next level", true);
@@ -144,6 +168,12 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
             break ("no way on", false);
         }
         moves += 1;
+        // What lies on the stairs hides them, and so does the hero: he stood on some and saw nothing more to go to. This costs no turn.
+        let unknown = g.state.level().is_some_and(|l| l.up().is_none());
+        if unknown && (!told || edge(&g.state, &trod).is_none()) {
+            past::bare(g).await?;
+            told = true;
+        }
         let (turn, at, kills) = (g.state.hero.turn, g.state.hero.at, g.state.kills.len());
         let mut to = None;
         let went = match care(g, LOW).await {
