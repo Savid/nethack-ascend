@@ -532,11 +532,12 @@ pub fn in_town(s: &State) -> bool {
 }
 
 /// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
-/// half a minute, three or four lives in. Two never came out, so it is for where three lines in a row came to nothing.
+/// half a minute, three or four lives in. Two never came out, so it is for where three lines in a row came to nothing, or three sets in one life of
+/// which nobody lived: a Valkyrie stood in the crowd there for two minutes and lost no life.
 pub fn spares(s: &State) -> bool {
     const LINES: usize = 3;
     let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
-    s.ruleset.finds_gear && last && beneath_orcus(s) && s.course.balked < LINES
+    s.ruleset.finds_gear && last && beneath_orcus(s) && s.course.balked < LINES && usize::from(s.course.beaten) < LINES
 }
 
 /// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
