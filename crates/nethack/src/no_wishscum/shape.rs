@@ -1135,7 +1135,8 @@ impl State {
         let over = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + CROSSES;
         // Over the moat with the Amulet it is behind it once its feet lead to the stairs.
         let behind = || self.pack.relics().amulet && climb::open(self, None);
-        if self.hero.form != Some(Form::Lich) && self.found.ferried.is_some_and(over) && !behind() {
+        if self.hero.form != Some(Form::Lich) && self.found.ferried.is_some_and(over) && !behind() || self.sees_unseen()
+        {
             return false;
         }
         let crowd = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);

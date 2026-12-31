@@ -144,6 +144,18 @@ impl State {
             && self.sighting(who).is_some_and(late)
     }
 
+    /// Whether a hero of its own body takes the flayer's for him, with a charge left to save its life by. All its armor stays on. A Caveman looked for a
+    /// dragon that went unseen for 414 s, and 34 of his lives ended there.
+    pub fn seeks_unseen(&self) -> bool {
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges();
+        self.veiled() && self.bears_change() && spare
+    }
+
+    /// Whether it needs that body yet.
+    pub fn sees_unseen(&self) -> bool {
+        self.hero.form == Some(Form::Flayer) && self.duels() && self.bell_spot().is_none()
+    }
+
     /// The body that it fights in here. A human in the flayer's eats the brains of his own kind, which costs 2 to 5 Luck in each turn of it
     /// and wakes all about him for good (`eat.c` `maybe_cannibal`). These two meet human foes all through their Quest: of 18 half left it
     /// with a Luck of -8 or less, and of 18 vampires three, with the Bell as often. The other roles keep theirs.
@@ -847,7 +859,13 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest);
         his.map(|h| h.turn).max(s.legs.quest.unveiled)
     };
-    if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
+    let unveils = g.state.veiled()
+        && if g.state.stays() {
+            !g.copy && g.state.seeks_unseen() && shape::freely(g, |g| Box::pin(shape::turn(g, Form::Flayer))).await?
+        } else {
+            (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await?
+        };
+    if unveils {
         if g.state.sighting(g.state.foe()).map(|s| s.turn) == since(&g.state) {
             g.state.legs.quest.unveiled = Some(g.state.hero.turn);
         }
