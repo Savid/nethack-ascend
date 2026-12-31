@@ -3160,14 +3160,18 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
     };
     let mut s = State::default();
     s.take(view(5, &format!(r#"{said},"inv":[{},{}]"#, named(1), bag(""))));
-    s.take(view(6, r#""less":[1]"#));
+    // Something else has its letter now, which would tell it from the others.
+    let dagger = Kind::DAGGER.0;
+    let other =
+        |n: u32| format!(r#"{{"n":{n}0,"let":"{n}","name":"a dagger","cls":")","kind":{dagger},"look":{dagger}}}"#);
+    s.take(view(6, &format!(r#""less":[1],"inv":[{}]"#, other(1))));
     // Both come back in one row, and the first is taken for what the thief had.
     s.take(view(7, &format!(r#""inv":[{},{}]"#, named(2), named(3))));
     assert_eq!(real(&s), [2]);
     s.take(view(8, &format!(r#""less":[2],"inv":[{}]"#, bag(&named(2)))));
     assert_eq!(real(&s), [3]);
     // One that comes back alone may be of plastic too: then the thief still has the real one.
-    s.take(view(9, r#""less":[3]"#));
+    s.take(view(9, &format!(r#""less":[3],"inv":[{}]"#, other(3))));
     s.take(view(10, &format!(r#""inv":[{}]"#, named(4))));
     assert_eq!(real(&s), [4]);
     s.take(view(
@@ -3175,6 +3179,15 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
         &format!(r#""less":[4],"inv":[{}]"#, bag(&[named(2), named(4)].join(","))),
     ));
     assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    // With its letter free the real one comes back under that, and what comes under another is of plastic.
+    let mut s = State::default();
+    s.take(view(5, &format!(r#"{said},"inv":[{}]"#, named(1))));
+    s.take(view(6, r#""less":[1]"#));
+    s.take(view(7, &format!(r#""inv":[{}]"#, named(2))));
+    assert!(real(&s).is_empty() && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    let back = named(3).replace(r#""let":"3""#, r#""let":"1""#);
+    s.take(view(8, &format!(r#""inv":[{back}]"#)));
+    assert_eq!(real(&s), [1]);
 }
 
 /// Heroes carried gloves, shields and cloaks to the Castle beside bare hands, for nobody had told them what those were.
