@@ -650,7 +650,7 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let here = s.hero.place;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let known = s.level().and_then(Level::up).is_some() && above(s).is_some();
+    let known = s.level().and_then(Level::up).is_some() && looms(s).is_some();
     let vain = s
         .found
         .unseen
@@ -722,7 +722,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         .is_some_and(|up| tengu || left(s, up) > NEAR);
     let far = far || ghosts;
     // Copies look first whether a lord of demons is about up there.
-    let beneath = !ghosts && at_stairs(s) && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
+    let beneath = !ghosts && at_stairs(s) && looms(s).is_some() && s.found.lorded != Some((s.hero.place, false));
     // It has some 25 HP, and two beside it have them before the first teleport.
     let beset = !tengu && !ghosts && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
     if !bound || shut || !turns || !far || beneath || beset {
@@ -861,7 +861,7 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
 /// to those stairs from afar went on up them as the best of their copies, and stood beside Orcus with four charges and no plan.
 fn wary(s: &State) -> bool {
     let told = s.found.lorded == Some((s.hero.place, false));
-    s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom() && above(s).is_some() && !told
+    s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom() && looms(s).is_some() && !told
 }
 
 /// Whether copies saw a lord of demons by the stairs that lead up from here.
@@ -880,20 +880,35 @@ fn above(s: &State) -> Option<Place> {
     s.dungeon.level(place).and_then(|l| l.up()).map(|_| place)
 }
 
+/// The level above, where a lord of demons may be: one that the hero knows the way up from, or one that may be Orcus' town. Of eight wins five came past
+/// him in one go from below, and one that had fallen past his town and knew no stairs there never tried and took nine minutes.
+pub fn looms(s: &State) -> Option<Place> {
+    let place = Place::new(s.hero.place.branch, s.hero.place.level.checked_sub(1)?);
+    let may = (TOWN..TOWN + 6).contains(&place.level) && town(s).is_none_or(|l| l == place.level);
+    let lives = !s.kills.iter().any(|k| k.species == Species::ORCUS);
+    above(s).or_else(|| (s.ruleset.finds_gear && s.in_gehennom() && may && lives).then_some(place))
+}
+
 /// Over a demon lord's level at one go, from the calm of the one below: he is beside whoever holds the Amulet in a turn or two, and heroes that
 /// went on up there as the best of their copies were dead beside Orcus in 900 lines. Says whether it is past him, or on its way to the stairs.
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const EACH: usize = 64;
+    const PAST: &str = "past a demon lord";
     /// How many more sets it may look on for a better one.
     const KEPT: usize = 2;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let due = lorded(s);
-    let (Some(up), Some(above)) = (s.level().and_then(Level::up), above(s)) else {
+    let (Some(up), Some(above)) = (s.level().and_then(Level::up), looms(s)) else {
         return Ok(false);
     };
     if g.copy || !shown || !due {
+        return Ok(false);
+    }
+    // Every copy of all those sets died of it a life ago, and this one has no more to try it with.
+    if s.is_dud(PAST) {
+        g.state.found.lorded = Some((s.hero.place, false));
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -948,7 +963,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     };
     let (mut best, mut since) = (None, 0);
     for n in 0..SETS {
-        let set = g.copies_from(n * EACH, EACH, "past a demon lord", move |i, c| {
+        let set = g.copies_from(n * EACH, EACH, PAST, move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
@@ -1038,6 +1053,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.flits = flits;
         g.state.found.dares = false;
         played?;
+    } else {
+        g.state.notes_dud(PAST);
     }
     // It goes on as it does on any other level.
     if g.state.hero.place == here {
