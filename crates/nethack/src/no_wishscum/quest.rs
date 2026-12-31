@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::live::{search, shifted};
+use super::live::{reveal, search, shifted, shows};
 use super::{brawl, delve, flee, jump, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
@@ -446,6 +446,11 @@ impl State {
             ..self.way(&[])
         };
         self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_none())
+    }
+
+    /// Whether hidden doors that no map tells of part it from what it is after in the Quest.
+    pub(super) fn walled_off(&self) -> bool {
+        self.in_branch(Branch::Quest) && self.heads_for().is_some_and(|to| self.parted(to))
     }
 
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
@@ -921,6 +926,16 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return searched;
     }
+    // Nor do its copies keep in mind where they searched for a hidden door before the stairs that it knows of. One such search, and then they
+    // go on as before.
+    if g.state.found.slow == 2 && !g.state.pressed(3) && g.state.walled_off() {
+        g.state.found.slow = SLOW;
+        let searched = search(g).await;
+        if !g.state.walled_off() {
+            g.state.found.slow = 0;
+        }
+        return searched;
+    }
     if transform(g).await? {
         return Ok(());
     }
@@ -1215,6 +1230,12 @@ async fn pursue(
         match stepped {
             Ok(Left::Nothing) => {}
             Ok(left) => return Ok(left),
+            // The wand shows all that is hidden within eight squares in sight, where a turn's search finds one door in seven beside it.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if i % 3 == 0 && n % 2 == 0 && c.state.walled_off() && c.state.pack.find(shows).is_some() =>
+            {
+                reveal(c).await?;
+            }
             // It may lead on where nobody has looked yet.
             Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
                 Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
