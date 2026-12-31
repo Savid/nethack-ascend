@@ -529,6 +529,19 @@ impl Dungeon {
         }
     }
 
+    /// Takes in where a level has trap doors by NetHack's own map, so that no way leads over them.
+    pub fn knows_trap_doors(&mut self, place: Place) {
+        self.look(place, |level| {
+            let doors = level.trap_doors().into_iter().map(|at| Trap {
+                at,
+                kind: TrapKind::TrapDoor,
+                to: None,
+            });
+            level.heard.extend(doors.collect::<Vec<_>>());
+            level.shows([]);
+        });
+    }
+
     /// Takes in where a map showed the portal of a level that fades.
     pub fn portal(&mut self, place: Place, at: Square) {
         self.look(place, |level| {
@@ -1209,6 +1222,33 @@ impl Level {
         published::places(&self.fits(), thing)
     }
 
+    /// The columns to look in for the stairs up of the Castle's level: they lie in the ten at the drawbridge's end of it, and who comes from below arrives at
+    /// the other (`castle.lua`). While nobody can tell how the level lies, both, but for one that was seen all over.
+    pub fn banks(&self) -> Vec<u8> {
+        /// The open squares seen at an end that has no more to show. The maze there has some seventy.
+        const SEEN: usize = 40;
+        if self.special != "castle" {
+            return Vec::new();
+        }
+        let bridges = self.places("drawbridge");
+        let by_bridge = |x: &u8| bridges.iter().any(|q| (q.x < 40) == (*x < 40));
+        let ends: Vec<u8> = [5, 75].into_iter().filter(by_bridge).collect();
+        let near = |q: &Square, x: u8| q.x.abs_diff(x) <= 4 && self.saw(q.cell());
+        let dark = |x: &u8| self.known().filter(|q| near(q, *x)).count() < SEEN;
+        let left: Vec<u8> = ends.iter().copied().filter(dark).collect();
+        if left.is_empty() { ends } else { left }
+    }
+
+    /// Where the Castle has trap doors by its own map that nobody has told the hero of yet.
+    pub fn trap_doors(&self) -> Vec<Square> {
+        if self.special != "castle" {
+            return Vec::new();
+        }
+        let mut doors = self.places("trap-door");
+        doors.retain(|at| self.trap(*at).is_none());
+        doors
+    }
+
     /// Whether a square of the Sanctum that looks like floor is none, by NetHack's own map: what lies on the altar hides that, and whoever
     /// stands in a wall. Copies wrote in the dust on the altar for other dice, which had none and made Moloch angry.
     pub fn veiled(&self, at: Square) -> bool {
@@ -1607,6 +1647,38 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hero with the Amulet looked for the Castle's stairs up in all parts of its level, from the end where they never are, and fell through its trap
+    /// doors ten times.
+    #[test]
+    fn the_castles_stairs_up_are_at_the_drawbridges_end() {
+        let place = Place::new(Branch::Doom, 27);
+        // The wall between the courtyard and the barracks, on a level as it is drawn and on one turned over.
+        for (wall, banks, door) in [
+            (None, vec![5, 75], 49),
+            (Some(24), vec![5], 49),
+            (Some(56), vec![75], 31),
+        ] {
+            let entry = Spot {
+                place,
+                at: Square::new(75, 9),
+            };
+            let mut level = Level::blank(entry, 27, "a level".to_owned());
+            level.special = "castle".to_owned();
+            if let Some(x) = wall {
+                level.cells[Square::new(x, 8).cell()] = Cell::drawn(Some(Terrain::Wall));
+            }
+            assert_eq!(level.banks(), banks);
+            let mut dungeon = Dungeon::new("a dungeon".to_owned());
+            dungeon.enter(place, 27);
+            dungeon.levels.insert(place, Arc::new(level));
+            dungeon.knows_trap_doors(place);
+            let level = dungeon.level(place).expect("the level");
+            let falls = level.trap(Square::new(door, 11)).map(|t| t.kind);
+            assert_eq!(falls, Some(TrapKind::TrapDoor));
+            assert!(level.trap_doors().is_empty());
+        }
+    }
 
     /// A hero who comes up to a level of the Wizard's Tower has seen none of its walls, and knows it by the first of the three.
     #[test]
