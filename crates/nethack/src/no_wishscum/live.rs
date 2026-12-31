@@ -596,6 +596,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
+/// The looks about in vain after which it crosses to stairs that it knows of in copies, and those till it does so again.
+const CROSSES: u8 = 4;
+
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 async fn wheel(g: &mut Game) -> Result<(), Halt> {
     // The Amulet asks what for, whichever way it came to the hero. Of four that took it one let two of those wishes go with an Escape.
@@ -914,7 +917,25 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         On::Back => match back(g).await {
             // Who fell there knows of no stairs up.
             Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) if g.state.been(place).dry % 2 == 1 => search(g).await,
-            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => stretch(g).await,
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                // A Ranger with a pick-axe looked for hidden ways at the Mines' End for 260 s, the stairs up known. Copies cross to them as in the
+                // mazes, lighter or through the rock.
+                let dry = g.state.been(place).dry;
+                let vain = dry > 0 && dry.is_multiple_of(CROSSES);
+                let up = g
+                    .state
+                    .level()
+                    .and_then(Level::up)
+                    .filter(|_| vain && place.branch == Branch::Mines);
+                let Some(up) = up else { return stretch(g).await };
+                g.state.found.levels.entry(place).or_default().dry = dry.saturating_add(1);
+                let went = Box::pin(trek::over(g, up)).await;
+                tracing::info!(?went, at = ?g.state.hero.at, ?up, text = %g.state.progress().summary, "a crossing to the stairs up");
+                match went {
+                    Err(Halt::Stopped(_)) => Ok(()),
+                    went => went,
+                }
+            }
             went => went,
         },
         On::Up => past::up(g).await,
