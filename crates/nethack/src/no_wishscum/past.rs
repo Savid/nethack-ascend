@@ -21,7 +21,7 @@ use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{SLIM, back, beside, mend, take_stairs, walk};
+use crate::moves::{SLIM, back, beside, heal, mend, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -684,11 +684,17 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);
+    // Earth is rock, and who can't become what goes through it digs. Its wand is empty by then: a Barbarian who had laid down the pick-axe looked for the
+    // way to the portal there for 204 s.
+    let picks = |i: &Item| i.kind == Kind::PICK_AXE;
+    let shut = !(s.chooses() && s.alters());
+    let last = |i: &Item| shut && picks(i) && !s.pack.items.iter().any(|o| picks(o) && o.id < i.id);
     let used = |i: &Item| {
         let small = [Class::Wand, Class::Ring, Class::Amulet, Class::Scroll, Class::Potion].contains(&i.kind.class());
         small
             || i.on()
             || i.letter == slips
+            || last(i)
             || loot::plays(i)
             || loot::lasts(i)
             || i.wards()
@@ -715,6 +721,31 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
         went => went?,
     }
     Ok(g.state.hero.turn > turn)
+}
+
+/// Reads in the game's own journal (`#chronicle`, which takes no turn) whether Medusa is dead, for one that covers its eyes from her: blind it is told
+/// "You kill it!" and no name. A Barbarian zapped six death rays at what he felt beside her stairs, and stood there blindfolded for 200 s, with her dead.
+async fn reads_journal(g: &mut Game) -> Result<(), Halt> {
+    const AGAIN: i64 = 20;
+    let s = &g.state;
+    let turn = s.hero.turn;
+    let lately = s.found.looked_up.is_some_and(|t| t <= turn && turn < t + AGAIN);
+    let covered = s.folded().is_some() && s.minds_medusa() && climb::by_medusa(s);
+    if g.copy || !covered || lately || s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed {
+        return Ok(());
+    }
+    g.state.found.looked_up = Some(turn);
+    g.keys(r"#chronicle\r").await?;
+    let view = &g.state.view;
+    // Its last lines are told as messages.
+    let mut lines = view.messages.iter().flat_map(|m| m.lines()).chain(view.text.lines());
+    let dead = lines.any(|l| l.contains("killed Medusa"));
+    g.keys(r"\e").await?;
+    if dead {
+        g.state.slain(Species::MEDUSA);
+        tracing::info!(text = %g.state.progress().summary, "Medusa is dead, as the journal says");
+    }
+    Ok(())
 }
 
 /// Covers its eyes on the stairs that lead up to Medusa, where nothing else keeps it from her gaze, and bares them once she is behind it. Says whether it
@@ -795,13 +826,25 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::emerge(g).await? {
         return Ok(true);
     }
+    reads_journal(g).await?;
     // Before its eyes are covered, and after that too: a Barbarian stood blindfolded beside her for 46 s with six charges.
     if let Some(ray) = g.state.slays_medusa().filter(|_| !g.state.view.engulfed) {
         g.keys(ray).await?;
+        g.state.found.looked_up = None;
+        reads_journal(g).await?;
         tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
         return Ok(true);
     }
     if veils(g).await? {
+        return Ok(true);
+    }
+    // A Samurai fought on in sets of copies from 143 HP down to 26 of 250, a turn or two each, with five of these in his pack: the turn it takes counted
+    // against each copy that drank.
+    const DRINKS: i32 = 40;
+    let s = &g.state;
+    if s.hero.below(DRINKS) && s.renews() && s.pressed(3) && !s.view.engulfed {
+        heal(g).await?;
+        tracing::info!(text = %g.state.progress().summary, "a drink on the way up");
         return Ok(true);
     }
     let s = &g.state;
@@ -889,7 +932,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
-    let walled = g.state.found.walled == Some(g.state.hero.place);
+    // And a maze with walls of lava none that a xorn goes through.
+    let fiery = g.state.level().is_some_and(Level::fiery);
+    let walled = g.state.found.walled == Some(g.state.hero.place) && !fiery;
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -1029,7 +1074,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) {
+        if hidden(s) && !fiery {
             let went = prospect(g).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);

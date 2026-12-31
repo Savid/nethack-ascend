@@ -1875,6 +1875,51 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// A Samurai whose gold was gone died of Asmodeus 76 times, each time from a save without any, and one of the same climb had it.
+#[test]
+fn a_line_that_asmodeus_ends_goes_back_to_a_save_with_gold() {
+    let climber = |level, turn, gold| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            amulet_at: Some(50),
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max, s.hero.turn) = (22, 200, 200, turn);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if gold > 0 {
+            s.pack.items.push(item(Kind::GOLD_PIECE, gold, Bless::Uncursed));
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (rich, poor) = (climber(11, 100, 208), climber(5, 200, 0));
+    let from = |deaths: u32| {
+        let line = |n| {
+            let mut line = game(poor.clone(), 1, 1);
+            line.end = Some(End::Died("killed by invisible Asmodeus".to_owned()));
+            (GameId(n), line)
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=deaths).map(line).collect(),
+            points: BTreeMap::from([(PointId(1), point(&rich)), (PointId(2), point(&poor))]),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(deaths)).expect("a save").point
+    };
+    assert_eq!(from(3), PointId(1));
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
