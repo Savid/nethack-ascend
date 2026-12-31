@@ -3414,6 +3414,24 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
     assert_eq!((s.frail(), s.tempers()), (1, true));
 }
 
+/// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
+#[test]
+fn a_helm_of_opposite_alignment_shuts_the_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Quest, 1);
+    assert!(!s.spurned());
+    s.pack.items = vec![Item {
+        worn: Worn(4),
+        ..item(Kind::HELM_OF_OPPOSITE_ALIGNMENT, 1, Bless::Cursed)
+    }];
+    assert!(s.spurned());
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(!s.spurned(), "with the Bell it is done with him");
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {

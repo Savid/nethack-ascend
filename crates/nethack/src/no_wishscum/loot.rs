@@ -1206,8 +1206,17 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
             Ok(())
         })
     });
+    let mut harms = Vec::new();
     let judge = |t: &Tried<()>| {
         let s = &t.state;
+        // Only what puts it on learns what it is: a helm of opposite alignment is cursed there and then.
+        let bad = s.pack.items.iter().filter(|i| i.on() && hampers(i));
+        let bad = bad.filter(|i| from.pack.items.iter().all(|o| o.id != i.id || !o.on()));
+        let harmed = harms.len();
+        harms.extend(bad.map(|i| i.id));
+        if harms.len() > harmed {
+            return Verdict::Never;
+        }
         let gain = i64::from(ac - s.hero.ac) + MIGHT * (might(s) - might(&from));
         // A thief or a shock may have had the wand that it teleports by on the Astral Plane, or the one for its bodies.
         let gone = s.robbed_of(&from) / 10;
@@ -1227,6 +1236,7 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     if let Some(best) = best {
         g.replay(best.log).await?;
     }
+    g.state.found.unfit.extend(harms);
     if !put || g.state.bare_parts(&[]).is_empty() || g.state.hero.turn == turn {
         g.state.found.undressed = g.state.hero.turn + wait;
     }

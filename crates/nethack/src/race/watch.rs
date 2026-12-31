@@ -628,6 +628,7 @@ impl State {
             && !(self.ruleset.finds_gear
                 && (self.stranded() || self.behind_moat() && !self.reached.contains(&Goal::Wand)))
             && !self.drained()
+            && !(self.ruleset.finds_gear && self.turned() && !self.reached.contains(&Goal::Bell))
             && (out || feeds && h.hunger < Hunger::Weak)
             && !h.is(Conditions::DEADLY)
             && (plane || !h.is(Conditions::ASTRAY))
@@ -938,7 +939,7 @@ impl State {
             return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
-            return Some("its Quest's leader is angry, and lets it no further".to_owned());
+            return Some("its Quest's leader lets it no further".to_owned());
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
