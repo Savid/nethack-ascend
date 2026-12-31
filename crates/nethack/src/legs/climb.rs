@@ -21,7 +21,7 @@ use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, loot, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::push::{advance, care, letter, regain, rings, strike};
+use crate::push::{advance, at_thief, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
@@ -411,6 +411,31 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             continue;
         }
         by_stairs(g, t).await?;
+    }
+    if g.copy && g.state.ruleset.finds_gear {
+        outlasts(g).await?;
+    }
+    Ok(())
+}
+
+/// Stays with Medusa for some turns where she is by the stairs that it came up, and kills her if it can: her gaze comes after the step. Copies had come
+/// through with that, and heroes were stone eight and three times one after another.
+async fn outlasts(g: &mut Game) -> Result<(), Halt> {
+    const TURNS: i64 = 3;
+    let end = g.state.hero.turn + TURNS;
+    for _ in 0..2 * TURNS {
+        let s = &g.state;
+        let her = s
+            .around
+            .nearest(Species::MEDUSA, s.hero.at)
+            .filter(|her| s.clear_to(*her));
+        let Some(her) = her.filter(|_| !s.faces_medusa() && s.hero.turn < end) else {
+            break;
+        };
+        match at_thief(g, her, 0, 0).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => g.play(Request::search(1)).await?,
+            went => went?,
+        }
     }
     Ok(())
 }

@@ -3453,13 +3453,13 @@ fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
         ("silver dragon", 21, 150, -35, true, false),
         ("silver dragon", 21, 280, 5, true, false),
         ("silver dragon", 25, 150, -35, true, true),
-        ("arch-lich", 21, 240, -35, true, false),
-        // One takes a level at each bite, but not from who holds that sword.
-        ("vampire lord", 21, 280, -35, true, true),
-        ("vampire lord", 21, 280, -35, false, false),
+        ("Orcus", 21, 280, -35, true, true),
+        ("Orcus", 21, 180, -35, true, false),
+        ("cockatrice", 21, 280, -35, true, true),
+        ("cockatrice", 21, 280, -35, false, false),
         ("master mind flayer", 22, 280, -35, true, false),
         ("master mind flayer", 24, 280, -35, true, true),
-        ("Asmodeus", 27, 280, -35, true, false),
+        ("Asmodeus", 22, 280, -35, true, false),
         ("black dragon", 27, 280, -35, true, false),
     ] {
         (s.hero.hp, s.hero.hp_max, s.hero.ac) = (hp, 289, ac);
@@ -3480,6 +3480,15 @@ fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
     assert!(s.strolls());
     s.view.monsters.clear();
     assert!(s.strolls());
+    // Medusa's gaze is death to it, but with its eyes covered.
+    let fold = item(Kind::BLINDFOLD, 1, Bless::Uncursed);
+    s.pack.items.push(Item {
+        letter: Some('f'),
+        ..fold
+    });
+    assert!(!s.faces_medusa() && s.fold() == Some('f'));
+    s.hero.conditions = Conditions::BLIND;
+    assert!(s.faces_medusa() && s.strolls());
     s.pack.items.remove(0);
     assert!(!s.strolls());
 }

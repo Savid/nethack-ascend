@@ -717,6 +717,27 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Covers its eyes on the stairs that lead up to Medusa, where nothing else keeps it from her gaze, and bares them once she is behind it. Says whether it
+/// did either.
+async fn veils(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    let at_stairs = s.level().is_some_and(|l| l.ups().contains(&s.hero.at));
+    let beneath = at_stairs && climb::beneath_medusa(s);
+    let turn = s.hero.turn;
+    let keys = match s.folded() {
+        Some(fold) if !beneath && !climb::by_medusa(s) && !fold.cursed() => fold.letter.map(|l| s.pack.takes_off(l)),
+        None if beneath && !s.faces_medusa() => s.fold().map(|l| format!("P{l}")),
+        _ => None,
+    };
+    let Some(keys) = keys.filter(|_| hands) else {
+        return Ok(false);
+    };
+    g.keys(keys).await?;
+    tracing::info!(on = g.state.folded().is_some(), said = ?g.state.view.messages, text = %g.state.progress().summary, "what covers its eyes");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Up with the Amulet, through the rock where it can: nothing but the Wizard follows it there. Says whether there was anything to do.
 pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -743,7 +764,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!(r"w{other}\e")).await?;
         tracing::info!(%other, held = ?g.state.pack.wielded().map(|i| &i.name), text = %g.state.progress().summary, "a sword that lords of demons hate is put away");
     }
-    if climb::emerge(g).await? {
+    if climb::emerge(g).await? || veils(g).await? {
         return Ok(true);
     }
     let s = &g.state;
