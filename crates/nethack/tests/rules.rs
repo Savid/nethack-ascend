@@ -3603,6 +3603,68 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
     }
 }
 
+/// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
+/// comes to a Castle made anew. With none it goes on where it stands.
+#[test]
+fn a_castle_that_holds_out_is_left_for_another() {
+    let stood = |castle: bool, xl, turn, tries| {
+        let dl = if castle { 12 } else { 1 };
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(dl, 0),
+            ..State::default()
+        };
+        if castle {
+            let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+            known["met"][0]["special"] = "castle".into();
+            s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+        }
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, xl, turn);
+        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s.reached.insert(Goal::Xl);
+        s.found.bridge.tries = tries;
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let race = race(&NO_WISHSCUM);
+    for (sets, xl, spent, leaves) in [
+        (29, 14, false, false),
+        (30, 14, true, true),
+        (30, 12, true, true),
+        (30, 11, true, false),
+    ] {
+        let there = stood(true, 14, 9000, sets);
+        assert_eq!(there.held_out(), spent, "{sets}");
+        let mut line = game(there.clone(), 1, 1);
+        line.ended = Some(Duration::from_secs(60));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), line)]),
+            points: BTreeMap::from([
+                (PointId(1), point(&stood(false, xl, 8000, 0))),
+                (PointId(2), point(&stood(true, 14, 8500, 7))),
+            ]),
+        };
+        let next = race.restore(&run, GameId(1)).expect("a save");
+        assert_eq!(next.point == PointId(1), leaves, "{sets} sets, and level {xl} before");
+        assert_eq!(next.state.found.bridge.tries, 0);
+        if spent {
+            assert_eq!(race.loses(&run, GameId(1), &there).is_none(), leaves);
+        }
+    }
+}
+
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
 /// lives for a while. One that leads on to another goal shows that the level is worth more lines.
 #[test]

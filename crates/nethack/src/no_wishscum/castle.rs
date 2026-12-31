@@ -64,8 +64,11 @@ pub struct Bridge {
     pub dry: bool,
     /// The towers whose chest is not there, by [`GOALS`].
     empty: Vec<usize>,
-    /// Stretches of the way in.
+    /// Stretches of the way in, of this life.
     pub tries: u16,
+    /// Those of them in a row, up to now, after which nobody more was dead.
+    #[serde(default)]
+    still: u8,
     /// Those in a row that killed nobody, since the tune is known.
     quiet: u8,
 }
@@ -109,8 +112,19 @@ struct Castle {
 const CROWD: usize = 3;
 /// Sets of copies in a row that found nobody left to crush, after which it goes in.
 const QUIET: u8 = 2;
+/// Sets of copies on the way in after which a life at the Castle gives it up, and those in a row that left nobody more dead. Of 103 heroes that took the
+/// wand 86 had it within ten sets and one after thirty, and two after ten such in a row. Lives that went on past either took 4,000 s of the 8,600 there.
+pub const SIEGE: u16 = 30;
+const STILL: u8 = 10;
+/// What such a life ends for.
+pub const HOLDS_OUT: &str = "the Castle holds out";
 
 impl Bridge {
+    /// Begins to count its sets again, for another life.
+    pub fn begins(&mut self) {
+        (self.tries, self.still) = (0, 0);
+    }
+
     /// Whether the bridge is its weapon still: it knows the tune, and some come out yet.
     fn grinds(&self) -> bool {
         self.tune.is_some() && !self.gone && self.quiet < QUIET
@@ -235,6 +249,19 @@ impl State {
     /// 320 seconds: the wand's towers are as far from everywhere on it.
     pub fn behind_moat(&self) -> bool {
         self.castle().is_some_and(|c| c.cuts_off(self.hero.at)) && !self.hero.floats() && !self.burrows()
+    }
+
+    /// Whether it stands at the Castle and has not had its wand.
+    pub fn besieges(&self) -> bool {
+        let wants = self.ruleset.finds_gear && !self.reached.contains(&Goal::Wand) && self.granter().is_none();
+        wants && self.at_special("castle")
+    }
+
+    /// Whether it had its sets there in this life. Another one is made for whoever comes down to it again, and is taken more often: after thirty sets at one
+    /// 119 lives from a save there took 645 s for each wand, and 39 at a new one 218 s. What the bridge kills makes no hero stronger.
+    pub fn held_out(&self) -> bool {
+        let b = &self.found.bridge;
+        self.besieges() && (b.tries >= SIEGE || b.still >= STILL)
     }
 
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.
@@ -863,7 +890,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         g.state.found.left = m.left;
     }
     g.state.found.bridge.vain.extend(broke);
-    g.state.found.bridge.tries += 1;
+    let slew = g.state.kills.len() > before.kills.len();
+    let b = &mut g.state.found.bridge;
+    b.tries = b.tries.saturating_add(1);
+    b.still = if slew { 0 } else { b.still.saturating_add(1) };
     // Stragglers come for ever.
     let killed = g.state.kills.len() >= before.kills.len() + 2;
     // Its court is up and after the hero, or a soldier that beats it: the bridge has work again. They walk slower than it does.

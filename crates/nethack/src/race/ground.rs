@@ -14,6 +14,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::no_wishscum::castle::{HOLDS_OUT, SIEGE};
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
@@ -105,6 +106,8 @@ pub struct Record<'a> {
     unpaid: usize,
     /// Whether some game did the ritual.
     rited: bool,
+    /// The sets of copies that all lives went for the wand of a Castle with, and whether one of them gave it up.
+    sieges: BTreeMap<&'a str, (usize, bool)>,
 }
 
 /// How good a point is, compared in order.
@@ -198,6 +201,7 @@ impl<'a> Record<'a> {
             wished: 0,
             unpaid: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
+            sieges: BTreeMap::new(),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -211,6 +215,16 @@ impl<'a> Record<'a> {
             }
             r.unpaid += usize::from(matches!(&g.end, Some(End::Died(how)) if how.contains("Asmodeus")));
             let failed = g.end.as_ref().is_some_and(bad);
+            let castle = g
+                .state
+                .dungeon
+                .special("castle")
+                .and_then(|at| g.state.dungeon.level(at));
+            if let Some(castle) = castle.filter(|_| g.state.found.bridge.tries > 0) {
+                let (sets, given_up) = r.sieges.entry(castle.id.as_str()).or_default();
+                *sets += usize::from(g.state.found.bridge.tries);
+                *given_up |= matches!(&g.end, Some(End::Restore(why)) if why == HOLDS_OUT);
+            }
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
             }
@@ -461,6 +475,24 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Whether a save lies before the Castle that `s` stands at, of a hero about as strong. Who goes on from there comes to another one.
+    fn outside(&self, s: &State) -> bool {
+        /// The levels that it may be short of.
+        const SHORT: u8 = 2;
+        self.ready().any(|(_, p)| {
+            let p = &p.state;
+            let knows = p.dungeon.special("castle").and_then(|at| p.dungeon.level(at));
+            let same = knows.is_some_and(|l| l.id == level(s));
+            !same && p.hero.xl + SHORT >= s.hero.xl && p.fit() && !self.hopeless(p) && !self.stuck(p)
+        })
+    }
+
+    /// Whether a point stands at a Castle that lives before it had their sets at, all together, or gave up.
+    fn holds_out(&self, s: &State) -> bool {
+        let spent = |(sets, given_up): &(usize, bool)| *given_up || *sets >= usize::from(SIEGE);
+        s.besieges() && self.sieges.get(level(s)).is_some_and(spent) && self.outside(s)
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -656,6 +688,7 @@ pub fn again(was: &State, now: Duration) -> State {
         ..was.clone()
     };
     state.legs.hunt = None;
+    state.found.bridge.begins();
     // Those tell what its old dice came to.
     (state.found.foiled, state.found.untraced, state.found.froze) = (None, None, None);
     state
@@ -677,7 +710,7 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state);
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -824,6 +857,9 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.held_out() {
+        return (!record.outside(state)).then(|| "no save from before the Castle is as strong".to_owned());
+    }
     if state.unready_for_ritual().is_some() {
         let best = record.best(state, |_, _| true);
         let better = best.is_some_and(|(id, p)| !record.unready(id, p));
