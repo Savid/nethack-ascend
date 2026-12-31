@@ -1043,12 +1043,32 @@ impl State {
     }
 }
 
+impl State {
+    /// Its suits, which no way up is worth the turns for.
+    fn suits(&self) -> Vec<u32> {
+        let suits = self.pack.items.iter().filter(|i| i.slot() == Some(Slot::Suit));
+        suits.map(|i| i.id).collect()
+    }
+
+    /// Whether it has the Amulet and carries light armor for the way up that it has yet to put on: it lifts the Amulet as a worm, with all of that off.
+    pub fn unclad(&self) -> bool {
+        /// Sets of copies that all died of it, after which it goes up as it is.
+        const TRIES: u8 = 3;
+        let due = self.pack.relics().amulet && self.in_gehennom() && self.found.clad < TRIES;
+        due && !self.pressed(1) && !self.bare_parts(&self.suits()).is_empty()
+    }
+}
+
 /// Puts on, from the Book on, what it holds for the parts of it that are bare. Somebody is nearly always near then, and each piece takes a turn or
-/// some: copies do it first, and it goes on as the one that came out of it best. Says whether it did.
+/// some: copies do it first, and it goes on as the one that came out of it best. The first time with the Amulet ([`State::unclad`]) all goes on, whatever
+/// HP that costs short of the last quarter. Says whether it did.
 pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
     const TRIES: usize = 3;
     const WAIT: i64 = 15;
+    /// The same the first time with the Amulet, and what a point is worth then.
+    const SOON: i64 = 3;
+    const FIRST: i64 = 60;
     /// The HP that a point of armor is worth: at AC -6 four blows in five land down there, and at -20 one in two, and each does ten less.
     const POINT: i64 = 6;
     /// The points that the strength of gauntlets of power is worth.
@@ -1062,13 +1082,19 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     }
     let (ac, hp, form, turn) = (s.hero.ac, s.hero.hp, s.hero.form, s.hero.turn);
     let (relics, was) = (s.pack.relics(), s.hero.floats());
+    let first = s.unclad();
+    let (point, wait, coats) = match first {
+        true => (FIRST, SOON, s.suits()),
+        false => (POINT, WAIT, Vec::new()),
+    };
     let from = s.clone();
     let set = g.copies(COPIES, "its armor", move |i, c| {
+        let coats = coats.clone();
         Box::pin(async move {
             c.copy = true;
             super::live::shifted(c, i).await?;
             // Some put on only the first, where the rest would cost a body.
-            let mut left = Vec::new();
+            let mut left = coats;
             for _ in 0..1 + i % 6 {
                 let Some(l) = c.state.bare_parts(&left).first().copied() else {
                     break;
@@ -1091,9 +1117,10 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
         let gain = i64::from(ac - s.hero.ac) + MIGHT * (might(s) - might(&from));
         // A thief or a shock may have had the wand that it teleports by on the Astral Plane, or the one for its bodies.
         let gone = s.robbed_of(&from) / 10;
-        let worth = POINT * gain - i64::from(hp - s.hero.hp) - gone;
+        let worth = point * gain - i64::from(hp - s.hero.hp) - gone;
+        let last = first && s.hero.hp < hp && s.hero.below(25);
         let floats = s.hero.floats() && !was;
-        let whole = !t.died() && s.pack.relics() == relics && s.hero.form == form && gain > 0 && !floats;
+        let whole = !t.died() && s.pack.relics() == relics && s.hero.form == form && gain > 0 && !floats && !last;
         // One that comes out hurt so much would take it all off again.
         if whole && worth > 0 && !s.wanes() {
             Verdict::Worth(worth)
@@ -1107,9 +1134,16 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
         g.replay(best.log).await?;
     }
     if !put || g.state.bare_parts(&[]).is_empty() || g.state.hero.turn == turn {
-        g.state.found.undressed = g.state.hero.turn + WAIT;
+        g.state.found.undressed = g.state.hero.turn + wait;
     }
-    tracing::info!(put, from = ac, ac = g.state.hero.ac, had = hp, hp = g.state.hero.hp, turns = g.state.hero.turn - turn, ?form, text = %g.state.progress().summary, "its armor");
+    if first {
+        g.state.found.clad = match put {
+            true if g.state.bare_parts(&g.state.suits()).is_empty() => u8::MAX,
+            true => g.state.found.clad,
+            false => g.state.found.clad + 1,
+        };
+    }
+    tracing::info!(put, first, from = ac, ac = g.state.hero.ac, had = hp, hp = g.state.hero.hp, turns = g.state.hero.turn - turn, ?form, text = %g.state.progress().summary, "its armor");
     Ok(put)
 }
 

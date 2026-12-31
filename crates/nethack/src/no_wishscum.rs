@@ -385,6 +385,9 @@ pub struct Notes {
     /// Where a body with no hands dropped the light armor that it had on, and what that was.
     #[serde(default)]
     pub shed: Option<(Place, Square, Vec<String>)>,
+    /// How often no copy of it with the Amulet put its light armor on, and more than that once all of it was on.
+    #[serde(default)]
+    pub clad: u8,
     /// How often no copy came back with any of that.
     #[serde(default)]
     pub sought: u8,

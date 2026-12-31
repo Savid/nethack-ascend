@@ -742,6 +742,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
+    // What it carries goes on before the first level up, by a potion too.
+    if g.state.unclad() && Box::pin(loot::don(g)).await? {
+        return Ok(true);
+    }
     if loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
