@@ -3220,6 +3220,64 @@ fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
     assert_eq!(from, [2, 2, 2, 1]);
 }
 
+/// Whoever begins a level lower with the Amulet has to come over that on which so many died. So the highest save has six lives in a row that come no higher
+/// than others did, and then the one below it its turn, though each of them came up one level before it died.
+#[test]
+fn six_lives_in_vain_send_a_climb_back_to_a_lower_save() {
+    let stood = |level, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(1, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached.insert(Goal::Amulet);
+        s.amulet_at = Some(8000);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let saves = [stood(21, 9000), stood(20, 9007)];
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let dies = |id: u32, level| {
+        let mut line = game(stood(level, 9100), 1, 1);
+        line.origin = Origin::Restored {
+            point: PointId(id),
+            after: None,
+        };
+        line.ended = Some(Duration::from_secs(50));
+        Arc::make_mut(&mut line.state).course.tries += 5;
+        line
+    };
+    let begins = |upper: &State, level| {
+        let mut run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), dies(1, level))]),
+            points: BTreeMap::from([(PointId(1), point(&saves[0])), (PointId(2), point(upper))]),
+        };
+        let mut from = Vec::new();
+        for n in 1..=7 {
+            let id = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point.0;
+            from.push(id);
+            run.games.insert(GameId(n + 1), dies(id, level));
+        }
+        from
+    };
+    assert_eq!(begins(&saves[1], 20), [2, 2, 2, 2, 2, 2, 1]);
+    assert_eq!(begins(&saves[1], 19), [2, 2, 2, 2, 2, 2, 1]);
+}
+
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
 /// comes to a Castle made anew. With none it goes on where it stands.
 #[test]

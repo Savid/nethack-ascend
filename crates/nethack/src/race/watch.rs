@@ -124,7 +124,7 @@ pub struct Course {
     wishes: u32,
     /// The depth of that moment, with the Amulet.
     #[serde(default)]
-    kept: Option<i16>,
+    pub kept: Option<i16>,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
