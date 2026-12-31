@@ -178,7 +178,7 @@ impl State {
 
     /// The charges of the wand of polymorph that it spent since `from`, where it was [`sparing`](State::sparing) of them. By the scroll, of eight each,
     /// up to seven of them counted for nothing between two copies.
-    pub fn zapped(&self, from: &State) -> i64 {
+    pub fn charges_spent(&self, from: &State) -> i64 {
         let charges = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
         if from.sparing() {
             (charges(from) - charges(self)).max(0)

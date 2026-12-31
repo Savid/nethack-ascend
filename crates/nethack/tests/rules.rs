@@ -2799,8 +2799,8 @@ fn a_hero_with_few_bodies_counts_each_charge_on_its_way_to_the_amulet() {
         (Branch::Doom, false, 0, 0),
     ] {
         let (from, now) = (holds(branch, amulet, 5, scrolls), holds(branch, amulet, 2, scrolls));
-        assert_eq!(now.zapped(&from), spent, "{branch:?} {amulet} {scrolls}");
-        assert_eq!(from.zapped(&now), 0, "a wand that was filled");
+        assert_eq!(now.charges_spent(&from), spent, "{branch:?} {amulet} {scrolls}");
+        assert_eq!(from.charges_spent(&now), 0, "a wand that was filled");
     }
 }
 
