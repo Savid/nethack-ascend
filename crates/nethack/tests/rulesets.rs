@@ -797,8 +797,9 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
             ..State::default()
         };
         (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.status = Some(Default::default());
         let kind = first.kind;
-        s.pack.items = vec![first, item(2, 'b', Kind::SCR_FIRE, "")];
+        s.pack.items = vec![first, item(2, 'b', Kind::POT_BLINDNESS, "")];
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
         block_on(nethack::no_wishscum::loot::cast(&mut g)).expect("no refusal");
         let world = machine.world.lock().expect("the world");
