@@ -1036,7 +1036,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     const GEARS: u8 = 12;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
-    if Box::pin(coat(g)).await? {
+    if Box::pin(coat(g)).await? || Box::pin(cobble(g)).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -2755,6 +2755,160 @@ async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option
         return Ok(None);
     };
     Ok(goes_on(c, new).await?.then_some(new))
+}
+
+/// The zaps at a magic piece for speed boots that copies try in one game.
+const COBBLES: u8 = 2;
+
+impl State {
+    /// Whether it has the Castle's wand and no speed boots.
+    fn unshod(&self) -> bool {
+        self.gears_up() && !self.pack.holds(Kind::SPEED_BOOTS)
+    }
+
+    /// The magic piece of its armor that a zap may make speed boots of, 28 of 1,000 where of a plain one it is fewer than one, as a zap keeps magic armor
+    /// magic (`zap.c` `poly_obj`): boots first, as they make room for those. Its cloak is for the one that keeps magic off ([`State::coat`]).
+    pub fn leather(&self) -> Option<&Item> {
+        const MAGIC: [&str; 15] = [
+            "kicking boots",
+            "jumping boots",
+            "elven boots",
+            "water walking boots",
+            "fumble boots",
+            "gauntlets of dexterity",
+            "gauntlets of fumbling",
+            "shield of drain resistance",
+            "shield of shock resistance",
+            "helm of brilliance",
+            "helm of caution",
+            "helm of opposite alignment",
+            "helm of telepathy",
+            "dunce cap",
+            "cornuthaum",
+        ];
+        // The looks of magic boots, and those of gloves and shields of which more than half are magic. On its feet speed boots have told their name.
+        const LOOKS: [&str; 12] = [
+            "combat boots",
+            "jungle boots",
+            "hiking boots",
+            "mud boots",
+            "buckled boots",
+            "riding boots",
+            "snow boots",
+            "old gloves",
+            "padded gloves",
+            "riding gloves",
+            "fencing gloves",
+            "wooden shield",
+        ];
+        let magic = |i: &&Item| match i.kind.is_unknown() {
+            true => i.on() && LOOKS.iter().any(|l| i.look == *l || i.name.contains(l)),
+            false => MAGIC.contains(&i.kind.info().name),
+        };
+        let free = |i: &&Item| {
+            let armor = i.kind.class() == Class::Armor && i.artifact.is_none();
+            armor && !i.cursed() && i.letter.is_some() && !i.name.contains("unpaid")
+        };
+        let bound = self.pack.armor(Slot::Boots).is_some_and(Item::cursed);
+        let pieces = self.pack.items.iter().filter(free).filter(magic);
+        let best = pieces.max_by_key(|i| (i.slot() == Some(Slot::Boots), !i.kind.is_unknown(), !i.on(), i.spe));
+        best.filter(|_| self.unshod() && !bound && self.found.cobbled < COBBLES)
+    }
+
+    /// Whether speed boots are worth a wish: it has none, and no zap makes them.
+    pub fn wants_boots(&self) -> bool {
+        self.unshod() && self.leather().is_none()
+    }
+}
+
+/// Makes speed boots of a magic piece of its armor, by one zap: copies zap, and put on what came of it, which tells its name as it goes on. The hero
+/// zaps only as one did that has them on. Says whether it did something.
+pub async fn cobble(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    let s = &g.state;
+    let Some((piece, name)) = s.leather().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    // The last charge is a body, and others are left above what the way to the ritual takes, or the paper that makes them.
+    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
+    // Under a wand's speed they say nothing as they go on (`do_wear.c` `Boots_on`).
+    if g.copy || !spare || !dresses || !free || s.found.hasted > s.hero.turn {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.cobbled += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let had = had.clone();
+        let set = g.copies_from(sets * COPIES, COPIES, "a zap for boots", move |i, c| {
+            let had = had.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shoe(c, i, piece, &had).await
+            })
+        });
+        best = set.best(judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.mars();
+    }
+    let on = g.state.pack.wearing(Kind::SPEED_BOOTS);
+    tracing::info!(%name, made, on, sets, ms, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "speed boots by a zap");
+    Ok(true)
+}
+
+/// One copy's zap at that piece. Says whether it has speed boots on after it.
+async fn shoe(c: &mut Game, i: usize, piece: char, had: &[u32]) -> Result<bool, Halt> {
+    if !takes_off(c, piece).await? {
+        return Ok(false);
+    }
+    // What it writes in the dust comes last, as for any other pile.
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[piece]).await?;
+    if c.state.pack.letter(piece).is_some() {
+        return Ok(false);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else {
+        return Ok(false);
+    };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(false);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let new = |i: &Item| i.slot() == Some(Slot::Boots) && !had.contains(&i.id);
+    let Some(new) = c.state.pack.find(new).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    if let Some(old) = c.state.pack.armor(Slot::Boots).and_then(|i| i.letter)
+        && !takes_off(c, old).await?
+    {
+        return Ok(false);
+    }
+    goes_on(c, new).await?;
+    Ok(c.state.pack.wearing(Kind::SPEED_BOOTS))
 }
 
 /// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
