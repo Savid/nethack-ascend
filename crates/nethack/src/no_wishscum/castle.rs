@@ -1164,6 +1164,16 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
     if grinds && due && shut(c).await? {
         return Ok(());
     }
+    // A boulder on the bridge shuts it, and goes down with all that lies there as that is raised (`dbridge.c` `close_drawbridge`).
+    let blocked = c.state.boulders().contains(&castle.span) && c.state.found.bridge.tune.is_some();
+    if blocked && !c.state.inside(castle) && c.state.gate(castle) == Gate::Open && c.state.plays() {
+        if c.state.hero.at.dist(castle.span) > 1 {
+            return stride(c, castle.at(BANK), "the drawbridge").await;
+        }
+        if shut(c).await? {
+            return Ok(());
+        }
+    }
     if how == How::Run && c.state.gate(castle) != Gate::Broken {
         return run(c, castle, tower).await;
     }

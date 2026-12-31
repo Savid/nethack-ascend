@@ -96,6 +96,8 @@ pub struct Ground {
     pub clear: Vec<Square>,
     /// Those on which some other thing does, or on which a monster stands.
     pub laden: Vec<Square>,
+    /// Those on which a thing lies, a boulder too.
+    pub topped: Vec<Square>,
     /// Whether this is all that is known of it.
     pub whole: bool,
 }
@@ -384,6 +386,9 @@ impl State {
         for run in &row.top {
             for i in run.cell..run.cell + run.length {
                 let at = Square::of_cell(i.into());
+                if run.what != 0 {
+                    g.topped.push(at);
+                }
                 if run.what == i32::from(Kind::BOULDER.0) {
                     g.boulders.push((i.into(), at));
                 } else {

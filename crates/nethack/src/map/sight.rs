@@ -28,6 +28,9 @@ pub(super) const CORRIDOR: u8 = 24;
 /// A way somebody found that this game does not show.
 pub(super) const HIDDEN: Cell = Cell { typ: 14, flags: 0 };
 
+/// The Castle's bridge, let down.
+const LOWERED: Cell = Cell { typ: 34, flags: 0 };
+
 fn secret(t: Terrain) -> bool {
     matches!(t, Terrain::SecretDoor | Terrain::SecretCorridor)
 }
@@ -105,6 +108,20 @@ impl Level {
                 &mut self.sight.changed
             };
             set.insert(i);
+        }
+        // The moat shows nothing that lies in it (`display.h` `covers_objects`), so what shows a thing there is the bridge let down. The game still draws the
+        // water under it to who saw no bare bridge: a boulder lay on one, it passed for broken down, and a Priest stood before it for 53 s.
+        if self.special == "castle" && !g.topped.is_empty() {
+            let spans = self.places("drawbridge");
+            for i in g.topped.iter().filter(|at| spans.contains(at)).map(|at| at.cell()) {
+                if matches!(
+                    self.sight.cells[i].terrain(),
+                    Terrain::Unseen | Terrain::Water | Terrain::Raised
+                ) {
+                    self.sight.cells[i] = LOWERED;
+                    now.push(i as u16);
+                }
+            }
         }
         // A portal goes nowhere, whatever is drawn over it: a vortex on Air had swallowed the hero, and she knew the way no more.
         // Only on Water does it drift with its bubble.
