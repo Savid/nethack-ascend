@@ -4705,6 +4705,17 @@ fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {
     assert_eq!(lich(&NO_WISHSCUM, calm), (false, false), "the other rules never ask");
     let last = |s: &mut State| s.pack.items[0].spe = 1;
     assert_eq!(lich(&NO_WISHSCUM_OWN, last), (false, false));
+    // Before the ritual the last one is for that, if little is left of its own HP.
+    let hides = |hp, near: bool| {
+        let mut s = changer(&NO_WISHSCUM_OWN);
+        (s.hero.form, s.hero.under) = (Some(Form::Lich), Some((hp, 138)));
+        last(&mut s);
+        if !near {
+            calm(&mut s);
+        }
+        s.hides_wounds()
+    };
+    assert!(hides(2, false) && !hides(100, false) && !hides(2, true));
 }
 
 /// A genetic engineer's touch asks who has the ring of polymorph control on, and slime leaves nothing to lose without it.

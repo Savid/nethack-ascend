@@ -1112,6 +1112,25 @@ impl State {
         !crowd && !self.in_branch(Branch::Planes) && !self.pressed(NEAR) && self.may_revert()
     }
 
+    /// Whether a hero of its own body is in another one over less than half of its own HP, has a charge for the way back, be it the last, and nobody near.
+    pub fn hides_wounds(&self) -> bool {
+        const NEAR: u8 = 8;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
+        let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
+        let (hp, most) = self.hero.own_hp();
+        let hurt = borrowed && 2 * hp < most && !ill;
+        shown && hurt && self.bears_change() && !self.pressed(NEAR) && !drowns(self.underfoot())
+    }
+
+    /// Whether it heals before the ritual. Three heroes began that over 10 HP of their own or fewer, and none of them had the Amulet.
+    fn heals_first(&self) -> bool {
+        const TRIES: u8 = 5;
+        let r = self.pack.relics();
+        let there = self.dungeon.vibrating() == Some(self.hero.place) && !self.invoked();
+        there && r.book && r.bell && r.candelabrum && self.found.healed < TRIES && self.hides_wounds()
+    }
+
     /// Whether it puts the ring of polymorph control on for a genetic engineer: his touch asks then what it is to be, and an arch-lich keeps on all that
     /// it wears. A Samurai without magic resistance was made a dragon twice on the way up, his mail, boots and sword gone.
     pub fn braces(&self) -> bool {
@@ -1153,7 +1172,9 @@ async fn brace(g: &mut Game) -> Result<bool, Halt> {
 /// What keeps a hero of its own body alive and in its armor: another body before it dies, its own again once it is calm, and a ring for who would change
 /// it. Made here and not where it is asked for, it takes no room on the stack of what goes on without it. Says whether it did something.
 pub fn keeps_whole(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
-    Box::pin(async move { Ok(rescue(g).await? || ferry(g).await? || revert(g).await? || brace(g).await?) })
+    Box::pin(async move {
+        Ok(rescue(g).await? || ferry(g).await? || heal_first(g).await? || revert(g).await? || brace(g).await?)
+    })
 }
 
 /// Takes another body before a place that its own does not pass ([`State::ferries`]). Says whether it changed.
@@ -1184,6 +1205,19 @@ async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
     turn(g, body).await
 }
 
+/// Is itself again and whole before the ritual, or waits a little for copies that are ([`State::heals_first`]). Says whether it did something.
+async fn heal_first(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.heals_first() {
+        return Ok(false);
+    }
+    g.state.found.healed += 1;
+    refill(g).await?;
+    if !undoes(g, true).await? {
+        g.play(Request::search(20)).await?;
+    }
+    Ok(true)
+}
+
 /// Leaves another body for its own where it is calm, and rests there in copies. Says whether it did. To rest on in the game itself cost a Samurai 72 of 95 HP,
 /// as a crowd came.
 async fn revert(g: &mut Game) -> Result<bool, Halt> {
@@ -1201,6 +1235,10 @@ async fn leaves(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     if g.copy || !g.state.may_revert() {
         return Ok(false);
     }
+    undoes(g, rests).await
+}
+
+async fn undoes(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     g.state.found.bared = Some(g.state.hero.turn);
     let was = g.state.hero.form;
     let done = freely(g, move |g| Box::pin(bares(g, rests))).await?;

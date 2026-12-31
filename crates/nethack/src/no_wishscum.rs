@@ -328,6 +328,9 @@ pub struct Notes {
     /// When no copy that zapped without the ring found a body to live on in.
     #[serde(skip)]
     pub unsaved: Option<i64>,
+    /// How often it tried to heal in its own body before the ritual.
+    #[serde(skip)]
+    pub healed: u8,
     /// When it last tried to free its hand of a cursed thing to dig with.
     #[serde(skip)]
     pub pried: Option<i64>,
