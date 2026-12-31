@@ -511,9 +511,12 @@ pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
     } else {
         now
     };
+    // One that fights in its own body puts the pick away for any weapon.
+    let digs = s.ruleset.own_body && held.is_some_and(|w| w.kind.digs());
+    let now = if digs { 0 } else { now };
     let own = s
         .weapon_now()
-        .filter(|w| free && s.cuts(w) > now)
+        .filter(|w| free && s.cuts(w) > now && held.is_none_or(|h| h.id != w.id))
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;

@@ -4315,3 +4315,53 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     s.ruleset = &NO_WISHSCUM;
     assert_eq!(asks(&s), Some(Kind::RIN_POLYMORPH_CONTROL));
 }
+
+/// A Samurai with Excalibur and a pick-axe went up through Gehennom with the pick-axe in hand, as any of ten levels may be Asmodeus' or Baalzebub's.
+#[test]
+fn a_hero_of_its_own_body_keeps_a_real_weapon() {
+    let state = |ruleset: &'static Ruleset| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.role = Role::Samurai;
+        s.hero.place = Place::new(Branch::Gehennom, 3);
+        s.view.status = Some(Status::default());
+        let excalibur = Item {
+            id: 1,
+            artifact: Some(Artifact::Excalibur),
+            ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+        };
+        let pick = Item {
+            id: 2,
+            worn: Worn::WIELDED,
+            ..item(Kind::PICK_AXE, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![excalibur, pick, item(Kind::GOLD_PIECE, 208, Bless::Uncursed)];
+        s
+    };
+    let holds = |s: &State| s.weapon().map(|i| i.kind);
+    let (today, mut own) = (state(&NO_WISHSCUM), state(&NO_WISHSCUM_OWN));
+    assert_eq!(holds(&today), Some(Kind::PICK_AXE), "the other rules put it away");
+    assert!(!today.fights_with(&today.pack.items[0]) && !today.takes_arms());
+    assert_eq!(holds(&own), Some(Kind::LONG_SWORD));
+    assert!(own.fights_with(&own.pack.items[0]) && !own.fights_with(&own.pack.items[1]));
+    // Nobody is near, and it may dig on.
+    assert!(!own.takes_arms());
+    own.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(own.takes_arms());
+    let dagger = Item {
+        id: 3,
+        ..item(Kind::named("dagger").expect("a kind"), 1, Bless::Uncursed)
+    };
+    let mut poor = own.clone();
+    poor.pack.items[0] = dagger;
+    assert_eq!(holds(&poor), Kind::named("dagger"), "any weapon goes before a pick-axe");
+    // With another one it takes that, and does not lay the better one down.
+    own.pack.items.push(Item {
+        id: 4,
+        ..item(Kind::KATANA, 1, Bless::Uncursed)
+    });
+    assert_eq!(holds(&own), Some(Kind::KATANA));
+    assert!(own.fights_with(&own.pack.items[0]));
+}

@@ -810,6 +810,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
             || loot::plays(i)
             || loot::lasts(i)
             || i.wards()
+            || s.fights_with(i)
             || i.kind.class() == Class::Food && i.weight() <= 60
     };
     let heavy = s

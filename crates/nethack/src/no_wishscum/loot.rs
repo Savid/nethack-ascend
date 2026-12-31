@@ -201,6 +201,11 @@ pub fn blade(role: Role, kind: Kind) -> i64 {
     }
 }
 
+/// Whether it is made to fight with, and not to dig. A pick-axe counts for as much as a dagger, and in the hand for more.
+fn real(i: &Item) -> bool {
+    i.kind.class() == Class::Weapon && !i.kind.digs()
+}
+
 impl State {
     /// The best weapon it holds to fight with.
     pub fn weapon(&self) -> Option<&Item> {
@@ -232,7 +237,50 @@ impl State {
         let due =
             || near("asmodeus", 2, 7, Species::ASMODEUS) && !self.shunned() || near("baalz", 6, 9, Species::BAALZEBUB);
         let angry = || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords));
-        self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry()
+        // One that fights in its own body gives the sword out of its hand where such a lord is known to live or stands in sight, and elsewhere only for
+        // another weapon: a Samurai with none but a pick-axe beside hers went up with that.
+        let lives = |name: &str| {
+            let lair = self.dungeon.special(name);
+            lair.is_some_and(|p| (p.level..=p.level + 1).contains(&self.hero.place.level))
+        };
+        let surely = || lives("asmodeus") || lives("baalz") || self.view.monsters.iter().any(|m| m.is(&lords));
+        let other = || {
+            let sound = |o: &&Item| o.id != i.id && real(o) && !o.cursed() && !o.name.contains("unpaid");
+            self.pack.items.iter().filter(sound).any(|o| self.cuts(o) > 1)
+        };
+        let gives = || !self.ruleset.own_body || surely() || other();
+        self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry() && gives()
+    }
+
+    /// Whether this is the weapon that a hero of its own body fights with, in its hand or laid by for a lord of demons: it lays that down for no weight.
+    pub fn fights_with(&self, i: &Item) -> bool {
+        let cuts = |o: &Item| {
+            if o.cursed() && !o.worn.has(Worn::WIELDED) {
+                0
+            } else {
+                self.cuts(o)
+            }
+        };
+        let mine = cuts(i);
+        let sound = real(i) && !i.name.contains("unpaid") && mine > 1;
+        self.ruleset.own_body
+            && !self.martial()
+            && sound
+            && self
+                .pack
+                .items
+                .iter()
+                .all(|o| o.id == i.id || !real(o) || cuts(o) <= mine)
+    }
+
+    /// Whether a hero of its own body is to take its weapon in hand: somebody is near, or it is on its way up with the Amulet. In between a pick-axe may stay
+    /// there, which each dig takes up again.
+    pub fn takes_arms(&self) -> bool {
+        const NEAR: u8 = 5;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let climbs = self.pack.relics().amulet && !self.in_branch(Branch::Planes);
+        let own = self.ruleset.own_body && self.hero.form.is_none() && !self.hero.polymorphed;
+        shown && own && (climbs || self.pressed(NEAR))
     }
 
     /// Whether Asmodeus is gone from his lair. He stands beside its stairs down (`asmodeus.lua`), and comes to the Amulet wherever it is on his level
@@ -255,8 +303,13 @@ impl State {
         let fit =
             |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i) && !self.provokes(i);
         let own = self.pack.items.iter().filter(fit);
-        own.filter(|i| !(one && i.kind.two_handed()))
-            .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+        own.filter(|i| !(one && i.kind.two_handed())).max_by_key(|i| {
+            (
+                self.ruleset.own_body && real(i) && self.cuts(i) > 1,
+                self.cuts(i),
+                i.worn.has(Worn::WIELDED),
+            )
+        })
     }
 
     /// Whether a light shield of its own keeps both its hands from one weapon: from the Castle's wand on it strikes in bodies that need none.
@@ -2236,7 +2289,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             Class::Food if meals(i) => true,
             Class::Food | Class::Potion if crushed => true,
             // Its own weapon, laid by for the pick-axe.
-            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) || s.fights_with(i) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
             Class::Armor if i.slot().is_some_and(|slot| s.pack.armor(slot).is_none()) => {
                 s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened

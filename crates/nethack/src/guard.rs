@@ -661,7 +661,8 @@ pub fn kept(s: &State, i: &Item) -> bool {
     let lizard = i.kind == K::CORPSE && i.of.is_some_and(|c| c.info().names[0] == s.unstoner());
     let armed = i.worn.has(Worn::WIELDED) && i.kind.class() == Class::Weapon;
     // Spent on purpose once their legs are done.
-    !s.is_done_with(i) && (relic || lizard || armed || i.artifact.is_some_and(|a| a != Artifact::Other) || listed)
+    !s.is_done_with(i)
+        && (relic || lizard || armed || s.fights_with(i) || i.artifact.is_some_and(|a| a != Artifact::Other) || listed)
 }
 
 fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refusal> {

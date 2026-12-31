@@ -614,6 +614,17 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if Box::pin(shape::rescue(g)).await? {
         return Ok(());
     }
+    if !g.copy && g.state.takes_arms() {
+        // It goes on as before where the game or a rule keeps the other thing in its hand.
+        match flee::ready(g).await {
+            Err(Halt::Refused(_)) => {}
+            armed => {
+                if armed? {
+                    return Ok(());
+                }
+            }
+        }
+    }
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
         return Ok(());
     }
