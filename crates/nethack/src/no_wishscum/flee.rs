@@ -13,7 +13,7 @@ use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger};
 
 /// How far the stairs may be.
@@ -454,17 +454,28 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     if s.pressed(6) { ready(g).await } else { Ok(false) }
 }
 
-/// Sees in a copy whether the weapon that it would take in hand next sticks to that, and counts that one as cursed. Twelve heroes of 104 had such a one
-/// in hand, that kept them from digging with what they carried.
+impl State {
+    /// Whether it doesn't know if a weapon would stick to its hand: neither its name nor a copy that held it has told.
+    pub fn unproven(&self, i: &Item) -> bool {
+        let told = ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+        !told && !self.found.plain.contains(&i.id)
+    }
+}
+
+/// Sees in a copy whether the weapon that it would take in hand next sticks to that, or else the bow, and counts that one as cursed. Twelve heroes of 104
+/// had such a one in hand, that kept them from digging with what they carried.
 pub async fn prove(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let free = shown && held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed;
     let now = held.map_or(0, |w| s.cuts(w));
-    let told = |i: &Item| ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
-    let new = |i: &&Item| !g.copy && free && s.cuts(i) > now && !told(i) && !s.found.plain.contains(&i.id);
-    let Some((id, l)) = s.weapon().filter(new).and_then(|i| Some((i.id, i.letter?))) else {
+    let new = |i: &&Item| !g.copy && free && !i.worn.has(Worn::WIELDED) && s.unproven(i);
+    let next = s.weapon().filter(|i| s.cuts(i) > now).filter(new);
+    let Some((id, l)) = next
+        .or_else(|| s.bow().filter(new))
+        .and_then(|i| Some((i.id, i.letter?)))
+    else {
         return Ok(());
     };
     let mut sticks = false;

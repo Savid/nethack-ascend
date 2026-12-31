@@ -102,6 +102,12 @@ impl State {
         lined.filter(|(d, far)| clear(*d, *far)).min_by_key(|(_, far)| *far)
     }
 
+    /// The bow it would shoot with, by all it knows.
+    pub fn bow(&self) -> Option<&Item> {
+        let fit = |b: &Item| bends(b.kind) && !b.cursed() && !b.name.contains("unpaid") && self.shoots(b.kind);
+        self.pack.find(fit)
+    }
+
     fn shots(&self, far: u8) -> Vec<Shot> {
         let mut all: Vec<Shot> = self.casts(&HARM).into_iter().map(Shot::Spell).collect();
         if self.hero.polymorphed {
@@ -109,7 +115,8 @@ impl State {
         }
         let items = || self.pack.items.iter().filter(|i| !i.name.contains("unpaid"));
         let held = self.pack.wielded();
-        let bow = items().find(|b| bends(b.kind) && !b.cursed() && self.shoots(b.kind));
+        // One that nobody has tried may be cursed: a Knight took a crossbow in hand for four bolts, and could not use his pick-axe for six minutes.
+        let bow = self.bow().filter(|b| b.worn.has(Worn::WIELDED) || !self.unproven(b));
         // To take the bow in hand and lay it down again costs a turn each.
         let draws =
             far > 2 || self.hero.role == Role::Ranger || self.edge() == 0 || held.is_some_and(|w| bends(w.kind));
