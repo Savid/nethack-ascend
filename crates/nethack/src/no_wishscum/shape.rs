@@ -27,6 +27,8 @@ const BLIND: usize = 4;
 const BURSTS: u8 = 7;
 /// Charges it keeps for when it is in need: one becomes the mind flayer that wakes the Wizard.
 const KEPT: u32 = 2;
+/// The charges that the Planes are worth: what those that came to the Astral Plane spent on the way over the others.
+const BODIES: i16 = 3;
 /// Sickness does nothing to this one, and to become it ends one that is there already.
 const CURED: &str = "ghoul";
 /// What burns off slime.
@@ -252,6 +254,16 @@ impl State {
             self.chooses() || self.pile() > 1
         };
         bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
+    }
+
+    /// Whether its last charges are for the Planes: out of Gehennom the ring gives it its bodies, or it goes on in its own. Of 49 climbs that came to Earth 16
+    /// of 21 with a body in hand stood on the Astral Plane within six minutes, and four of 28 with none; and the levels above the Castle went by no
+    /// faster with charges in the wand than without. Medusa's sea takes wings, and the stairs below her a body of stone.
+    pub fn keeps_for_planes(&self) -> bool {
+        let climbs = self.pack.relics().amulet && self.in_branch(Branch::Doom) && self.depth() > 1;
+        let hers = climb::by_medusa(self) || climb::stares(self);
+        let few = (1..=u32::from(BODIES.unsigned_abs())).contains(&self.pack.charges(Kind::WAN_POLYMORPH));
+        self.ruleset.finds_gear && climbs && few && !hers && self.morphs()
     }
 
     /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
@@ -763,7 +775,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     let pressed = g.state.pressed(2);
-    if pressed && g.state.shifter().is_some() {
+    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_planes() {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
@@ -1101,7 +1113,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
-    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes || s.keeps_for_planes();
     if !bound && hands && !g.copy && molt(g, form).await? {
         return Ok(true);
     }
@@ -2611,6 +2623,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
     // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
+        // Copies read it, and none is played whose wand bursts.
+        true if climb::soaked_there(s) => BODIES,
         true if s.depth() <= 1 => FEW,
         true if valley => 1,
         true => 0,
