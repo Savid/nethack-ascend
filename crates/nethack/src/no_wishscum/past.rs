@@ -21,7 +21,7 @@ use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{SLIM, back, beside, mend, take_stairs, walk};
+use crate::moves::{SLIM, back, beside, heal, mend, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -802,6 +802,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if veils(g).await? {
+        return Ok(true);
+    }
+    // A Samurai fought on in sets of copies from 143 HP down to 26 of 250, a turn or two each, with five of these in his pack: the turn it takes counted
+    // against each copy that drank.
+    const DRINKS: i32 = 40;
+    let s = &g.state;
+    if s.hero.below(DRINKS) && s.renews() && s.pressed(3) && !s.view.engulfed {
+        heal(g).await?;
+        tracing::info!(text = %g.state.progress().summary, "a drink on the way up");
         return Ok(true);
     }
     let s = &g.state;
