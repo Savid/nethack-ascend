@@ -25,7 +25,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout, scout_alive};
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, Sighting, State};
 use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
@@ -1185,6 +1185,30 @@ pub fn looms(s: &State) -> Option<Place> {
     above(s).or_else(|| (s.ruleset.finds_gear && s.in_gehennom() && may && lives).then_some(place))
 }
 
+/// Slays the lord of demons that is on the level right above, at `depth`, where the Wizard is to be woken: while one is about nobody else teleports there
+/// (`teleport.c` `noteleport_level`), so that he comes to no hero. A Barbarian came up beside Yeenoghu 26 times on the way to him, and 54 of its 145
+/// lives ended by that one. Once in a life, from the stairs below. Says whether it did something.
+pub async fn unwards(g: &mut Game, depth: i16) -> Result<bool, Halt> {
+    let here = g.state.hero.place;
+    if g.state.found.lorded == Some((here, false)) || !warded(&g.state, depth) {
+        return Ok(false);
+    }
+    g.state.found.lorded = Some((here, true));
+    let went = through(g).await?;
+    if !went {
+        g.state.found.lorded = Some((here, false));
+    }
+    Ok(went)
+}
+
+/// Whether the hero saw one that is hostile and lives on the level right above it, at `depth`.
+pub fn warded(s: &State, depth: i16) -> bool {
+    let above = Place::new(s.hero.place.branch, s.hero.place.level.saturating_sub(1));
+    let there = |l: &Sighting| LORDS.contains(&l.species) && l.at.place == above && !l.peaceful;
+    let lives = |l: &Sighting| s.killed(l.species).is_none();
+    s.dungeon.depth(above) == depth && s.alters() && s.sighted.iter().any(|l| there(l) && lives(l))
+}
+
 /// Over a demon lord's level at one go, from the calm of the one below: he is beside whoever holds the Amulet in a turn or two, and heroes that
 /// went on up there as the best of their copies were dead beside Orcus in 900 lines. Says whether it is past him, or on its way to the stairs.
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
@@ -1218,10 +1242,12 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         return Ok(g.state.hero.turn > turn);
     }
     let here = s.hero.place;
+    // On its way to the Wizard it wants him dead, and nothing further up.
+    let climbs = s.pack.relics().amulet;
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
-        if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
+        if climbs && t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
             let bodies = i64::from(s.remakes()) + 4 * i64::from(s.fills());
             // With its last charge gone a dragon is one for some 750 turns, and the lairs above have walls that it does not get through.
             let bound = if s.hero.form == Some(Form::Dragon) && !s.alters() {
@@ -1233,7 +1259,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
         let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
-        let back = s.hero.place == here && hale && s.pack.relics().amulet;
+        let there = s.hero.place == here || !climbs && s.hero.place == above;
+        let back = there && hale && (s.pack.relics().amulet || !climbs);
         if t.out.is_ok() && !t.died() && slain && back {
             // Whoever stood beside it up there came down with it.
             let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
@@ -1264,7 +1291,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 c.state.found.lorded = Some((here, false));
                 // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
-                let stony = i % 8 > 4 || i % 4 == 3;
+                let stony = i % 8 > 4 || i % 4 == 3 || !climbs && i % 4 > 0;
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
                 const WRESTS: usize = 30;
                 let empty = !c.state.alters();
@@ -1305,7 +1332,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     // With him gone it can teleport up there, once it has hands again. What else is by the stairs is left for that.
                     c.state.found.dares = true;
                     // Where he fell some wait for the end of that body, and flit on as a tengu.
-                    if stony && i % 16 > 10 && c.state.alters() {
+                    if climbs && stony && i % 16 > 10 && c.state.alters() {
                         for _ in 0..12 {
                             if c.state.hero.form.is_none() {
                                 break;
@@ -1324,6 +1351,9 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                         if c.state.hero.place == here {
                             return Ok(());
                         }
+                    }
+                    if !climbs {
+                        return Ok(());
                     }
                 }
                 let mut t = Trail::of(c, i);

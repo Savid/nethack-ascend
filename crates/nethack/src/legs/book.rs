@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::data::{Kind, Species};
 use crate::fight::duel;
 use crate::geom::{Branch, Place, Spot, Square};
+use crate::legs::climb;
 use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
 use crate::legs::{Holder, pursue, sought};
 use crate::look;
@@ -14,6 +15,7 @@ use crate::map::{Level, Terrain, published};
 use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
 use crate::no_wishscum::{shape, trap, trek};
 use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
 use crate::state::{Form, Item, Sighting, State};
 use crate::text::Said;
 
@@ -178,6 +180,14 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         g.state.found.vain.remove(TOWER);
         return Err(Stop::Alone.into());
     };
+    // A dragon that slew him has no hands for a wand, and waits for its own body.
+    if g.state.hero.form == Some(Form::Dragon) && !g.state.morphs() && !g.state.pressed(5) && !g.state.view.engulfed {
+        g.play(Request::search(20)).await?;
+        return Err(Stop::Alone.into());
+    }
+    if climb::unwards(g, depth).await? {
+        return Err(Stop::Alone.into());
+    }
     if depth != here {
         walk_to(g, depth).await?;
         // On his level it goes on with this. It took to a duel with nobody there, and spent the charges that wake him and swallow him.
