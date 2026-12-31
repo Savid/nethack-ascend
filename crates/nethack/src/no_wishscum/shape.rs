@@ -1167,10 +1167,16 @@ impl State {
         self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH)
     }
 
+    /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that.
+    pub fn may_ask(&self) -> Option<&'static str> {
+        let worn = self.ruleset.finds_gear && self.found.waits == 0 && self.pack.wearing(Kind::RIN_POLYMORPH);
+        worn.then_some(BECOMES)
+    }
+
     /// What it says to a ring of polymorph that it could not take off, and that changes it while it does something else.
     pub fn becomes(&self) -> Option<Request> {
         let asked = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
-        let worn = self.ruleset.finds_gear && self.found.waits == 0 && self.pack.wearing(Kind::RIN_POLYMORPH);
+        let worn = self.may_ask().is_some();
         let amulet = self.pack.relics().amulet;
         let planes = amulet && (self.in_branch(Branch::Planes) || self.depth() == 1);
         // A whole one of the kind that it is in, which it chose for where it is.
