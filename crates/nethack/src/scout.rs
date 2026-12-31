@@ -194,7 +194,7 @@ impl Trail {
                 dice::fidget(g, self.waits.into()).await?;
             } else {
                 let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
-                g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
+                g.play(lines.unwrap_or_else(|| Request::after((self.waits - 1) % dice::WAITS as u16, WAIT)))
                     .await?;
             }
         }
