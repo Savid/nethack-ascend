@@ -1177,8 +1177,7 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
             Some((13, 700)),
             false,
         ),
-        (wand(8), None, &below[..1], None, true),
-        (wand(4), None, &below[..1], None, false),
+        (wand(8), None, &below[..1], None, false),
     ] {
         let mut s = State {
             ruleset: &NO_WISHSCUM,

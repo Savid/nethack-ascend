@@ -1803,6 +1803,78 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
+#[test]
+fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
+    let on = |id, name: &str, spe| Item {
+        id,
+        spe,
+        worn: Worn::ARMOR,
+        ..item(Kind::named(name).expect("a kind"), 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    s.hero.ac = -20;
+    s.pack.items = vec![
+        on(2, "splint mail", 2),
+        on(3, "helmet", 0),
+        on(4, "leather gloves", 0),
+        on(5, "low boots", 0),
+        on(6, "oilskin cloak", 0),
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+    ];
+    assert_eq!(s.lacking(), [Slot::Shield]);
+    assert!(s.cloth().is_none(), "each body is a charge");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!(s.cloth().map(|i| i.id), Some(2));
+    s.hero.ac = -3;
+    assert!(s.cloth().is_none(), "it would stand there as one robbed of its armor");
+    s.hero.ac = -20;
+    s.pack.items.push(on(7, "small shield", 0));
+    assert!(s.cloth().is_none(), "no part is bare");
+}
+
+/// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
+#[test]
+fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let helm = |spe| Item {
+        spe,
+        worn: Worn::ARMOR,
+        ..item(Kind::named("helmet").expect("a kind"), 1, Bless::Uncursed)
+    };
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![wand(5), item(Kind::SCR_CHARGING, 6, Bless::Uncursed), helm(0)];
+    assert_eq!((s.body_floor(), s.spare_fills()), (24, 1), "one low piece");
+    s.pack.items.extend([helm(2), helm(2), helm(2)]);
+    assert_eq!(s.spare_fills(), 3, "28 bodies stay");
+    s.pack.items[0] = wand(8);
+    assert_eq!(
+        s.spare_fills(),
+        3,
+        "and with three charges more 31, as two scrolls would leave 23"
+    );
+    s.pack.items[0] = wand(9);
+    assert_eq!(s.spare_fills(), 4);
+    s.pack.items[1].count = 2;
+    assert_eq!((s.affords(), s.spare_fills()), (true, 0));
+    s.pack.items[0] = wand(8);
+    assert!(!s.affords(), "a zap would leave it 23");
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!((s.body_floor(), s.affords()), (13, true));
+}
+
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
 #[test]
 fn a_helm_of_opposite_alignment_shuts_the_quest() {
@@ -1912,6 +1984,10 @@ fn ink_goes_into_the_armor_before_the_valley() {
             worn: Worn(4),
             spe: 3,
             ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+        Item {
+            spe: 14,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
         },
     ];
     assert!(!s.inks_armor(), "nothing to write on");
@@ -3677,6 +3753,10 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         },
     ];
     assert_eq!((s.frail(), s.tempers()), (2, true));
+    // Points come first: the pieces under +3 take five of six.
+    s.pack.items.push(item(Kind::SCR_ENCHANT_ARMOR, 6, Bless::Uncursed));
+    assert_eq!((s.low_pieces(), s.spare_scrolls()), (5, 1));
+    s.pack.items.pop();
     // A scroll that confuses does nothing to a man in his own body.
     s.hero.form = None;
     assert!(!s.tempers());

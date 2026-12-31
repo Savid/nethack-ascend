@@ -29,6 +29,8 @@ use crate::text::Conditions;
 const LEAST: u32 = 2;
 /// What it brings each piece of its armor to before the Valley: at five the next goes up in smoke four times in five.
 const BEST: i16 = 5;
+/// The charges that a scroll gives a wand of polymorph, or nearly.
+const EACH_FILL: u32 = 8;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
@@ -274,12 +276,46 @@ impl State {
         self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
     }
 
-    /// Whether it has bodies enough to zap at its paper for anything but more of them. Those that made none of it armor came to the Valley with 21 in the
-    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least.
-    fn affords(&self) -> bool {
-        const KEPT: u32 = 16;
-        const FILL: u32 = 6;
-        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+    /// The bodies, a charge each and eight for a scroll that charges, that armor leaves it. Of 527 heroes in the Valley 246 of the 325 with 21 or more
+    /// took the Amulet, and 45 of the 95 with 12 or fewer. At the Book it was 233 of 258 with 13 or more, and 103 of 174 with fewer, with both rings of
+    /// polymorph as well as without. The way to the Bell takes eight, and the one from there to the Valley a few.
+    pub fn body_floor(&self) -> u32 {
+        const QUEST: u32 = 29;
+        const CASTLE: u32 = 24;
+        const VALLEY: u32 = 21;
+        const BOOK: u32 = 13;
+        match () {
+            () if self.pack.relics().book => BOOK,
+            () if self.in_gehennom() => VALLEY,
+            () if self.lacks_bell() => QUEST,
+            () => CASTLE,
+        }
+    }
+
+    /// Whether one more zap leaves it those: only then is its paper for anything but more of them.
+    pub fn affords(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        self.fills() > 0 && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
+    }
+
+    /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
+    pub fn low_pieces(&self) -> u32 {
+        const LOW: i16 = 3;
+        let low = |i: &&Item| i.on() && loot::clings(i) && i.spe < LOW;
+        self.pack.items.iter().filter(low).count() as u32
+    }
+
+    /// The scrolls of charging that are paper for those pieces, till the ritual: what is left over once a zap has left it its bodies.
+    pub fn spare_fills(&self) -> u32 {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        if charges == 0 || !self.reached.contains(&Goal::Wand) || self.invoked() {
+            return 0;
+        }
+        let kept = (self.body_floor() + 1)
+            .saturating_sub(charges)
+            .div_ceil(EACH_FILL)
+            .max(1);
+        self.fills().saturating_sub(kept).min(self.low_pieces())
     }
 
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
@@ -1091,12 +1127,27 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
                     whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
                 // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
                 let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
-                spare && leaps && (s.sets_out() || s.in_gehennom())
+                spare && leaps && s.affords() && (s.sets_out() || s.in_gehennom())
             }
         }
         false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
     };
-    if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
+    let few = known || s.in_shop() || s.found.plated >= GEARS;
+    if g.copy || few || s.shifter().is_none() || !s.brews() {
+        return Ok(false);
+    }
+    // Where no paper is left for it, scrolls of charging are that.
+    let fills = s.spare_fills();
+    let there = if gears {
+        s.sets_out() || s.in_branch(Branch::Quest)
+    } else {
+        s.in_gehennom()
+    };
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    if armed && !(due && able) && fills > 0 && whole && there && !way && !s.pressed(2) {
+        return change(g, Item::charges, fills, Kind::SCR_ENCHANT_ARMOR).await;
+    }
+    if !due || !able {
         return Ok(false);
     }
     if !armed {
@@ -1121,8 +1172,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     if armed && !gears && n < LEAST {
         return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
     }
-    // One of them becomes the scroll that confuses.
-    let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
+    // One of them becomes the scroll that confuses, where each piece under +3 has one besides.
+    let daze = u32::from(hardens && n > LEAST.max(s.low_pieces()) && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
     change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
 }
 
@@ -1135,7 +1186,7 @@ impl State {
         let short = |i: &Item| i.on() && loot::clings(i) && i.spe < BEST;
         let unread = |i: &Item| i.kind == KIND && !i.cursed();
         let kept = self.leap_sheets() + LEAST.saturating_sub(self.fills());
-        let due = self.gears_up() && bound && self.inks(KIND) && self.pile() > kept;
+        let due = self.gears_up() && bound && self.affords() && self.inks(KIND) && self.pile() > kept;
         due && self.pack.items.iter().any(short) && !self.pack.items.iter().any(unread)
     }
 }
@@ -1171,7 +1222,7 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
     // The last charge is a body, and in its own it takes one more to read.
     let reader = u32::from(s.hero.form.is_none() && !s.morphs());
     let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
-    let spare = spare && (!s.gears_up() || s.affords());
+    let spare = spare && (s.invoked() || s.affords());
     if !spare || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
@@ -2650,8 +2701,9 @@ pub async fn coat(g: &mut Game) -> Result<bool, Halt> {
     let Some((coat, name)) = s.coat().and_then(|i| Some((i.letter?, i.name.clone()))) else {
         return Ok(false);
     };
-    // The last charge is a body.
+    // The last charge is a body. At the Castle's wand the paper is there still that makes it more of them.
     let spare = s.shifter().is_some() && (s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges());
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
     let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
     let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
     if g.copy || !spare || !dresses || !free || s.found.coats >= TRIES {
@@ -2756,6 +2808,127 @@ async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option
         return Ok(None);
     };
     Ok(goes_on(c, new).await?.then_some(new))
+}
+
+impl State {
+    /// The armor that it can spare for a part it has nothing for, once both rings are its bodies: a second piece for a part, or its suit, which the next xorn
+    /// bursts and no hero has had on past the Sanctum. The best enchanted, as what a zap makes of it is enchanted as well.
+    pub fn cloth(&self) -> Option<&Item> {
+        if !self.gears_up() || !self.morphs() || self.lacking().is_empty() {
+            return None;
+        }
+        let items = || self.pack.items.iter();
+        let bound = self.pack.armor(Slot::Cloak).is_some_and(Item::cursed);
+        let spare = |i: &&Item| {
+            let slot = i.slot();
+            let twin = !i.on() && items().any(|o| o.id != i.id && o.slot() == slot && o.on() && loot::clings(o));
+            // Without it no life of one that stands so well counts as robbed.
+            let suit = slot == Some(Slot::Suit) && (!i.on() || !bound && self.hero.ac + i.ac() <= 0);
+            let dear = i.kind.is_unknown() || i.name.contains("dragon") || i.shields_magic() || i.artifact.is_some();
+            i.kind.class() == Class::Armor && !i.cursed() && !i.name.contains("unpaid") && !dear && (twin || suit)
+        };
+        items().filter(spare).max_by_key(|i| (i.spe, !i.on()))
+    }
+}
+
+/// Makes a piece of light armor for a bare part out of armor that it can spare, by one zap: armor becomes armor of any part and keeps its enchantment
+/// (`zap.c` `poly_obj`). Of 28 heroes that came up out of the Sanctum 13 had no shield. A light one is some 15 in 1,000 of plain armor, so copies zap and put
+/// on what came of it, and the hero zaps only as one did that has it on. Says whether it did something.
+pub async fn recast(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 3;
+    let s = &g.state;
+    let Some((piece, name)) = s.cloth().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    let spare = s.shifter().is_some() && s.affords();
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(3) && !s.in_shop() && !s.hero.below(40);
+    if g.copy || !spare || !dresses || !free || s.found.recasts >= TRIES {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.recasts += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let bare = g.state.lacking();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let judge = |t: &Tried<Option<char>>| match t.out {
+        Ok(Some(_)) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let (had, bare) = (had.clone(), bare.clone());
+        let set = g.copies_from(sets * COPIES, COPIES, "another piece of armor", move |i, c| {
+            let (had, bare) = (had.clone(), bare.clone());
+            Box::pin(async move {
+                c.copy = true;
+                refit(c, i, piece, &had, &bare).await
+            })
+        });
+        best = set.best(judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.mars();
+    }
+    let left = g.state.lacking();
+    tracing::info!(%name, made, sets, ms, ?bare, ?left, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a piece for a bare part");
+    Ok(true)
+}
+
+/// One copy's zap at that piece, and the letter of what it has on a bare part after it.
+async fn refit(c: &mut Game, i: usize, piece: char, had: &[u32], bare: &[Slot]) -> Result<Option<char>, Halt> {
+    let cloak = c.state.pack.armor(Slot::Cloak).and_then(|i| i.letter);
+    let suit = c.state.pack.letter(piece).is_some_and(Item::on);
+    let over = cloak.filter(|_| suit);
+    if let Some(l) = over
+        && !takes_off(c, l).await?
+    {
+        return Ok(None);
+    }
+    if !takes_off(c, piece).await? {
+        return Ok(None);
+    }
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[piece]).await?;
+    if c.state.pack.letter(piece).is_some() {
+        return Ok(None);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let fits = |i: &Item| {
+        let part = i.slot().is_some_and(|s| bare.contains(&s));
+        part && !had.contains(&i.id) && loot::clings(i) && !i.cursed()
+    };
+    let Some((new, slot)) = c.state.pack.find(fits).and_then(|i| Some((i.letter?, i.slot()))) else {
+        return Ok(None);
+    };
+    if slot == Some(Slot::Shield) && c.state.pack.wielded().is_some_and(|w| w.kind.two_handed()) {
+        c.keys(r"w-\e").await?;
+    }
+    goes_on(c, new).await?;
+    if let Some(l) = over {
+        goes_on(c, l).await?;
+    }
+    let worn = |l: char| c.state.pack.letter(l).is_some_and(|i| i.on() && !loot::hampers(i));
+    Ok((worn(new) && over.is_none_or(worn)).then_some(new))
 }
 
 /// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
