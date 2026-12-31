@@ -365,6 +365,26 @@ fn holy_water_cures_a_chaotic_hero_too() {
     }
 }
 
+/// A cursed scroll of remove curse says the same as any, and lifts nothing. What the hero read before it tells nothing of this one.
+#[test]
+fn a_cursed_scroll_lifts_no_curse() {
+    let helps = r#"[5,"You feel like someone is helping you."]"#;
+    let gone = r#"[5,"The scroll disintegrates."]"#;
+    let mut s = State::default();
+    let mut scroll = item(Kind::SCR_REMOVE_CURSE, 3, Bless::Uncursed);
+    scroll.letter = Some('r');
+    let mut bell = item(Kind::BELL_OF_OPENING, 1, Bless::Cursed);
+    (bell.id, bell.letter, bell.worn) = (2, Some('b'), Worn::AMULET);
+    s.pack.items = vec![scroll, bell];
+    let mut reads = |turn: i64, said: &str| {
+        s.does(&Request::keys("rr").json());
+        s.take(view(turn, &format!(r#""said":[{said}]"#)));
+        s.pack.items[1].bless
+    };
+    assert_eq!(reads(5, &format!("{helps},{gone}")), Bless::Cursed);
+    assert_eq!(reads(6, helps), Bless::Uncursed);
+}
+
 /// The climb rests on cursed potions, and no row says that what was wished for is cursed. One wish's answer was lost, its potions
 /// were taken for sound, and the next move was to drink them.
 #[test]
