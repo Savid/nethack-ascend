@@ -1659,7 +1659,8 @@ fn a_save_where_lines_die_at_once_is_left() {
         ..item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed)
     });
     let race = race(&NO_WISHSCUM);
-    for (lasts, leaves) in [(1, true), (60, false)] {
+    // The copies are many on a fast machine, and a life of two seconds is as short for them.
+    for (lasts, copies, leaves) in [(1, 0, true), (2, 900, true), (60, 0, false)] {
         let mut run = Archive {
             now: Duration::from_secs(600),
             dice: 0,
@@ -1671,6 +1672,7 @@ fn a_save_where_lines_die_at_once_is_left() {
         let mut from = Vec::new();
         for n in 1..=20 {
             let mut line = game(late.clone(), 1, 1);
+            Arc::make_mut(&mut line.state).course.tries += copies;
             line.origin = Origin::Restored {
                 point: PointId(2),
                 after: None,
@@ -1684,7 +1686,11 @@ fn a_save_where_lines_die_at_once_is_left() {
             from.push(race.restore(&run, GameId(n)).expect("a save").point);
         }
         assert_eq!(from[0], PointId(2));
-        assert_eq!(from[19] == PointId(1), leaves, "{lasts} s each: {from:?}");
+        assert_eq!(
+            from[19] == PointId(1),
+            leaves,
+            "{lasts} s and {copies} copies each: {from:?}"
+        );
     }
 }
 
