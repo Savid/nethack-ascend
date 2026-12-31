@@ -503,7 +503,16 @@ pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
-    let own = s.weapon().filter(|w| free && s.cuts(w) > now).and_then(|i| i.letter);
+    // Iron makes two of a pudding.
+    let now = if s.by_pudding() && held.is_some_and(Item::iron) {
+        0
+    } else {
+        now
+    };
+    let own = s
+        .weapon_now()
+        .filter(|w| free && s.cuts(w) > now)
+        .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;
     Ok(g.state.pack.wielded().is_some_and(|w| w.letter == Some(l)))

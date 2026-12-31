@@ -376,7 +376,7 @@ pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt>
         return Err(Stop::Stuck("a floating eye".to_owned()).into());
     }
     // The pick it dug with is no weapon.
-    if let Some(Chore::Wield(sword)) = g.state.arms() {
+    if let Some(Chore::Wield(sword)) = g.state.arms().filter(|_| !g.state.by_pudding()) {
         g.keys(format!("w{sword}")).await?;
     }
     // The reader strikes no blow at or under the HP it is to stop at.

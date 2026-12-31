@@ -4,7 +4,7 @@ use crate::data::Species;
 use crate::geom::{Branch, Dir, Square};
 use crate::map::route::{Reach, Way};
 use crate::proto::reply::{Monster, Mood};
-use crate::state::{Prop, State};
+use crate::state::{Form, Item, Prop, State};
 use crate::text::Conditions;
 
 /// A death ray, a sleep ray or a dig reaches so far.
@@ -204,6 +204,36 @@ impl State {
     pub fn gazes(&self, dir: Dir) -> bool {
         let at = self.hero.at.step(dir, 1);
         at.is_some_and(|at| self.gazers().contains(&at))
+    }
+
+    /// Whether a pudding stands there, of the two that a blow with iron makes two of (`uhitm.c` `hmon_hitmon_splitmon`). A Ranger with a pick-axe for a
+    /// weapon came among five of them, had twenty about him, and lost thirteen lives and his mail to them.
+    pub fn pudding(&self, at: Square) -> bool {
+        const BOTH: [Species; 2] = [Species::BLACK_PUDDING, Species::BROWN_PUDDING];
+        self.ruleset.finds_gear && self.monster_at(at).is_some_and(|m| m.is(&BOTH))
+    }
+
+    /// Whether one is beside the hero.
+    pub fn by_pudding(&self) -> bool {
+        self.hero.at.around().any(|(_, q)| self.pudding(q))
+    }
+
+    /// Whether what it has in hand would split the pudding there. What has no hands strikes with none.
+    fn splits(&self, at: Square) -> bool {
+        let hands = self.hero.form.is_none_or(Form::hands);
+        hands && self.pudding(at) && self.pack.wielded().is_some_and(Item::iron)
+    }
+
+    /// Whether it lays down what it has in hand before it strikes there.
+    pub fn bares_hand(&self, dir: Dir) -> bool {
+        let at = self.hero.at.step(dir, 1);
+        at.is_some_and(|at| self.splits(at)) && !self.pack.wielded().is_some_and(Item::cursed)
+    }
+
+    /// Whether it does best to walk away from the pudding there, which is slower than a hero: it has iron in hand, or nothing at all in its own body.
+    pub fn leaves_pudding(&self, at: Square) -> bool {
+        let fists = self.pack.wielded().is_none() && self.hero.form.is_none() && !self.martial();
+        self.splits(at) || fists && self.pudding(at)
     }
 
     /// How many blows in a row it is safe to strike in a direction. The reader strikes on while the square shows the same letter:

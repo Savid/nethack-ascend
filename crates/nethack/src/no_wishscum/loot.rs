@@ -195,11 +195,21 @@ pub fn blade(role: Role, kind: Kind) -> i64 {
 impl State {
     /// The best weapon it holds to fight with.
     pub fn weapon(&self) -> Option<&Item> {
+        self.weapon_of(|_| true)
+    }
+
+    /// The same of those that split no pudding, where one is beside it.
+    pub fn weapon_now(&self) -> Option<&Item> {
+        let by = self.by_pudding();
+        self.weapon_of(|i| !(by && i.iron()))
+    }
+
+    fn weapon_of(&self, may: impl Fn(&Item) -> bool) -> Option<&Item> {
         if self.martial() {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
-        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid");
+        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i);
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
             .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))

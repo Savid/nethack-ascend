@@ -848,7 +848,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             Some(_) if g.state.disarmed().is_some_and(|q| g.state.monster_at(q).is_none()) && regain(g).await? => {}
             Some(dir) => {
                 // A pick dug with stays in the hand.
-                let free = g.state.pack.wielded().is_none_or(|w| w.kind.digs());
+                let free = g.state.pack.wielded().is_none_or(|w| w.kind.digs()) && !g.state.by_pudding();
                 if let Some(Chore::Wield(l)) = g.state.arms().filter(|_| free) {
                     g.keys(format!("w{l}")).await?;
                     continue;

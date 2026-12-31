@@ -172,7 +172,9 @@ impl Game {
             *count = (*count).min(self.state.blows(*direction));
         }
         // Whatever she dug with is in her hand, and no blow may be made with it.
-        if matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed()) {
+        let splits = matches!(r, Request::Fight { direction, .. } if self.state.bares_hand(direction));
+        let lays = matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed());
+        if splits || lays {
             let request = Request::keys("w-").json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
