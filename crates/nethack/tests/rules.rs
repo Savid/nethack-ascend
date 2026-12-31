@@ -3229,8 +3229,10 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
                 ..item(Kind::RIN_FREE_ACTION, 1, bless)
             },
             item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+            item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Uncursed),
         ];
         assert_eq!(s.chooses(), chooses, "{weapon} in {held}, {ring:?} {bless:?}");
+        assert_eq!(s.pack.ring(Kind::RIN_TELEPORT_CONTROL), chooses);
         s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
         assert!(s.chooses());
     }

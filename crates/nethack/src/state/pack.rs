@@ -657,10 +657,17 @@ impl Pack {
     /// A Knight with a cursed one in the bag was sent for it 26,903 times, and never went on.
     /// Under cursed gauntlets or two cursed rings none goes on until a scroll lifts it: a line that asked for one all the same was
     /// given up after 11 calls.
+    /// Nor does one past a cursed weapon for two hands, or a cursed ring beside a cursed weapon: a Rogue with both stood in the Valley for 150 s, as each
+    /// of 108 ways down began with a jump that her ring of teleport control was for.
     pub fn ring(&self, kind: Kind) -> bool {
         let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Self::STAYS);
         let grip = |is: fn(&Item) -> bool| self.items.iter().filter(|i| i.on() && i.cursed() && is(i)).count();
-        let bound = || grip(|i| i.slot() == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;
+        let both = || self.wielded().is_some_and(|w| w.kind.two_handed());
+        let welded = |hand| both() || self.items.iter().any(|i| i.worn.has(hand) && i.cursed());
+        let bound = || {
+            let rings = grip(|i| i.kind.class() == Class::Ring) == 2;
+            grip(|i| i.slot() == Some(Slot::Gloves)) > 0 || rings || self.ring_hand().is_some_and(welded)
+        };
         let lifts = || self.at_hand().any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
         self.wearing(kind) || self.at_hand().any(sound) && (!bound() || lifts())
     }
