@@ -1018,7 +1018,7 @@ impl State {
     }
 
     /// Whether a hero of its own body holds what an emergency takes: the wand with a charge or what charges it, and the ring that says into what.
-    pub fn may_change(&self) -> bool {
+    pub fn bears_change(&self) -> bool {
         self.stays() && self.has_say() && (self.shifter().is_some() || self.charges())
     }
 
@@ -1046,7 +1046,7 @@ impl State {
         let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
         let ring = self.pack.ring(Kind::RIN_LEVITATION);
         let rises = self.pack.relics().amulet && self.pack.all().any(climb::lifts);
-        shown && own && !ring && !rises && self.may_change() && !self.pressed(2) && self.parted_by()
+        shown && own && !ring && !rises && self.bears_change() && !self.pressed(2) && self.parted_by()
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
@@ -1192,7 +1192,7 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
     let from = g.state.clone();
-    let set = g.copies(COPIES, "its own body", |i, c| {
+    let set = g.copies(COPIES, "its own body", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
