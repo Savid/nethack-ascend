@@ -1025,8 +1025,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(true);
     }
+    // Over water or lava a ring that it does not know may be the way.
+    let wayless = matches!(went, Err(Halt::Stopped(Stop::NoWay(_))));
+    if wayless && climb::open(&g.state, Some(Form::Vampire)) && shape::airs(g).await? {
+        return Ok(true);
+    }
     // Heroes in their own bodies stood on the Castle's far side for minutes. A xorn wades the moat, and Medusa is next.
-    let still = matches!(went, Err(Halt::Stopped(Stop::NoWay(_)))) && climb::moated(&g.state);
+    let still = wayless && climb::moated(&g.state);
     if still && !g.state.burrows() && !g.state.view.engulfed && shape::turn(g, Form::Xorn).await? {
         return Ok(true);
     }

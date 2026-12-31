@@ -22,7 +22,7 @@ use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Item, Pack, State, Worn};
+use crate::state::{Bless, Form, Item, Pack, State, Worn};
 use crate::text::{Conditions, Load};
 
 /// What it did about the drawbridge.
@@ -193,6 +193,16 @@ impl State {
     /// 320 seconds: the wand's towers are as far from everywhere on it.
     pub fn behind_moat(&self) -> bool {
         self.castle().is_some_and(|c| c.cuts_off(self.hero.at)) && !self.hero.floats() && !self.burrows()
+    }
+
+    /// Whether it stands there with the Amulet, and nothing that it has takes it over the moat. A xorn whose body ended there left a Barbarian so: he found
+    /// no way 160 times, and each life began on that strip again.
+    pub fn moated_in(&self) -> bool {
+        let p = &self.pack;
+        let bodies = || self.alters() || self.charges() || p.holds(Kind::WAN_POLYMORPH);
+        let lifts = || p.ring(Kind::RIN_LEVITATION) || !self.odd_rings().is_empty();
+        let rises = || p.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+        p.relics().amulet && self.behind_moat() && !self.fords() && !bodies() && !lifts() && !rises()
     }
 
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.

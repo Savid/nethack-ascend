@@ -293,6 +293,9 @@ pub struct Notes {
     pub minted: u8,
     #[serde(default)]
     pub mint: Option<Place>,
+    /// The rings of no kind that it knows of which copies found that they lift nobody.
+    #[serde(default)]
+    pub floored: BTreeSet<u32>,
     /// That it did not come off this copy again.
     #[serde(skip)]
     pub stuck: bool,
