@@ -10,7 +10,7 @@ use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
@@ -424,8 +424,8 @@ impl State {
     pub fn wanes(&self) -> bool {
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = match () {
-            // A bat and a cloud drop what is on its head, hands and feet, and over a sea that is gone.
-            () if self.underfoot() == Terrain::Water && !self.light().is_empty() => 30,
+            // A bat and a cloud drop what is on its head, hands and feet, and over a sea or lava that is gone.
+            () if drowns(self.underfoot()) && !self.light().is_empty() => 30,
             () if self.foes_in(3).next().is_some() => 50,
             () => 75,
         };
