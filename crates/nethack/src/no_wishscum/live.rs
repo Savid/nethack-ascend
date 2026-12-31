@@ -654,7 +654,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         let beset = bare && near(&g.state, 1);
         // What it holds for a bare part goes on first, a shield too: that is one more piece for the scrolls.
-        if !beset && (loot::lace(g).await? || g.state.gears_up() && Box::pin(loot::don(g)).await?) {
+        if !beset && (Box::pin(loot::lace(g)).await? || g.state.gears_up() && Box::pin(loot::don(g)).await?) {
             return Ok(());
         }
         // Its leaps come before the rest of its paper goes for bodies. Scrolls of enchant armor that it finds it reads.
@@ -682,7 +682,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if Box::pin(shape::fetch(g)).await? {
         return Ok(());
     }
-    if loot::lace(g).await? || clads && Box::pin(loot::don(g)).await? {
+    if Box::pin(loot::lace(g)).await? || clads && Box::pin(loot::don(g)).await? {
         return Ok(());
     }
     if scribe::unhex(g).await? {
