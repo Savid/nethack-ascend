@@ -1419,15 +1419,29 @@ impl State {
         i64::from(self.hero.own_hp().1) + 8 * i64::from(self.hero.xl.min(ENOUGH))
     }
 
-    /// Whether it may grow by becoming a new man before the Valley: by the two rings for no charge, or by the wand while that holds more than it needs.
-    pub fn outgrows(&self) -> bool {
+    /// Whether it may become a new man before the Valley: by the two rings for no charge, or by the wand while that holds more than it needs.
+    fn remans(&self) -> bool {
         const SPARE: u32 = 4;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
         let means = self.morphs() || self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
         let calm = shown && hands && !ill && !self.pressed(4);
-        calm && self.gears_up() && self.chooses() && means && self.found.tempered.is_none_or(|v| self.vigor() < v)
+        calm && self.gears_up() && self.chooses() && means
+    }
+
+    /// Whether copies look for a stronger one.
+    pub fn outgrows(&self) -> bool {
+        self.remans() && self.found.tempered.is_none_or(|v| self.vigor() < v)
+    }
+
+    /// Whether it leaves another body for its own, which is badly hurt under that: HP come back only to the body it is in.
+    fn bares_wounds(&self) -> bool {
+        const HURT: i32 = 70;
+        const AGAIN: i64 = 300;
+        let (hp, most) = self.hero.own_hp();
+        let due = self.found.bared.is_none_or(|t| self.hero.turn >= t + AGAIN);
+        due && self.hero.form.is_some() && 100 * hp < HURT * most && self.morphs() && self.remans()
     }
 }
 
@@ -1443,13 +1457,23 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const TURNS: u8 = 24;
     /// What a set has to bring to be worth its half a second.
     const LEAST: i64 = 8;
+    /// What it may cost to have its own body back, where that is hurt.
+    const COST: i64 = 24;
     const PART: i32 = 90;
     if g.copy || !rests && g.state.hero.form.is_some() {
         return Ok(false);
     }
     let (begun, xl, own) = (g.state.hero.turn, g.state.hero.xl, g.state.hero.own_hp());
     let mut sets = 0;
-    while g.state.outgrows() {
+    loop {
+        let bares = rests && g.state.bares_wounds();
+        if !bares && !g.state.outgrows() {
+            break;
+        }
+        if bares {
+            g.state.found.bared = Some(g.state.hero.turn);
+        }
+        let least = if bares { -COST } else { LEAST };
         let ring = g.state.morphs();
         let from = g.state.clone();
         let set = g.copies(COPIES, "a new man", move |i, c| {
@@ -1467,7 +1491,7 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             let whole = clad && s.robbed_of(&from) <= 0 && s.hero.load <= from.hero.load.max(Load::Burdened);
             let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
             match t.out {
-                Ok(true) if !t.died() && man && whole && s.vigor() >= from.vigor() + LEAST => Verdict::Worth(s.vigor()),
+                Ok(true) if !t.died() && man && whole && s.vigor() >= from.vigor() + least => Verdict::Worth(s.vigor()),
                 _ => Verdict::Never,
             }
         };
