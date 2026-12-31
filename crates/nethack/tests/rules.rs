@@ -5172,10 +5172,14 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
         s.hero.place = Place::new(Branch::Quest, 5);
         s.legs.quest.admitted = true;
         s.reached.insert(Goal::Wand);
-        s.pack.items = vec![Item {
-            spe: charges,
-            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
-        }];
+        // With a leap in the pack it does not count as one that has run dry.
+        s.pack.items = vec![
+            Item {
+                spe: charges,
+                ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+            },
+            item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+        ];
         if met {
             s.sighted.push(Sighting {
                 species: role.info().nemesis,
