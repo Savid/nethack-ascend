@@ -6,7 +6,7 @@ use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Square};
+use crate::geom::{Branch, Dir, Spot, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
@@ -124,7 +124,17 @@ impl State {
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
     pub fn molts(&self) -> bool {
-        self.morphs() && !(self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn)
+        self.morphs() && !self.stiffened(AGAIN)
+    }
+
+    /// Whether no copy that wore it was changed in the last `turns`. On the shore of Medusa's sea what failed elsewhere does not count: beside her at the
+    /// stairs every copy of a Samurai died that waited for it, and the next ones waded in as a xorn and never came out.
+    fn stiffened(&self, turns: i64) -> bool {
+        /// The squares within which the same foes are about.
+        const SAME: u8 = 3;
+        let here = |s: Spot| s.place == self.hero.place && s.at.dist(self.hero.at) <= SAME;
+        let elsewhere = climb::by_medusa(self) && self.found.stiff_at.is_some_and(|s| !here(s));
+        (self.found.stiff..self.found.stiff + turns).contains(&self.hero.turn) && !elsewhere
     }
 
     /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
@@ -904,7 +914,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let planes = g.state.in_branch(Branch::Planes);
     let falls = planes && form == Form::Air && !g.state.hero.floats();
     let again = if falls { SOON } else { AGAIN };
-    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + again).contains(&begun) {
+    if !g.state.morphs() || g.state.stiffened(again) {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
@@ -960,6 +970,10 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         g.state.found.stiff = begun;
+        g.state.found.stiff_at = Some(Spot {
+            place: g.state.hero.place,
+            at: g.state.hero.at,
+        });
         // So many turns with no change: it is another ring.
         const ENOUGH: usize = 128;
         /// The changes after which it is that ring for sure. A body with no hands gives its copies few dice of their own: a Samurai that sixty changes had
@@ -1141,7 +1155,7 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     };
     // One that it found cursed only now is for what lifts that, at once.
     if !on && g.state.stuck_ring().is_none() {
-        g.state.found.stiff = turn;
+        (g.state.found.stiff, g.state.found.stiff_at) = (turn, None);
     }
     tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
     Ok(g.state.hero.turn > turn)
@@ -1202,7 +1216,7 @@ async fn loosen(g: &mut Game) -> Result<bool, Halt> {
     let best = set.best(judge).await;
     tracing::info!(freed = best.is_some(), text = %g.state.progress().summary, "a ring that sticks");
     let Some(best) = best else {
-        g.state.found.stiff = turn;
+        (g.state.found.stiff, g.state.found.stiff_at) = (turn, None);
         return Ok(false);
     };
     g.replay(best.log).await?;
