@@ -607,6 +607,17 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
 impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
+        self.fit_with(false)
+    }
+
+    /// The same with the Amulet whatever HP it has. Once a life had brought no new best place 36 of 128 lives did that began on the best level with less
+    /// than a third of them, 201 of 1,448 with more, and 550 of 13,432 that began further down.
+    pub fn fit_hurt(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && self.fit_with(true)
+    }
+
+    /// Whether it may, its HP being enough if `hurt`.
+    fn fit_with(&self, hurt: bool) -> bool {
         let h = &self.hero;
         // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
@@ -620,7 +631,7 @@ impl State {
         let hale = if climbs {
             // Beaten out of the body it comes in it has its own HP, all of them.
             let (own, most) = h.own_hp();
-            let hale = out || 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
+            let hale = hurt || out || 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
             let near = if plane {
                 self.foes_in(1).count() > 1
             } else {

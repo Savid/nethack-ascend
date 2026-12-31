@@ -540,7 +540,7 @@ impl<'a> Record<'a> {
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
-                fit: p.fit(),
+                fit: p.fit() || climbs && p.fit_hurt(),
                 won: (false, false),
                 goals,
                 armed: true,
