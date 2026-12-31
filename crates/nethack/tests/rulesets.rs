@@ -263,6 +263,31 @@ fn a_hero_steps_into_the_portal_beside_her() {
     }
 }
 
+/// NetHack asks before a step onto a trap that it knows, and a look about ends there. With that question open the hero takes no other body.
+#[test]
+fn a_look_about_leaves_no_question_open() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut state = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    state.view.prompt = Some("Really step onto that dart trap?".to_owned());
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+    let found = block_on(nethack::no_wishscum::trek::explore(&mut g, |_| false)).expect("a look");
+    assert!(!found && g.state.view.prompt.is_none());
+    let world = machine.world.lock().expect("the world");
+    let asked: Vec<Value> = world
+        .asked
+        .iter()
+        .map(|r| serde_json::from_str(r).expect("a request"))
+        .collect();
+    assert!(matches!(&asked[..], [one] if one["keys"] == r"\e"), "{asked:?}");
+}
+
 /// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
 #[test]
 fn one_life_is_played_without_a_copy() {
