@@ -443,6 +443,9 @@ async fn drink_up(g: &mut Game, t: &mut Trail, n: u32) -> Result<(), Halt> {
     care(g, LOW).await?;
     dress(g, t.index).await?;
     drink(g, n, t.index).await?;
+    if g.copy && trailed(&t.before, &g.state) {
+        return Err(Stop::Stuck("the rise alone".to_owned()).into());
+    }
     if g.state.depth() <= goal {
         return Ok(());
     }
@@ -529,6 +532,12 @@ pub fn in_town(s: &State) -> bool {
     s.ruleset.finds_gear
         && s.in_branch(Branch::Gehennom)
         && town(s).or_else(|| Some(slain_at(s)?.level)) == Some(s.hero.place.level)
+}
+
+/// Whether Orcus came along with the hero of `now` that rose out of his town: whoever stands beside it does (`dog.c` `keepdogs`). Of 32 that he came with
+/// two got off the level above, and of 233 others 128. He had stood beside 143 of those too, a turn or some before.
+pub fn trailed(before: &State, now: &State) -> bool {
+    in_town(before) && now.depth() < before.depth() && now.foes_in(5).any(|m| m.is(&[Species::ORCUS]))
 }
 
 /// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
