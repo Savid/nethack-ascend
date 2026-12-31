@@ -2275,6 +2275,72 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// An Archeologist began 136 lives from saves of a part of a maze that lava shuts off, and none from those before it. Two in a row that end so are enough,
+/// and a save that such a life made is no other. But nobody goes back to before a wish for it, and a death may come from other dice.
+#[test]
+fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
+    let stood = |goals: &[Goal], turn, wishes| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.place = Place::new(Branch::Doom, 8);
+        s.hero.wishes = wishes;
+        s.reached.extend(goals.iter().copied());
+        // Whoever holds it goes on no trip.
+        let vlads = item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed);
+        s.pack.items.push(vlads);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |game, s: &State| Point {
+        game: GameId(game),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
+    let race = race(&NO_WISHSCUM);
+    let begins = |end: End, wishes| {
+        let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(there.clone(), 1, 1))]),
+            points: BTreeMap::from([(PointId(1), point(1, &before)), (PointId(2), point(1, &there))]),
+        };
+        let mut from = vec![2];
+        for n in 2..=6 {
+            let mut line = game(there.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(from[from.len() - 1]),
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(30);
+            line.ended = Some(run.now);
+            line.end = Some(end.clone());
+            run.games.insert(GameId(n), line);
+            if n == 2 {
+                run.points.insert(PointId(3), point(2, &stood(&FAR, 9100, wishes)));
+            }
+            from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
+        }
+        from
+    };
+    let shut = || End::Restore("shut in for good".to_owned());
+    let back = begins(shut(), 0);
+    assert_eq!(back[4..], [1, 1], "{back:?}");
+    assert!(!back[..3].contains(&1), "{back:?}");
+    assert!(!begins(shut(), 1).contains(&1));
+    assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+}
+
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
 /// not a second one, nor one further down.
 #[test]
