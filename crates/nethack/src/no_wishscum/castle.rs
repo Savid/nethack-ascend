@@ -1453,7 +1453,14 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             let told = g.state.view.here.is_some() && !g.state.view.engulfed;
             tracing::info!(tower, told, here = ?g.state.view.here, said = ?g.state.view.messages, engulfed = g.state.view.engulfed, "no chest in a tower");
             let blind = blind || g.state.hero.is(Conditions::BLIND);
-            if told && !blind && g.state.granter().is_none() {
+            // What it feels nothing at is empty all the same: a blind Monk and a Priest went back to such towers for 10 and 16 s.
+            let felt = g
+                .state
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("You feel no objects here"));
+            if told && (!blind || felt) && g.state.granter().is_none() {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());
