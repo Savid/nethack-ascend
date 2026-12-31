@@ -1700,10 +1700,12 @@ fn a_full_pack_drops_what_is_of_no_more_use() {
 }
 
 /// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then.
+/// A Monk lost 8 points of armor to a disenchanter, and 31 lines from the saves after it died.
 #[test]
-fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
-    let stood = |goals, healing| {
+fn a_hero_without_its_potions_or_armor_goes_back_to_where_it_was_whole() {
+    let stood = |goals, healing, ac| {
         let mut s = state((goals, [true; 4], 7, 0, 100, false));
+        (s.hero.turn, s.hero.ac) = (goals as i64, ac);
         s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
         let rite = [
             (Kind::WAX_CANDLE, 7),
@@ -1723,18 +1725,21 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
     };
     let (whole, further) = (PointId(1), PointId(2));
     let race = race(&ANY);
-    for (healing, second) in [(2, whole), (12, further)] {
+    for (healing, ac, second) in [(2, -14, whole), (12, -12, further), (12, -6, whole)] {
         let mut run = Archive {
             now: Duration::from_secs(60),
             dice: 0,
             seats: 1,
             start: None,
-            games: BTreeMap::from([(GameId(1), game(stood(3, healing), 1, 1))]),
-            points: BTreeMap::from([(whole, point(stood(0, 16))), (further, point(stood(3, healing)))]),
+            games: BTreeMap::from([(GameId(1), game(stood(3, healing, ac), 1, 1))]),
+            points: BTreeMap::from([
+                (whole, point(stood(0, 16, -14))),
+                (further, point(stood(3, healing, ac))),
+            ]),
         };
         assert!(race.evict(&run).is_empty());
         assert_eq!(race.restore(&run, GameId(1)).expect("a point").point, further);
-        let mut line = game(stood(3, healing), 1, 1);
+        let mut line = game(stood(3, healing, ac), 1, 1);
         line.origin = Origin::Restored {
             point: further,
             after: None,
