@@ -405,7 +405,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
     // they had spent 23 as xorns, and 15 lines, not 25.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(40);
-    if valley && !whole && s.chooses() && turn(g, Form::Xorn).await? {
+    let form = if climb::in_valley(s) {
+        climb::body(s)
+    } else {
+        Form::Xorn
+    };
+    if valley && !whole && s.chooses() && turn(g, form).await? {
         return Ok(true);
     }
     let s = &g.state;
