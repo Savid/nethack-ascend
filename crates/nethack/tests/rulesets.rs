@@ -925,6 +925,51 @@ fn a_bare_head_gets_the_helmet_in_the_pack() {
     }
 }
 
+/// A hero that is fed eats a ration ahead of its hunger where nobody is near, once the last meal was long ago: later somebody always is, and what it
+/// carries is burnt or stolen by then.
+#[test]
+fn a_fed_hero_eats_a_ration_long_after_the_last() {
+    let food = |kind: Kind| Item {
+        id: 1,
+        letter: Some('f'),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    for (turn, kind, asks) in [
+        (2000, Kind::FOOD_RATION, true),
+        (1500, Kind::FOOD_RATION, false),
+        (2000, Kind::EGG, false),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn, s.found.ate) = (16, 16, turn, 1000);
+        s.view.status = Some(Default::default());
+        s.pack.items = vec![food(kind)];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::dine_ahead(&mut g));
+        let world = machine.world.lock().expect("the world");
+        assert_eq!(!world.asked.is_empty(), asks, "{turn} {kind}");
+    }
+}
+
 /// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
 /// that is closed first. An answer to a question goes to that question.
 #[test]

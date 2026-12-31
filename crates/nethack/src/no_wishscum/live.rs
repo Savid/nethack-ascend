@@ -645,6 +645,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if shape::mint(g).await? || shape::ring_up(g).await? || shape::freshen(g).await? || loot::hat(g).await? {
             return Ok(());
         }
+        if loot::dine_ahead(g).await? {
+            return Ok(());
+        }
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish
         // granted, a wand of polymorph, piled up old scrolls beside a xorn till she died, a line after the other. A Rogue whole but for 15
         // HP fought on two squares from a sergeant, and sergeants ended 113 of his 134 lines.
