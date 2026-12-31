@@ -210,6 +210,10 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             }
             went => went,
         };
+        // It is no place to wait for the ring in: a Samurai stood in a maze cut up by lava for 83 s with two charges in the wand.
+        if matches!(went, Err(Halt::Stopped(Stop::NoWay(_)))) && !g.copy {
+            g.state.found.penned = Some(place);
+        }
         match went {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.

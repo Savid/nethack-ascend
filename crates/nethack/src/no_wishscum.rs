@@ -294,6 +294,9 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// The level on which it stood before no way on, where a charge gets it the next body if the ring does not.
+    #[serde(default)]
+    pub penned: Option<Place>,
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,
