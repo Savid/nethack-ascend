@@ -1070,9 +1070,9 @@ impl State {
 }
 
 impl State {
-    /// The keys that have its Quest's relic keep magic off it, where that takes more than to carry it: the Eyes and the Eye are worn, and the Sceptre is in
+    /// The keys that have its Quest's relic keep magic off it, after those that make room, where that takes more than to carry it: the Eyes and the Eye are worn, and the Sceptre is in
     /// hand, which does not begin the conflict that is in it. The Eye makes room for the Amulet of Yendor as what saves its life does.
-    fn wards_by(&self) -> Option<(u32, String)> {
+    fn wards_by(&self) -> Option<(u32, [String; 2])> {
         let relic = self
             .pack
             .find(|i| i.wards() && !i.cursed() && !i.on() && !i.worn.has(Worn::WIELDED))?;
@@ -1088,9 +1088,10 @@ impl State {
         let free = neck.is_none_or(|i| !i.cursed() && first(i));
         let welded = self.pack.wielded().is_some_and(Item::cursed);
         let keys = match relic.kind.class() {
-            Class::Amulet if !feels && free => format!(r"{}P{l}\e", self.pack.amulet_off()),
-            Class::Weapon if !welded && !self.pressed(3) => format!(r"w{l}\e"),
-            Class::Tool if relic.name.contains("Eyes of the Overworld") => format!(r"P{l}\e"),
+            // One request each: the guard reads what follows an `R` as what comes off, and with nothing else on the game asks for no letter.
+            Class::Amulet if !feels && free => [self.pack.amulet_off(), format!(r"P{l}\e")],
+            Class::Weapon if !welded && !self.pressed(3) => [String::new(), format!(r"w{l}\e")],
+            Class::Tool if relic.name.contains("Eyes of the Overworld") => [String::new(), format!(r"P{l}\e")],
             _ => return None,
         };
         Some((relic.id, keys))
@@ -1109,7 +1110,9 @@ pub async fn warded(g: &mut Game) -> Result<bool, Halt> {
         return saves(g).await;
     };
     let turn = s.hero.turn;
-    g.keys(keys).await?;
+    for keys in keys.into_iter().filter(|k| !k.is_empty()) {
+        g.keys(keys).await?;
+    }
     let relic = g.state.pack.find(|i| i.id == id);
     let on = relic.is_some_and(|i| i.on() || i.worn.has(Worn::WIELDED));
     if !on {

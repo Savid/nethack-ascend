@@ -730,7 +730,7 @@ fn a_hero_wears_the_relic_that_keeps_magic_off() {
         Place::new(Branch::Planes, 2),
     );
     for (place, items, first) in [
-        (deep, vec![eye(), saves()], Some(r"RPe\e")),
+        (deep, vec![eye(), saves()], Some("R")),
         (high, vec![eye(), saves()], None),
         (high, vec![eye()], Some(r"Pe\e")),
         (air, vec![eye(), amulet()], None),
