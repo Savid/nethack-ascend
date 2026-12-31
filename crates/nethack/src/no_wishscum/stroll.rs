@@ -161,35 +161,42 @@ fn folds(i: &Item) -> bool {
     matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL)
 }
 
-/// The stairs up, if a way that is known leads there.
+/// What it crosses on its feet, and searches where a door is hidden.
+fn afoot<'a>(s: &State, avoid: &'a [Square]) -> Way<'a> {
+    Way {
+        secrets: true,
+        ..s.way(avoid)
+    }
+}
+
+/// The stairs up, if a way that is known leads there, over water by a ring at hand.
 fn stairs(s: &State) -> Option<Square> {
     let level = s.level()?;
-    let way = Way {
-        secrets: true,
-        ..s.way(&[])
-    };
+    let way = climb::aloft(s, &[]).unwrap_or_else(|| afoot(s, &[]));
     let reach = Reach::new(level, s.hero.at, &way);
     level.ups().into_iter().find(|up| reach.cost(*up).is_some())
 }
 
-/// Where more of the level will show: a square with something unseen beside it that it has not stood on yet, near here and near the stairs.
-/// What stays unseen from beside it is rock.
-fn edge(s: &State, trod: &BTreeSet<Square>) -> Option<Square> {
+/// Where more of the level will show: a square with something unseen beside it that it has not stood on yet, near here and near the stairs, and
+/// whether it takes the ring of levitation to come there. What stays unseen from beside it is rock.
+fn edge(s: &State, trod: &BTreeSet<Square>) -> Option<(Square, bool)> {
     const PULL: u32 = 2;
     let level = s.level()?;
     let boulders = s.boulders();
-    let way = Way {
-        secrets: true,
-        ..s.way(&boulders)
-    };
-    let reach = Reach::new(level, s.hero.at, &way);
     let up = level.up();
     let dark = |q: Square| q.around().any(|(_, n)| level.terrain(n) == Terrain::Unseen);
     let far = |q: Square| up.map_or(0, |up| PULL * u32::from(q.dist(up)));
-    let all = level.known().filter(|q| !trod.contains(q) && dark(*q));
-    all.filter_map(|q| Some((reach.cost(q)? + far(q), q)))
-        .min()
-        .map(|w| w.1)
+    let nearest = |way: &Way| {
+        let reach = Reach::new(level, s.hero.at, way);
+        let all = level.known().filter(|q| !trod.contains(q) && dark(*q));
+        let all = all.filter_map(|q| Some((reach.cost(q)? + far(q), q)));
+        all.min().map(|w| w.1)
+    };
+    let walked = nearest(&afoot(s, &boulders));
+    // On its feet it pushes a boulder, and from the air it does not.
+    let walked = walked.or_else(|| nearest(&afoot(s, &[])).filter(|_| !s.hero.floats()));
+    let flown = || climb::aloft(s, &boulders).and_then(|way| nearest(&way));
+    walked.map(|q| (q, false)).or_else(|| flown().map(|q| (q, true)))
 }
 
 /// Up a level, or as far on the way there as it can go so. Says whether that brought it on: where it did not, copies look for the way.
@@ -214,7 +221,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let (from, begun, start, hp) = (h.place, h.turn, h.at, h.hp);
     let mut trail = Trail::of(g, 0);
     let (mut trod, mut vain, mut moves) = (BTreeSet::from([start]), 0, 0);
-    let (mut told, mut floated) = (false, false);
+    let mut told = false;
     let (why, on) = loop {
         if g.state.hero.place != from {
             break ("the next level", true);
@@ -257,18 +264,15 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
                         break ("the stairs", true);
                     }
                     climb::by_stairs(g, &trail).await
-                } else if let Some(next) = edge(&g.state, &trod) {
+                } else if let Some((next, flies)) = edge(&g.state, &trod) {
                     to = Some(next);
-                    let boulders = g.state.boulders();
-                    let way = Way {
-                        secrets: true,
-                        ..g.state.way(&boulders)
-                    };
-                    advance(g, next, way, trail.idle).await
-                } else if !g.state.hero.floats() && !floated && g.state.pack.ring(Kind::RIN_LEVITATION) {
-                    // Water or lava lies between: a Barbarian went to and fro on the bank of a moat with it in the pack.
-                    floated = true;
-                    rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await
+                    if flies {
+                        // Water or lava lies between.
+                        rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await
+                    } else {
+                        let way = afoot(&g.state, &[]);
+                        advance(g, next, way, trail.idle).await
+                    }
                 } else {
                     break ("nothing more to see", false);
                 }

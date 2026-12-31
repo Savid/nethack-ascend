@@ -280,6 +280,36 @@ fn tight(level: &Level, at: Square, dir: Dir) -> bool {
     shut(dx, 0) && shut(0, dy)
 }
 
+/// What a hero sees to on its feet before a ring lifts it, where that alone brings it to a square: the first locked or hidden door or boulder on the way
+/// there, short of water and lava. Whoever levitates kicks no door open and pushes no boulder (`dokick.c`, `hack.c` `moverock`), and the stairs of all
+/// four of Medusa's levels lie behind locked doors on an island. `None` where its feet lead there, or not even the ring does.
+pub fn shut_off(
+    level: &Level,
+    from: Square,
+    to: Square,
+    afoot: &Way,
+    aloft: &Way,
+    boulders: &[Square],
+) -> Option<Option<Square>> {
+    if Reach::of(level, from, to, afoot).is_some() {
+        return None;
+    }
+    let round = Way {
+        avoid: boulders,
+        ..*aloft
+    };
+    let path = route(level, from, to, &round).or_else(|| route(level, from, to, aloft))?;
+    let shut = |q: &Square| {
+        let door = matches!(
+            level.terrain(*q),
+            Terrain::Door(Door::Locked) | Terrain::SecretDoor | Terrain::SecretCorridor
+        );
+        door || boulders.contains(q)
+    };
+    let mut dry = path.iter().map(|(_, q)| *q).take_while(|q| !drowns(level.terrain(*q)));
+    Some(dry.find(shut))
+}
+
 /// The cheapest way from one square to another: the steps, and the squares they enter.
 pub fn route(level: &Level, from: Square, to: Square, way: &Way) -> Option<Vec<(Dir, Square)>> {
     Reach::until(level, from, Some(to), |_, at| at == to, way).path(to)

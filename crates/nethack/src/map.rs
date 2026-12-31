@@ -1709,6 +1709,43 @@ mod tests {
         }
     }
 
+    /// Whoever levitates kicks no door open. Heroes put the ring on for Medusa's sea and took it off before the locked door of her closet, 74 sets of
+    /// copies in one game.
+    #[test]
+    fn the_doors_of_medusas_closet_come_before_her_sea() {
+        let entry = Spot {
+            place: Place::new(Branch::Doom, 23),
+            at: Square::new(40, 10),
+        };
+        let mut level = Level::blank(entry, 23, "a level".to_owned());
+        let laid = published::fitting("medusa-1", entry.at, |_| None)[0];
+        for i in 0..CELLS {
+            level.cells[i] = Cell::drawn(laid.terrain(Square::of_cell(i)));
+        }
+        let [from] = published::places(&[laid], "down")[..] else {
+            panic!("one stair down");
+        };
+        let [to] = published::places(&[laid], "up")[..] else {
+            panic!("one stair up");
+        };
+        let afoot = route::Way {
+            secrets: true,
+            ..route::Way::default()
+        };
+        let aloft = route::Way { floats: true, ..afoot };
+        let mut shut = Vec::new();
+        while let Some(Some(door)) = route::shut_off(&level, from, to, &afoot, &aloft, &[]) {
+            shut.push(level.terrain(door));
+            // It is broken in, and the way goes on.
+            level.cells[door.cell()] = Cell { typ: 23, flags: 1 };
+        }
+        assert_eq!(shut, [Terrain::Door(Door::Locked), Terrain::SecretDoor]);
+        assert_eq!(route::shut_off(&level, from, to, &afoot, &aloft, &[]), Some(None));
+        // Nothing but the air leads there, and where its feet do it needs no ring.
+        assert_eq!(route::shut_off(&level, from, to, &afoot, &afoot, &[]), None);
+        assert_eq!(route::shut_off(&level, from, from, &afoot, &aloft, &[]), None);
+    }
+
     /// A hero with the Amulet looked for the Castle's stairs up in all parts of its level, from the end where they never are, and fell through its trap
     /// doors ten times.
     #[test]

@@ -243,7 +243,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         (Some(a), _) => a,
         (None, Some(b)) => b,
         // One that is blind has not seen the ground about it.
-        (None, None) if s.hero.is(Conditions::BLIND) => return sharpen(g).await,
+        (None, None) if s.hero.is(Conditions::BLIND) && s.folded().is_none() => return sharpen(g).await,
         // Nor does anybody see the ground under a monster.
         (None, None) => match beside(s) {
             Some(dir) => return strike(g, dir, 4).await,
@@ -279,6 +279,16 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         && let Some(pick) = pick
     {
         return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
+    }
+    if loose && s.ruleset.finds_gear {
+        // From the air a wand opens what no foot does.
+        if let Some(wand) = s.breaker(locked) {
+            return g.keys(format!("z{wand}{}", dir.key())).await;
+        }
+        // Its gauntlets cursed over a cursed ring, a Barbarian tried to come down 57 times before one door.
+        if !s.comes_down() {
+            return Err(Stop::NoWay("a door it cannot kick".to_owned()).into());
+        }
     }
     if loose {
         return land(g).await;
@@ -367,6 +377,28 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
     }
     Ok(())
+}
+
+impl State {
+    /// The wand that opens a locked `door` before it, or else breaks a boulder. The Quest's walls and doors stay as they are.
+    fn breaker(&self, door: bool) -> Option<char> {
+        const DOORS: [Kind; 3] = [Kind::WAN_OPENING, Kind::WAN_STRIKING, Kind::WAN_DIGGING];
+        let quest = self.in_branch(Branch::Quest);
+        let is = |i: &Item| i.spe > 0 && (i.kind == Kind::WAN_STRIKING || door && !quest && DOORS.contains(&i.kind));
+        letter(self, is).filter(|_| self.hero.form.is_none_or(Form::hands))
+    }
+
+    /// Whether the ring that lifts it comes off its hand.
+    fn comes_down(&self) -> bool {
+        let ring = self
+            .pack
+            .items
+            .iter()
+            .find(|i| i.kind == Kind::RIN_LEVITATION && i.on());
+        let bound = |ring: &Item| ring.cursed() || self.pack.items.iter().any(|i| i.cursed() && i.on() && gloves(i));
+        let frees = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        ring.is_some_and(|ring| !bound(ring) || self.pack.find(frees).is_some())
+    }
 }
 
 /// Blows at what stands beside the hero, until it stands there no more.
