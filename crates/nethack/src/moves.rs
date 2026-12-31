@@ -17,6 +17,7 @@ use crate::kit::{Phase, Wish};
 use crate::legs::book::by_water;
 use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
+use crate::legs::invoke::square;
 use crate::legs::stock::{self, Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
@@ -669,6 +670,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+impl State {
+    /// Whether the Candelabrum burns down on the last level with no ritual to light: one that a curse spoiled left it lit, and a Monk that was driven off
+    /// the square came back to it 119 turns later with no candle.
+    fn burns_away(&self) -> bool {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        self.ruleset.finds_gear && hands && square(self) != Some(self.hero.at)
+    }
+}
+
 async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let (mut cures, mut bodies) = (4, 3);
@@ -769,7 +779,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
         let lit = |i: &Item| i.kind == Kind::CANDELABRUM_OF_INVOCATION && i.lit;
         if let Some(l) = g.state.pack.find(lit).and_then(|i| i.letter)
             && !g.state.invoked()
-            && g.state.dungeon.vibrating() != Some(g.state.hero.place)
+            && (g.state.dungeon.vibrating() != Some(g.state.hero.place) || g.state.burns_away())
         {
             g.keys(format!("a{l}")).await?;
             continue;
