@@ -1,6 +1,7 @@
 //! Another body, by a wand of polymorph and a ring of polymorph control. What hits the hero wears that body down first, with HP that grow
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
+use super::castle::DOOMED;
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
@@ -1588,10 +1589,12 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
         let was = g.state.hero.form;
         let (mut changed, mut last) = (false, Vec::new());
         let judge = |t: &Tried<bool>| match t.out {
-            // One that left another relic there is worse than any that did not.
+            // One that left another relic there is worse than any that did not, and then one that bit a green slime: a Samurai won the Book four times, and
+            // was slime before he came to the square.
             Ok(true) if !t.died() => {
-                let r = t.state.pack.relics();
-                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(t.state.hero.hp))
+                let (r, h) = (t.state.pack.relics(), &t.state.hero);
+                let doomed = DOOMED * i64::from(h.is(Conditions::DEADLY));
+                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(h.hp) - doomed)
             }
             _ => {
                 let h = &t.state.hero;

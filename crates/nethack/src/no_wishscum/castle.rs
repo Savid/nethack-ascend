@@ -666,7 +666,7 @@ const ARMOR: i64 = 40;
 const WASHED: i64 = 50;
 /// What it counts where a copy came to what kills in some turns whatever its HP, as slime does: a Samurai went on eight times as one that a green slime
 /// had touched, with all of his HP.
-const DOOMED: i64 = 1000;
+pub const DOOMED: i64 = 1000;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
