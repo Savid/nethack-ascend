@@ -22,7 +22,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{ink, past};
+use nethack::no_wishscum::{castle, ink, past};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::watch::{Bare, Course};
@@ -5325,6 +5325,73 @@ fn a_line_goes_back_to_before_its_nemesis_became_another() {
     };
     assert_ne!(ends(1), PointId(1));
     assert_eq!(ends(2), PointId(1));
+}
+
+/// With the Castle's bridge broken down none of 120 sets of copies brought its wand, and four heroes stood before it to the end of their games.
+#[test]
+fn a_line_goes_back_to_before_the_castles_bridge_broke() {
+    let on = |turn, there: bool, gone: bool, plays: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 14);
+        s.hero.place = Place::new(Branch::Doom, 26);
+        if there {
+            on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+        }
+        s.hero.turn = turn;
+        s.found.bridge.gone = gone;
+        if plays {
+            s.pack.items.push(item(Kind::TOOLED_HORN, 1, Bless::Uncursed));
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    assert!(on(1, true, true, true).unbridged() && !on(1, true, false, true).unbridged());
+    let mut wings = on(1, true, true, true);
+    wings.pack.items.push(item(Kind::RIN_LEVITATION, 1, Bless::Uncursed));
+    assert!(!wings.unbridged(), "the moat is no bar to it");
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let from = |plays: bool, saves: &[(i64, bool, bool)]| {
+        let points = (1..)
+            .zip(saves)
+            .map(|(n, (turn, there, gone))| (PointId(n), point(on(*turn, *there, *gone, plays))));
+        let last = on(400, true, true, plays);
+        let mut line = game(last.clone(), 1, 2);
+        line.origin = Origin::Restored {
+            point: PointId(saves.len() as u32),
+            after: None,
+        };
+        line.stage = Stage::Ended;
+        line.end = Some(End::Restore(castle::BRIDGELESS.to_owned()));
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(on(300, true, true, plays), 1, 0)), (GameId(2), line)]),
+            points: points.collect(),
+        };
+        let kept = nethack::race::ground::loses(&run, &last).is_some();
+        (race(&NO_WISHSCUM).restore(&run, GameId(2)).expect("a save").point, kept)
+    };
+    let all = [(100, false, false), (200, true, false), (300, true, true)];
+    assert_eq!(from(true, &all), (PointId(2), false));
+    // With nothing to play a tune on another Castle is as well, and what it may find on its way there.
+    assert_eq!(from(false, &all), (PointId(1), false));
+    assert_eq!(
+        from(true, &all[2..]),
+        (PointId(1), true),
+        "with no better save it plays on"
+    );
 }
 
 /// The potion that lifts a level counts for one, and a Valkyrie whose last one froze was sent back for it three times.

@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::no_wishscum::castle::BRIDGELESS;
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
@@ -107,6 +108,8 @@ pub struct Record<'a> {
     /// The ends of games that began and ended without the Bell where it may be out of reach ([`State::may_miss_bell`]): in lava or water, and counted twice
     /// those that gave it up.
     bereft: usize,
+    /// The Castles whose bridge a game broke down that had nothing to play a tune on, and that it was given up for.
+    mute: BTreeSet<&'a str>,
     /// The ends on the Quest of games that began after its nemesis was met, counted twice those that gave the Bell up, and the bodies that the last save from
     /// before that holds.
     hunted: usize,
@@ -206,6 +209,7 @@ impl<'a> Record<'a> {
             wished: 0,
             unpaid: 0,
             bereft: 0,
+            mute: BTreeSet::new(),
             hunted: 0,
             fresh: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
@@ -219,6 +223,14 @@ impl<'a> Record<'a> {
                 && let Some(taken) = g.state.amulet_at
             {
                 *r.lines.entry(taken).or_default() += 1;
+            }
+            if matches!(&g.end, Some(End::Restore(why)) if why == BRIDGELESS) && !g.state.plays() {
+                let castle = g
+                    .state
+                    .dungeon
+                    .special("castle")
+                    .and_then(|at| g.state.dungeon.level(at));
+                r.mute.extend(castle.map(|l| l.id.as_str()));
             }
             r.unpaid += usize::from(matches!(&g.end, Some(End::Died(how)) if how.contains("Asmodeus")));
             let failed = g.end.as_ref().is_some_and(bad);
@@ -362,7 +374,19 @@ impl<'a> Record<'a> {
         const BEREFT: usize = 4;
         let gone = self.bereft >= BEREFT && s.may_miss_bell();
         let spent = self.hunted >= BEREFT && s.hunts_bell() && s.bodies_held() < self.fresh;
-        self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
+        self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent || self.bridgeless(s)
+    }
+
+    /// Whether the Castle's bridge is broken down there, or is all that would be left to do with it: a life with nothing to play a tune on ended for that at
+    /// the same Castle.
+    fn bridgeless(&self, s: &State) -> bool {
+        let id = s
+            .dungeon
+            .special("castle")
+            .and_then(|at| s.dungeon.level(at))
+            .map(|l| l.id.as_str());
+        let mute = !s.plays() && !s.reached.contains(&Goal::Wand) && id.is_some_and(|id| self.mute.contains(id));
+        s.unbridged() || mute
     }
 
     /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.
@@ -896,6 +920,11 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.unbridged() {
+        let best = record.best(state, |_, _| true);
+        let better = best.is_some_and(|(id, p)| !record.shut(id, &p.state));
+        return (!better).then(|| "no save has the Castle's bridge whole".to_owned());
+    }
     if state.unready_for_ritual().is_some() {
         let best = record.best(state, |_, _| true);
         let better = best.is_some_and(|(id, p)| !record.unready(id, p));

@@ -104,6 +104,9 @@ const LOCKED: [(i16, i16); 2] = [(32, 4), (32, 12)];
 /// How many of them are towers.
 const TOWERS: usize = 4;
 
+/// What a life ends for whose bridge is broken down.
+pub const BRIDGELESS: &str = "the Castle's bridge is broken down";
+
 /// How the Castle lies: its bridge, and whether it is turned over.
 #[derive(Clone, Copy, Debug)]
 struct Castle {
@@ -419,6 +422,22 @@ impl State {
         let bridge = [castle.span, castle.at((6, 8))];
         let mut path = (1..=FAR).filter_map(|n| self.hero.at.step(dir, n));
         path.any(|q: Square| bridge.contains(&q))
+    }
+
+    /// Whether the bridge is broken down before it, and the wand still in there. Of 120 sets of copies for a way in over the moat none brought the wand, and
+    /// 7 in 100 do that over the bridge.
+    pub fn unbridged(&self) -> bool {
+        let wants = self.ruleset.finds_gear && !self.reached.contains(&Goal::Wand) && self.granter().is_none();
+        let crosses = self.hero.floats() || self.pack.ring(Kind::RIN_LEVITATION);
+        let within = || self.castle().is_some_and(|c| self.inside(c));
+        wants && self.found.bridge.gone && !crosses && !within()
+    }
+
+    /// Whether it sees from close by that somebody broke the bridge down: a soldier's wand does that too.
+    fn sees_broken(&self, castle: Castle) -> bool {
+        let bare = |q: Square| self.monster_at(q).is_none();
+        let near = self.hero.at.dist(castle.span) <= 2 && !self.hero.is(Conditions::BLIND);
+        near && self.gate(castle) == Gate::Broken && bare(castle.span) && bare(castle.at((6, 8)))
     }
 
     /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
@@ -742,6 +761,10 @@ struct Moment {
 
 /// Goes for the towers in copies, each for another, and plays what the best of them played, as far as it went well.
 async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
+    if !g.state.found.bridge.gone && g.state.sees_broken(castle) {
+        g.state.found.bridge.gone = true;
+        tracing::info!(plays = g.state.plays(), text = %g.state.progress().summary, "the bridge is broken down");
+    }
     // The game rests by itself: copies would only do the same, each for itself.
     if g.state.hero.below(75) && !g.state.inside(castle) {
         let shut = g.state.gate(castle) != Gate::Open || shut(g).await?;
@@ -930,6 +953,9 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
     };
     match s.gate(castle) {
         Gate::Open => reach(to),
+        // Who has a tune to play is worse off without the bridge than before it, whatever it knows of that. Copies that had broken it were played for the
+        // best.
+        Gate::Broken if s.plays() => 400 + reach(castle.at(BANK)),
         Gate::Broken => 160 + reach(castle.at(BANK)),
         Gate::Up if s.found.bridge.tune.is_some() => 70 + reach(castle.at(BANK)),
         Gate::Up => 320 - 8 * s.found.bridge.played.len().min(12) as i64 + reach(castle.at(BANK)),
