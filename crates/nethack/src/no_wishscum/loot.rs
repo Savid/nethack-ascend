@@ -252,7 +252,9 @@ impl State {
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
                 let Some(slot) = info.slot else { return 0 };
-                if self.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+                if self.martial() && matches!(slot, Slot::Suit | Slot::Shield)
+                    || self.sheds_suits() && slot == Slot::Suit
+                {
                     return 0;
                 }
                 let worn = pack.armor(slot).map_or(0, Item::ac);
@@ -823,6 +825,12 @@ pub fn hampers(i: &Item) -> bool {
 }
 
 impl State {
+    /// Whether no suit is worth its weight: on the way up with the Amulet a xorn bursts it, and it falls off a tengu, which carries less than most weigh.
+    /// A Ranger put a chain mail of 300 on there, and left her wands and her food behind for it.
+    fn sheds_suits(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet
+    }
+
     /// What hinders it that it wears, and can take off.
     pub fn hampered(&self) -> Option<char> {
         let worn = |i: &&Item| i.on() && !i.cursed() && hampers(i);
@@ -858,7 +866,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             !i.on() && !i.cursed() && !left && !hampers(i) && !i.name.contains("unpaid")
         };
         let fits = |i: &&Item| i.slot() == Some(slot) && sound(i);
-        if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+        if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) || s.sheds_suits() && slot == Slot::Suit {
             return None;
         }
         let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
@@ -1020,7 +1028,7 @@ impl State {
             &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield, Slot::Cloak]
         };
         let bars = |slot: Slot| match slot {
-            Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial(),
+            Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial() || self.sheds_suits(),
             Slot::Shield => self.two_handed() || self.martial(),
             Slot::Gloves => self.pack.wielded().is_some_and(Item::cursed),
             _ => false,
@@ -2199,7 +2207,13 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
             n => n.to_string(),
         };
         let frees = unwields(s, i);
-        let off = i.on().then(|| format!(r"T{l}\e"));
+        // What lies over a suit comes off first, and goes on again.
+        let over = s.pack.armor(Slot::Cloak).filter(|_| i.slot() == Some(Slot::Suit));
+        let over = over
+            .and_then(|c| c.letter)
+            .map(|c| format!(r"T{c}\e"))
+            .unwrap_or_default();
+        let off = i.on().then(|| format!(r"{over}T{l}\e"));
         let off = off.or_else(|| frees.then(|| r"w-\e".to_owned()));
         let drops = format!(r"d{count}{l}\e");
         // What the line keeps it passes over, and has it on: heroes asked to drop the same thing up to 86 times in a game, and waited ten turns each time.
