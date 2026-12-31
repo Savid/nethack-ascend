@@ -683,6 +683,14 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// Whether the game says that there is nobody to pay (`shk.c` `dopay`).
+    pub fn keeperless(&self) -> bool {
+        let nobody = |m: &String| m.contains("appears to be no shopkeeper here");
+        self.view.messages.iter().any(nobody)
+    }
+}
+
 /// Settles with a keeper who stands in the shop's one door over a debt: sells him what he takes, and pays. Says whether it could try.
 pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
     // One it fell into is not always known for a shop.
@@ -706,6 +714,11 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .filter_map(|i| i.letter)
         .collect();
     pay(g).await?;
+    // What it lays down where nobody buys it is left behind: a Caveman put all his wands down so in 13 lives, both of polymorph among them, and each was
+    // ended for that.
+    if g.state.keeperless() {
+        return Ok(false);
+    }
     // Nor does he let anybody by who holds a pick-axe. But he grabs the pack of one that falls through his floor only over a debt (`shk.c`
     // `shopdig`), and a Rogue who owed him nothing sold him five wands, and stood there till he was given up.
     if g.state.view.messages.iter().any(|m| m.contains("do not owe")) {
