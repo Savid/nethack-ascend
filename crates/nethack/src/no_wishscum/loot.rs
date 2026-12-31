@@ -869,9 +869,11 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) || s.sheds_suits() && slot == Slot::Suit {
             return None;
         }
-        let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
+        // What keeps magic off counts for more than any points.
+        let rank = |i: &Item| (i.shields_magic(), i.ac());
+        let new = s.pack.items.iter().filter(fits).max_by_key(|i| rank(i))?;
         let old = s.pack.armor(slot);
-        if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {
+        if old.is_some_and(|o| o.cursed() || rank(o) >= rank(new)) || slot == Slot::Shield && s.two_handed() {
             return None;
         }
         if slot == Slot::Gloves && s.pack.wielded().is_some_and(Item::cursed) {
@@ -1046,7 +1048,12 @@ impl State {
                 i.slot() == Some(*slot) && i.kind.class() == Class::Armor && (i.ac() > 0 || mighty(i)) && sound
             };
             let bare = self.pack.armor(*slot).is_none() && !bars(*slot);
-            let new = self.pack.items.iter().filter(fits).max_by_key(|i| i.ac());
+            let new = self
+                .pack
+                .items
+                .iter()
+                .filter(fits)
+                .max_by_key(|i| (i.shields_magic(), i.ac()));
             new.filter(|_| bare).and_then(|i| i.letter)
         };
         parts.iter().filter_map(best).collect()
@@ -1809,7 +1816,9 @@ impl State {
     /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
     fn laid_by(&self, i: &Item) -> bool {
         let bare = |slot| self.pack.armor(slot).is_none();
-        (self.hero.form.is_some() || self.chooses()) && i.slot().is_some_and(bare)
+        // A light piece goes on again whoever it is, and so does what keeps magic off, which comes off for a suit under it.
+        let own = lasts(i) || i.shields_magic();
+        (self.hero.form.is_some() || self.chooses() || own) && i.slot().is_some_and(bare)
     }
 }
 

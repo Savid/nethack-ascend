@@ -743,7 +743,7 @@ impl State {
     /// What the armor it wears would be good for as new. Rust in the Castle's moat was taken for theft.
     fn clad_new(&self) -> i64 {
         let worn = self.pack.items.iter().filter(|i| i.on());
-        worn.map(|i| i64::from(i.ac_new())).sum()
+        worn.map(|i| i64::from(i.dear())).sum()
     }
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.

@@ -266,6 +266,18 @@ impl Item {
         self.base_ac() + i32::from(self.spe)
     }
 
+    /// Whether it is armor that keeps magic off whoever wears it.
+    pub fn shields_magic(&self) -> bool {
+        self.kind.class() == Class::Armor && self.kind.gives(Prop::MagicResistance)
+    }
+
+    /// What it would be good for as new, and more than any points for what keeps magic off: a Wizard whose cloak did that lost it for a mithril-coat, and
+    /// nothing told him that he was robbed.
+    pub fn dear(&self) -> i32 {
+        const MAGIC: i32 = 10;
+        self.ac_new() + if self.shields_magic() { MAGIC } else { 0 }
+    }
+
     /// What one of its kind takes off, with no enchantment.
     fn base_ac(&self) -> i32 {
         let info = self.likely().info();

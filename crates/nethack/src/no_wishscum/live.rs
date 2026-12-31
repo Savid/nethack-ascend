@@ -80,7 +80,7 @@ impl State {
     /// The same with what it laid down of its own will, and as if nothing were rusted, burnt or rotted: what it has not lost.
     pub fn armor_left(&self) -> i64 {
         let laid = self.laid.iter().map(|(_, i)| i);
-        best_of_each(self.pack.items.iter().chain(laid), Item::ac_new)
+        best_of_each(self.pack.items.iter().chain(laid), Item::dear)
     }
 
     /// What the armor it wears is good for.
