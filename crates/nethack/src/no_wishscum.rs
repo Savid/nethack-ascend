@@ -889,9 +889,10 @@ fn lasting(s: &State, last: bool) -> Wish {
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
         // Without it no zap makes it itself again.
         _ if s.enthroned() && !has(CONTROL.kind) && sound => CONTROL,
+        // Mail first, if it has none yet: that is for the way to the Amulet, and the blade for the way up with it.
+        _ if s.enthroned() && !has(MAIL.kind) && !s.martial() => MAIL,
         _ if s.enthroned() && blade.is_some() => blade.unwrap_or(MAIL),
         // Levitation goes after what lasts: over water it has wings by a charge, and a Ranger spent this wish on that ring in ten lives, at AC 2.
-        _ if s.enthroned() && !has(MAIL.kind) && !s.martial() => MAIL,
         _ if s.enthroned() && !warded && s.martial() => COAT,
         _ if s.enthroned() && !has(FLIES.kind) && sound => FLIES,
         // One of them gives the Castle's wand its charge back. A zap at old scrolls makes them too, by a wand that it has or asks for.
@@ -911,14 +912,15 @@ fn lasting(s: &State, last: bool) -> Wish {
         // A zap at a magic piece makes them too, and the last wish waits for none.
         _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,
-        // With a named blade it comes further than with mail that keeps magic off. Below 0 Luck it comes cursed, and sticks to the hand.
-        _ if blade.is_some() => blade.unwrap_or(MAIL),
-        _ if !warded && s.martial() => COAT,
-        // Without seven of them there is no ritual: an Archeologist had no wish left for them, and 13 lives ended for it. What keeps magic off it another way
-        // needs no mail for that.
-        _ if warded && !s.candled() => CANDLES,
+        // Eleven points of armor halve what a blow takes. Of 20,530 copies that died before the high priest three in four fell to blows, and one in thirty to
+        // what magic resistance stops. Of 18 heroes that did the ritual three of five with this mail had the Amulet, and two of thirteen without.
         _ if !has(MAIL.kind) && !s.martial() => MAIL,
+        _ if !warded && s.martial() => COAT,
+        // Without seven of them there is no ritual: an Archeologist had no wish left for them, and 13 lives ended for it.
         _ if !s.candled() => CANDLES,
+        // With a named blade it comes further on the way up. Fifteen of those 18 had a wish of Vlad's throne for it. Below 0 Luck it comes cursed, and
+        // sticks to the hand.
+        _ if blade.is_some() => blade.unwrap_or(MAIL),
         _ if !has(FREE.kind) && sound => FREE,
         _ if !has(FLIES.kind) && sound => FLIES,
         _ => LIFE,

@@ -5472,7 +5472,7 @@ fn a_hero_of_its_own_body_changes_for_the_planes() {
     assert!(on(4, -2, Some(Form::Lich)) && !on(1, -5, Some(Form::Lich)));
 }
 
-/// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.
+/// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, mail, the candles and a named blade. The other rules ask for what they did.
 #[test]
 fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     let asks = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
@@ -5488,28 +5488,34 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
         ..item(Kind::SCR_CHARGING, 1, Bless::Uncursed)
     }];
     let mut asked = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..6 {
         let wish = nethack::no_wishscum::wish(&s).expect("a wish");
         asked.push(wish.kind);
         s.pack.items.push(Item {
             spe: 4,
             artifact: wish.artifact,
-            ..item(wish.kind, 1, Bless::Blessed)
+            ..item(
+                wish.kind,
+                if wish.kind == Kind::WAX_CANDLE { 7 } else { 1 },
+                Bless::Blessed,
+            )
         });
     }
     let lasting = [
         Kind::WAN_POLYMORPH,
         Kind::RIN_POLYMORPH_CONTROL,
         Kind::SPEED_BOOTS,
-        Kind::SILVER_SABER,
         Kind::GRAY_DRAGON_SCALE_MAIL,
+        Kind::WAX_CANDLE,
+        Kind::SILVER_SABER,
     ];
     assert_eq!(asked, lasting);
-    s.pack.items.truncate(4);
+    s.pack.items.truncate(6);
     // The game refused that blade, and it asks for the next.
     s.view.messages = vec!["For a moment, you feel something in your hands, but it disappears!".to_owned()];
     s.hears_slip();
     assert_eq!(asks(&s), Some(Kind::LONG_SWORD));
+    s.pack.items.truncate(4);
     s.hero.role = Role::Monk;
     assert_eq!(
         asks(&s),
@@ -5551,8 +5557,8 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts_at_a_throne() {
     }
     let lasting = [
         Kind::RIN_POLYMORPH_CONTROL,
-        Kind::SILVER_SABER,
         Kind::GRAY_DRAGON_SCALE_MAIL,
+        Kind::SILVER_SABER,
         Kind::RIN_LEVITATION,
     ];
     assert_eq!(asked, lasting);
