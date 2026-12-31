@@ -672,6 +672,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     let spins = s.morphs() && s.pack.wearing(Kind::RIN_POLYMORPH);
+    // No body is left, in its bag or out of it, and nothing to make one of.
+    let stripped = s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.morphs() && !s.charges();
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
         // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions. But those had no ring of
@@ -689,7 +691,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.luck() < 0 => match () {
             _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
             _ if s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
-            _ if !s.alters() && !s.charges() => SHIFTER,
+            _ if stripped => SHIFTER,
             _ if s.strands() && !s.bears_up() => JUMPS,
             _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
             _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
@@ -748,7 +750,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
         // A Knight whose scrolls for the charges had been cursed took three leaps with no body left, and was 98 lives in his Quest in his own.
-        _ if !s.alters() && !s.charges() => SHIFTER,
+        _ if stripped => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
