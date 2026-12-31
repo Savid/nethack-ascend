@@ -3333,6 +3333,24 @@ fn a_vampire_says_nothing_with_a_ring_of_silver() {
     assert_eq!(s.takes_for(Form::Vampire), Form::Vampire);
 }
 
+/// Vlad comes to a free square beside the hero, and a closet with its door closed has none: a Tourist waited in one for him for four minutes.
+#[test]
+fn a_closet_with_its_door_closed_is_shut() {
+    let (me, door, next) = (Square::new(20, 10), Square::new(21, 10), Square::new(21, 11));
+    let shut = |land: &[(Square, u8)]| {
+        let mut s = State::default();
+        let land = land.iter().map(|(at, what)| format!("[{},{what}]", at.cell()));
+        let land = land.collect::<Vec<_>>().join(",");
+        let hero = r#"{"x":20,"y":10,"dn":6,"dl":1,"dep":37}"#;
+        s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+        s.shut_in()
+    };
+    assert_eq!(shut(&[(me, FLOOR), (door, DOOR)]), Some((Dir::L, door, false)));
+    assert_eq!(shut(&[(me, FLOOR), (door, DOOR), (next, FLOOR)]), None);
+    assert_eq!(shut(&[(me, FLOOR), (door, NO_DOOR)]), None);
+    assert_eq!(shut(&[(me, FLOOR), (next, DOOR)]), None);
+}
+
 /// Below 0 Luck a Ranger wished three times for scrolls of teleportation, and had no body left in the Valley. The ring that gives them comes cursed then, and
 /// goes on all the same, unless its hand is for the ring that says where a leap goes.
 #[test]
