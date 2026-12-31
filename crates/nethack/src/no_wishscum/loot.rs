@@ -1049,7 +1049,8 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     const POINT: i64 = 6;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if g.copy || !shown || s.hero.turn < s.found.undressed || s.bare_parts(&[]).is_empty() {
+    // A vampire that is hurt gets its HP back first, and all falls off it as it does.
+    if g.copy || !shown || s.wanes() || s.hero.turn < s.found.undressed || s.bare_parts(&[]).is_empty() {
         return Ok(false);
     }
     let (ac, hp, form, turn) = (s.hero.ac, s.hero.hp, s.hero.form, s.hero.turn);
@@ -1086,7 +1087,8 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
         let worth = POINT * gain - i64::from(hp - s.hero.hp) - gone;
         let floats = s.hero.floats() && !was;
         let whole = !t.died() && s.pack.relics() == relics && s.hero.form == form && gain > 0 && !floats;
-        if whole && worth > 0 {
+        // One that comes out hurt so much would take it all off again.
+        if whole && worth > 0 && !s.wanes() {
             Verdict::Worth(worth)
         } else {
             Verdict::Never
