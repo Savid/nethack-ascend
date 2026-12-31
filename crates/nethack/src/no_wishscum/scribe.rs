@@ -395,7 +395,7 @@ impl State {
     fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
         const LEAP: u32 = 3;
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
-        if self.jinxed() {
+        if self.jinxed() && !self.frees() {
             return None;
         }
         let n = self.pile();
@@ -525,8 +525,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.proved = g.state.hero.cursed_turn;
         invoke::tell(g).await?;
     }
-    // At once: a Caveman set out with the scroll unread in four lines of six, and read it in none.
-    let calm = !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    // Not before the vibrating square's level, where it reads it whoever stands about it ([`unhex`]): any of three relics may be cursed again on the way,
+    // and the scroll is one thing. Six lines of a Monk read theirs three levels above, with liches on each.
+    let calm = last && !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if g.state.jinxed() && !g.state.invoked() && g.state.frees() && g.state.takes_bound() && calm && !g.copy {
         return invoke::lift(g).await;
     }
