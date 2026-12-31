@@ -357,10 +357,14 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
+    /// Whether it has a scroll, beside those that charge, that a zap may make what lifts a curse of.
+    pub(super) fn has_paper(&self) -> bool {
+        self.pack.sum(Item::sound) + self.pack.sum(Item::spare) > 0
+    }
+
     /// Whether it has something to lift a curse with, or to make that of.
     pub fn may_lift(&self) -> bool {
-        let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
-        let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
+        let paper = self.has_paper() || self.fills() > 1;
         let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
         let fills = self.fills() > 0 && self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
         let zaps = self.shifter().is_some() || fills;
