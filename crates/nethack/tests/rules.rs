@@ -1861,6 +1861,16 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(form(&mut s, Form::Vampire, 58), "on wings");
     assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
     assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
+    form(&mut s, Form::Vampire, 76);
+    assert!(climb::grounded(&s));
+    // Where the map has no rock its wings tell: they would carry it.
+    form(&mut s, Form::Vampire, 62);
+    assert!(!climb::entombed(&s) && climb::grounded(&s));
+    s.hero.conditions = Conditions::FLYING;
+    assert!(!climb::grounded(&s));
+    form(&mut s, Form::Lich, 62);
+    s.hero.conditions = Conditions(0);
+    assert!(!climb::grounded(&s));
 }
 
 /// A hero with the Amulet and both rings of polymorph, on a level of Gehennom whose stairs up are at the end of a hall that the map's `symbol` fills from 20 to 23. Notes one

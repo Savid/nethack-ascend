@@ -60,16 +60,27 @@ pub fn entombed(s: &State) -> bool {
     s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
 }
 
-/// Steps out of the rock in a body that flies: over the next square it does so again (`hack.c` `spoteffects`), and `m` takes it there though that is
-/// water. A Monk that had lost wand and rings stood as a vampire in the rock beside Medusa's sea for two minutes and more. Says whether it did.
-pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
-    let s = &g.state;
+/// Whether its wings do not carry it for the rock that it stands in. By water that is so whatever the map has there: below Medusa's sea a Monk's
+/// showed a corridor where the game had rock, and she stood in it for five minutes. In a trap nobody flies either.
+pub fn grounded(s: &State) -> bool {
     let wings = matches!(
         s.hero.form,
         Some(Form::Vampire | Form::Flayer | Form::Air | Form::Titan)
     );
+    let shore = || {
+        let Some(level) = s.level() else { return false };
+        let wet = |(_, q)| level.terrain(q) == Terrain::Water;
+        level.trap(s.hero.at).is_none() && s.hero.at.around().any(wet)
+    };
+    wings && !s.hero.floats() && (entombed(s) || shore())
+}
+
+/// Steps out of the rock in a body that flies: over the next square it does so again (`hack.c` `spoteffects`), and `m` takes it there though that is
+/// water. A Monk that had lost wand and rings stood as a vampire in the rock beside Medusa's sea for two minutes and more. Says whether it did.
+pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if !s.ruleset.finds_gear || !wings || !shown || s.hero.floats() || !entombed(s) {
+    if !s.ruleset.finds_gear || !shown || !grounded(s) {
         return Ok(false);
     }
     let Some(level) = s.level() else { return Ok(false) };
