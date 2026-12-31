@@ -562,7 +562,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "a cockatrice, {}",
         who.unwrap_or(if worst || lurks { WORST[0] } else { "a crowd" })
     );
-    let vain = once && s.found.stoned.contains(&place) || s.is_dud(&what);
+    let vain = once && s.found.stoned.contains(&place) || s.is_dud(&what) || s.keeps_for_town();
     if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || vain {
         return Ok(false);
     }
