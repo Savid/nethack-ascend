@@ -635,7 +635,11 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) {
+    // It is given up for each of them by itself: another one is another matter. On the Planes nobody gets by while the Wizard lives.
+    let who = WORST.iter().find(|w| near.iter().any(|m| m.name.contains(*w)));
+    let what = format!("a cockatrice, {}", who.unwrap_or(&"a crowd"));
+    let vain = !s.in_branch(Branch::Planes) && s.is_dud(&what);
+    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) || vain {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
@@ -644,7 +648,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let (from, end) = (s.clone(), s.hero.turn + SPAN);
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
+    let (mut landed, mut dead) = (0, 0);
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
+        landed += 1;
+        dead += usize::from(t.died());
         let end = match &t.out {
             Ok(fell) => format!("{fell:?} {:?}", t.state.hero.form),
             Err(halt) => format!("{halt:?}"),
@@ -752,9 +759,14 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let Some((worth, best)) = best else {
-        tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
+        // In Orcus' town 103 such tries of one Wizard found nobody to stone, for 279 s of ten minutes, and in 38 of them all the copies died.
+        if landed > 0 {
+            g.state.gives_up(&what, dead == landed);
+        }
+        tracing::info!(lurks, veiled, %what, landed, dead, given_up = g.state.gave_up(&what), ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
+    g.state.clears_dud(&what);
     if weighs && let Some((other, stay)) = stays(g, COPIES, SPAN).await {
         tracing::info!(cockatrice = worth, other, copy = stay.index, from = g.state.hero.hp, form = ?g.state.hero.form, left = best.state.hero.hp, hp = stay.state.hero.hp, body = ?stay.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "a cockatrice or not");
         if other >= worth {

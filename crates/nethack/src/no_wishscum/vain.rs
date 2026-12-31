@@ -7,6 +7,9 @@ use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
 use crate::state::State;
 
+/// The lives that go without a kind of set that came to nothing, after which one tries it again.
+const RESTS: u8 = 4;
+
 /// What came to nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stale {
@@ -44,6 +47,9 @@ struct Dud {
     rests: u8,
     /// The turn that it failed on in this life. Asked again on the same one all copies do the same.
     failed: Option<i64>,
+    /// Whether that was once, and no more than chance: another time in a row it is given up.
+    #[serde(default)]
+    once: bool,
 }
 
 impl State {
@@ -108,25 +114,61 @@ impl State {
             had,
             rests: 0,
             failed: Some(turn),
+            once: false,
         });
+    }
+
+    /// Notes that no copy of such sets came through, which gives them up from now on, in this life too: at once where all died, and else the second time
+    /// in a row.
+    pub fn gives_up(&mut self, what: &str, died: bool) {
+        let place = self.hero.place;
+        let is = |d: &&Dud| d.what == what && d.place == place;
+        let before = self.found.stale.duds.iter().find(is).cloned();
+        self.notes_dud(what);
+        let Some(dud) = self.found.stale.duds.last_mut() else {
+            return;
+        };
+        dud.once = !died && before.is_none();
+        dud.rests = if dud.once { 0 } else { RESTS };
+        // A save from before it spent some is no news.
+        for (had, then) in dud.had.iter_mut().zip(before.iter().flat_map(|d| d.had)) {
+            *had = then.max(*had);
+        }
+    }
+
+    /// Whether they are given up here for the lives to come.
+    pub fn gave_up(&self, what: &str) -> bool {
+        let is = |d: &Dud| d.what == what && d.place == self.hero.place && d.rests > 0;
+        self.found.stale.duds.iter().any(is)
+    }
+
+    /// Forgets that such sets came to nothing here, as one came through.
+    pub fn clears_dud(&mut self, what: &str) {
+        let place = self.hero.place;
+        self.found.stale.duds.retain(|d| d.what != what || d.place != place);
     }
 
     /// Takes over what the life before it found to come to nothing.
     pub fn learns_from(&mut self, line: &State) {
-        /// The lives that go without such a set, after which one tries it again.
-        const RESTS: u8 = 4;
         // Where that life found the stairs up after all, the next one looks for them at once.
         let found = |l: &Look| l.up && line.dungeon.level(l.place).is_some_and(|l| l.up().is_some());
         self.found.stale.look = line.found.stale.look.clone().filter(|l| !found(l));
         let next = |d: &Dud| Dud {
-            rests: if d.failed.is_some() {
-                RESTS
-            } else {
-                d.rests.saturating_sub(1)
+            rests: match d.failed {
+                _ if d.once => 0,
+                Some(_) => RESTS,
+                None => d.rests.saturating_sub(1),
             },
             failed: None,
             ..d.clone()
         };
-        self.found.stale.duds = line.found.stale.duds.iter().map(next).filter(|d| d.rests > 0).collect();
+        self.found.stale.duds = line
+            .found
+            .stale
+            .duds
+            .iter()
+            .map(next)
+            .filter(|d| d.rests > 0 || d.once)
+            .collect();
     }
 }
