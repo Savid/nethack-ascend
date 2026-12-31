@@ -3078,6 +3078,39 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
 
+/// A ring of silver falls off whoever becomes a vampire, and does not go on again (`artifact.c` `retouch_object`). It goes on a lich.
+#[test]
+fn a_vampire_says_nothing_with_a_ring_of_silver() {
+    let ring = |kind: Kind, look: &str| Item {
+        look: look.to_owned(),
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let (control, change) = (Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH);
+    let mut s = State::default();
+    for (look, form, chooses) in [
+        ("silver", Some(Form::Vampire), false),
+        ("silver", Some(Form::Lich), true),
+        ("silver", None, true),
+        ("jade", Some(Form::Vampire), true),
+    ] {
+        s.pack.items = vec![ring(control, look)];
+        s.hero.form = form;
+        assert_eq!((s.chooses(), s.has_say()), (chooses, true), "{look} {form:?}");
+    }
+    s.hero.form = Some(Form::Vampire);
+    s.pack.items = vec![ring(control, "jade"), ring(change, "silver")];
+    assert!(s.chooses() && !s.morphs());
+    s.hero.form = None;
+    assert!(s.morphs());
+    // So it is no vampire with either of them, and nobody eats his own kind for that.
+    assert_eq!(s.takes_for(Form::Vampire), Form::Flayer);
+    assert_eq!(s.takes_for(Form::Xorn), Form::Xorn);
+    s.hero.place = Place::new(Branch::Quest, 3);
+    assert_eq!(s.takes_for(Form::Vampire), Form::Lich);
+    s.pack.items = vec![ring(control, "jade"), ring(change, "ivory")];
+    assert_eq!(s.takes_for(Form::Vampire), Form::Vampire);
+}
+
 #[test]
 fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
     let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);

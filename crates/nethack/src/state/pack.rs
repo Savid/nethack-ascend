@@ -194,6 +194,11 @@ impl Item {
         self.worn.has(Worn::ON)
     }
 
+    /// Whether it is the ring that is of silver in this game: what a ring is made of goes with its look (`o_init.c` `shuffle`).
+    pub fn silver_ring(&self) -> bool {
+        self.kind.class() == Class::Ring && self.look == "silver"
+    }
+
     /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
     fn likely(&self) -> Kind {
         let alike = |k: &Kind| k.class() == Class::Armor && k.info().look == self.look;

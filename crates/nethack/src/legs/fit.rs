@@ -132,11 +132,11 @@ impl State {
         (wielded.is_none_or(|w| w.id != sword.id && !w.cursed())).then_some(Chore::Wield(sword.letter?))
     }
 
-    /// Whether a thing is of silver, which no hero with lycanthropy can take in hand. One tried to put its shield on for 70 turns,
+    /// Whether a thing is of silver, which no hero with lycanthropy can take in hand, and no vampire. One tried to put its shield on for 70 turns,
     /// turned into a werewolf, and the line was given up.
-    fn sears(&self, i: &Item) -> bool {
-        let ring = i.kind.class() == Class::Ring && i.look == "silver";
-        self.hero.lycanthrope && (ring || matches!(i.kind, Kind::SHIELD_OF_REFLECTION | Kind::SILVER_SABER))
+    pub fn sears(&self, i: &Item) -> bool {
+        let silver = i.silver_ring() || matches!(i.kind, Kind::SHIELD_OF_REFLECTION | Kind::SILVER_SABER);
+        self.hero.shuns_silver() && silver
     }
 
     /// The armor to put on, or to take off for it.
