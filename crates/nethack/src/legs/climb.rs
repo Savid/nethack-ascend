@@ -234,21 +234,67 @@ pub fn hunted(s: &State) -> bool {
 /// The first level of Gehennom that Orcus' town may be.
 const TOWN: u8 = 10;
 
+/// Which level of Gehennom is Orcus' town, by the game's own map of it or by who lives there.
+fn town(s: &State) -> Option<u8> {
+    let named = s.dungeon.special("orcus").map(|p| p.level);
+    named.or(s.found.town)
+}
+
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
-    let least = s.sighting(Species::ORCUS).map_or(TOWN, |seen| seen.at.place.level);
+    let seen = || s.sighting(Species::ORCUS).map(|seen| seen.at.place.level);
+    let least = town(s).or_else(seen).unwrap_or(TOWN);
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
+/// Notes which level is Orcus' town, by those who live there: shades are made nowhere else, and no human zombie so deep (`orcus.lua`,
+/// `makemon.c`). Some follow whoever goes back down, so it is the first level where one is seen. The Wizard's Tower has graves too.
+pub fn spots_town(s: &mut State) {
+    const THEIRS: [Species; 3] = [Species::ORCUS, Species::SHADE, Species::HUMAN_ZOMBIE];
+    let (place, at) = (s.hero.place, s.hero.at);
+    let may = s.ruleset.finds_gear && place.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&place.level);
+    let tower = || ["wizard1", "wizard2", "wizard3"].iter().any(|n| s.at_special(n));
+    if may && s.found.town.is_none() && !tower() && THEIRS.iter().any(|k| s.around.nearest(*k, at).is_some()) {
+        s.found.town = Some(place.level);
+    }
+}
+
+/// Whether it stands in Orcus' town.
+fn in_town(s: &State) -> bool {
+    s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
+}
+
+/// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
+/// half a minute, three or four lives in. Two never came out, so it is for where three lives in a row came to nothing.
+pub fn spares(s: &State) -> bool {
+    let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
+    s.ruleset.finds_gear && last && beneath_orcus(s) && !s.balked()
+}
+
+/// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
+/// Sanctum 18 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps.
+pub fn spilt(before: &State, now: &State) -> bool {
+    let held = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+    let below = now.hero.place.level >= town(now).unwrap_or(TOWN);
+    beneath_orcus(before) && now.in_gehennom() && below && held(before) && !held(now)
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
+    let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    // Of 57 tries to drink one in the town 45 took the hero over it, and of 1,955 visits without one 25 came through. Heroes that waited till Orcus was
+    // in sight died there with it, 260 times of 328. The last is for nowhere else below the town: of 18 that were drunk on the level under it, where
+    // he had followed, two brought the hero past.
+    if held > 0 && in_town(s) {
+        return true;
+    }
     let crowd = s.foes_in(1).count();
     // The last two are for Orcus and the lords above him: of 18 heroes that came from Dlvl 41 to the stairs below him in a minute or so 10
     // stayed there, and two had drunk four each on the way, where copies need seconds for a level.
     // One that has no other body left drinks one of them where it is stuck: three Monks stood for minutes below the Wizard's Tower with two.
     let kept = if s.alters() || s.charger().is_some() { 2 } else { 1 };
-    if s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) <= kept && beneath_orcus(s) {
-        return s.around.nearest(Species::ORCUS, s.hero.at).is_some();
+    if s.ruleset.finds_gear && held <= kept && beneath_orcus(s) {
+        return false;
     }
     hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
@@ -393,6 +439,7 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
         let left = up.map_or(100, |at| left(&g.state, at));
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
+        spots_town(&mut g.state);
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
             continue;
         }

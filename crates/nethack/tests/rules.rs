@@ -2734,6 +2734,44 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
+/// A hero with the Amulet on a level of Gehennom, with Orcus' town on the thirteenth and so many cursed potions of gain level.
+fn below_the_town(level: u8, potions: u32) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, level);
+    s.found.town = Some(13);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    if potions > 0 {
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+    }
+    s
+}
+
+/// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
+#[test]
+fn the_last_potion_is_for_the_town_of_orcus() {
+    assert!(!climb::flees(&below_the_town(14, 1)), "below it");
+    assert!(climb::flees(&below_the_town(13, 1)), "in it, whoever is in sight");
+    assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
+    let mut s = below_the_town(20, 1);
+    assert!(climb::spares(&s), "where the Amulet was lifted");
+    s.course.balked = Some((s.hero.place, 3));
+    assert!(!climb::spares(&s), "where life after life comes to nothing");
+    s.hero.place.level = 19;
+    assert!(climb::spares(&s), "on another level");
+    assert!(!climb::spares(&below_the_town(20, 2)), "one of two");
+}
+
+/// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
+#[test]
+fn a_climb_goes_on_from_where_it_had_its_potion() {
+    let up = |level, potions| below_the_town(level, potions).rank();
+    assert!(up(21, 1) > up(13, 0), "the potion before eight levels");
+    assert!(up(12, 0) > up(14, 1), "the town behind it before the potion");
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {

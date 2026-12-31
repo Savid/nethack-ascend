@@ -994,7 +994,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && Box::pin(sanctum::unshut(g)).await? {
         return Ok(true);
     }
-    if (below || climb::flees(&g.state)) && lift(g, 1).await? {
+    climb::spots_town(&mut g.state);
+    let rises = below && !climb::spares(&g.state);
+    if (rises || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
     if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
