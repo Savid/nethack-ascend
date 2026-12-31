@@ -4514,3 +4514,33 @@ fn a_copy_that_angers_a_shopkeeper_counts_for_less() {
     assert!(angry.wronged(&calm) > 0);
     assert_eq!((calm.wronged(&calm), angry.wronged(&angry)), (0, 0));
 }
+
+/// In a room full of webs the game asks before a step at each of them, caught in one or not.
+#[test]
+fn a_hero_in_a_web_pulls_at_no_other_trap() {
+    /// The mark of a web.
+    const WEB: i32 = 66;
+    let at = Square::new(30, 10);
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":1,"dep":1}"#;
+    let caught = |webs: &[Square]| {
+        let land = at.around().map(|(_, q)| q).chain([at]);
+        let land = land.map(|q| format!("[{},{}]", q.cell(), if webs.contains(&q) { WEB } else { 19 }));
+        let land: Vec<String> = land.collect();
+        let mut s = State::default();
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    let aslant = |d: &Dir| d.diagonal();
+    let corners: Vec<Square> = at.around().filter(|(d, _)| d.diagonal()).map(|(_, q)| q).collect();
+    assert!(caught(&[]).pulls().as_ref().is_some_and(aslant), "out of a bear trap");
+    assert_eq!(caught(&corners).pulls(), None, "a bear trap among webs");
+    let mut webs = corners;
+    webs.push(at);
+    let way = caught(&webs).pulls();
+    assert!(way.is_some_and(|d| !d.diagonal()), "{way:?}");
+    webs.extend(at.around().map(|(_, q)| q));
+    assert_eq!(caught(&webs).pulls(), None);
+}
