@@ -18,6 +18,9 @@ pub struct Stale {
     pub aim: Option<(Place, Square)>,
     /// The scrolls and the wands of polymorph that it had as it last laid paper for charges on a new level.
     pub stake: Option<(u32, u32)>,
+    /// From where it looked for columns of the level that nobody had seen, and how often.
+    #[serde(default)]
+    pub slits: Vec<(Place, Square, u8)>,
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,
