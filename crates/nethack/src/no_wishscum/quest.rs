@@ -510,7 +510,7 @@ impl State {
     /// that it fights in. Each is tried once on a level, and none again that came to nothing there: a Rogue stood on one square of his last level as a mind
     /// flayer for twelve sets of copies, 90 seconds, and had the Bell with the first set as a xorn.
     pub fn next_body(&self) -> Option<Form> {
-        let rock = Some(Form::Xorn).filter(|_| self.wants_rock());
+        let rock = self.wants_rock().then_some(Form::Xorn);
         let fresh = |f: &Form| self.hero.form != Some(self.takes_for(*f)) && !self.balked(Some(*f));
         let able = self.in_branch(Branch::Quest) && self.chooses();
         rock.into_iter().chain([self.body()]).find(|f| able && fresh(f))
