@@ -263,6 +263,16 @@ impl Item {
         if untold { 1 } else { i32::from(info.ac) }
     }
 
+    /// What the kinds that may look like this weigh, the middle one of them: all horns weigh the same, and of four pairs of gloves three do. A Caveman
+    /// with a horn and a pair of gloves that counted for nothing took himself for 596, and at 625 went through no gap.
+    fn weighs_like(&self) -> u32 {
+        let class = self.kind.class();
+        let alike = Kind::all().filter(|k| k.class() == class && k.may_look(&self.look));
+        let mut weights: Vec<u16> = alike.map(|k| k.info().weight).collect();
+        weights.sort_unstable();
+        weights.get(weights.len() / 2).copied().map_or(0, u32::from)
+    }
+
     pub fn weight(&self) -> u32 {
         // A gray stone whose kind is not told, as flint is not, weighs 10 where it is no loadstone.
         let gray = self.kind.info().name == "generic gem" && self.name.contains(" stone");
@@ -274,6 +284,7 @@ impl Item {
             Class::Wand if self.kind.is_unknown() => 7,
             Class::Scroll if self.kind.is_unknown() => 5,
             Class::Ring if self.kind.is_unknown() => 3,
+            Class::Tool | Class::Armor if self.kind.is_unknown() => self.weighs_like(),
             _ => u32::from(self.kind.info().weight),
         };
         let held: u32 = self.contents.iter().map(Item::weight).sum();
