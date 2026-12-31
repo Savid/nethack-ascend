@@ -746,6 +746,10 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
                 }
+                // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
+                if c.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+                    rings(c, &[Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL]).await?;
+                }
                 enter(c, false).await?;
                 // An empty wand has a last charge one time in 121, and each copy has some turns before the crowd at the stairs is too much.
                 let (mut blinks, mut wrung) = (0, 0);
