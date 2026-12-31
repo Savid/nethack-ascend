@@ -553,7 +553,11 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     }
     // A few lines tell any number there, and one request holds them.
     if c.state.scrawls_quick() && c.state.scrawl(1).is_some() {
-        return c.play(c.state.shifted(c.state.own_lines(i), r"\e")).await;
+        // An Escape would shut a question that the first copy is to answer.
+        return match c.state.own_lines(i) {
+            0 => Ok(()),
+            n => c.play(c.state.shifted(n, r"\e")).await,
+        };
     }
     let mut left = i;
     while left > 0 {
