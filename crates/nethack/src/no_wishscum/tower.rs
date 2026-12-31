@@ -158,6 +158,11 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         };
     }
     g.keys(":").await?;
+    // A greased ring slips off turns after the spray too: a Valkyrie's of polymorph control was cleared away with what else lay there, and she blasted for
+    // the Wizard in vain for 206 seconds.
+    if !g.state.lying().is_empty() && retrieve(g).await? {
+        return Ok(true);
+    }
     if !g.state.lying().is_empty() {
         g.state.found.sits += 3;
         stock::clear(g).await?;
@@ -173,6 +178,7 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     g.state.found.sits += 1;
+    g.state.found.seated = shape::holds(&g.state);
     g.keys(r"#sit\r").await?;
     const BECOMES: &str = "Become what kind of monster";
     if let Some(lich) = g.state.hero.body(Form::Lich)
@@ -199,6 +205,32 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         scribe::take_up(g).await?;
     }
     Ok(true)
+}
+
+impl State {
+    /// What it held as it last sat on Vlad's throne and holds no more.
+    pub fn slipped(&self) -> Vec<(u32, String)> {
+        let gone = |(id, _): &&(u32, String)| self.pack.items.iter().all(|i| i.id != *id);
+        self.found.seated.iter().filter(gone).cloned().collect()
+    }
+}
+
+/// Takes up from Vlad's throne what fell off the hero there. Says whether it has any of that again.
+async fn retrieve(g: &mut Game) -> Result<bool, Halt> {
+    let own = g.state.slipped();
+    if own.is_empty() {
+        return Ok(false);
+    }
+    shape::take_up(g, &own).await?;
+    // By another name than it had it is taken with all that lies there.
+    if g.state.slipped().len() == own.len() && !g.state.lying().is_empty() && g.state.greasy() {
+        scribe::take_up(g).await?;
+    }
+    let left = g.state.slipped();
+    tracing::info!(?own, ?left, said = ?g.state.view.messages, "what slipped off onto Vlad's throne");
+    // What burnt or was stolen is not there, and is not looked for again.
+    g.state.found.seated.retain(|had| !left.contains(had));
+    Ok(left.len() < own.len())
 }
 
 /// Goes from one chest to the next till it has seven candles.
