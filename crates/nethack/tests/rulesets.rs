@@ -21,7 +21,7 @@ use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Bless, Deed, Form, Item, State, Worn};
+use nethack::state::{Bless, Deed, Form, Item, Prop, State, Worn};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -699,6 +699,41 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         dungeon["met"] = json!([{ "place": castle, "special": "castle", "into": [], "vibrates": false }]);
         s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
         assert_eq!(s.way(&[]).wet, wet, "{place:?} {form:?}");
+    }
+}
+
+/// Vlad's Tower is a dungeon of its own: a leap from it comes to the levels of Gehennom above its top, and one that is to go deeper to its own lowest.
+#[test]
+fn a_leap_out_of_vlads_tower_goes_up() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max) = (16, 16);
+    s.hero.place = Place::new(Branch::Vlad, 1);
+    s.hero.own.insert(Prop::TeleportControl);
+    s.pack.items.push(Item {
+        id: 1,
+        letter: Some('a'),
+        kind: Kind::SCR_TELEPORTATION,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Cursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: "a cursed scroll of teleportation".to_owned(),
+        contents: Vec::new(),
+    });
+    let mut dungeon = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    dungeon["first"] = json!([[Branch::Gehennom, 26], [Branch::Vlad, 35]]);
+    s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
+    for (depth, can) in [(30, true), (34, true), (35, false), (36, false), (38, false)] {
+        assert_eq!(s.leaps(depth), can, "Dlvl {depth}");
     }
 }
 

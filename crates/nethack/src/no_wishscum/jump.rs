@@ -167,10 +167,12 @@ impl State {
         cursed || self.pair().is_some()
     }
 
-    /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
+    /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too. Out of Vlad's Tower the game takes it to
+    /// the levels of Gehennom above that, and whoever asks for one further down comes no deeper than the tower's own lowest (`dungeon.c` `get_level`).
     pub fn leaps(&self, depth: i16) -> bool {
         let quest = self.in_branch(Branch::Quest) && self.orb().is_some();
-        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom) || quest;
+        let tower = self.in_branch(Branch::Vlad) && depth < self.dungeon.depth(Place::new(Branch::Vlad, 1));
+        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom) || quest || tower;
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         // A worm reads as well as anybody (`read.c` `doread`), and puts no ring on.
         let steers = self.has(Prop::TeleportControl);
