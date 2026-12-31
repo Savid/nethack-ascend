@@ -150,6 +150,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if !g.state.strolls() {
+        tracing::info!(bleeds = ?g.state.bleeds(), foes = %g.state.about(), text = %g.state.progress().summary, "copies go first");
         return Ok(false);
     }
     let h = &g.state.hero;
