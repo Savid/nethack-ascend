@@ -81,7 +81,8 @@ pub struct Eyes {
     deeds: Deeds,
     /// Whether anything was ever stolen from the hero.
     robbed: bool,
-    /// Whether the Quest's leader called to the hero since the overview was read, which says on which level.
+    /// Whether the Quest's leader called or spoke to the hero since the overview was read, which says on which level he waits and whether he let the
+    /// hero in.
     called: bool,
     /// Whether it looks at what lies about.
     seeks: bool,
@@ -742,6 +743,9 @@ impl Eyes {
     /// Takes in one line of the game's own words.
     fn hear(&mut self, message: &str) {
         self.deeds.hear(message);
+        // The leader speaks in quotes, and has more to say to one he has let in (`quest.lua`, `encourage`). The words he does that with come once, and
+        // a Caveman who had missed them went after him for 200 seconds: whether he did stands in the overview.
+        self.called |= self.place == Place::new(Branch::Quest, 1) && message.starts_with('"');
         for said in Said::read(message) {
             match said {
                 Said::CursedItems => self.pack.doubted = true,
@@ -1112,5 +1116,20 @@ mod tests {
         assert_eq!(told(&loaded.deeds), told(&eyes.deeds));
         // It is looked at anew all the same.
         assert!(!loaded.open && !loaded.pack.read);
+    }
+
+    /// Whatever the leader says on his level has the overview read, which tells whether he has let the hero in. What others say has not.
+    #[test]
+    fn the_leaders_words_are_looked_up_in_the_overview() {
+        let advice = "\"Your best chance with the Chromatic Dragon will be to keep moving.\"";
+        let hears = |place, words| {
+            let mut eyes = Eyes::new(Memory::default(), false);
+            eyes.place = place;
+            eyes.hear(words);
+            eyes.called
+        };
+        assert!(hears(Place::new(Branch::Quest, 1), advice));
+        assert!(!hears(Place::new(Branch::Quest, 1), "You hit the bugbear!"));
+        assert!(!hears(Place::new(Branch::Doom, 1), advice));
     }
 }
