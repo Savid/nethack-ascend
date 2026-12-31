@@ -46,22 +46,23 @@ pub const LORDS: [Species; 5] = [
     Species::BAALZEBUB,
 ];
 
+/// Whether it stands in the rock, where nobody flies (`hack.c` `switch_terrain`), and the game lets who does not onto no water. A Monk that was a xorn
+/// below Medusa's sea became a vampire there, found no way for wings, and was told that there is one, for seven minutes.
+pub fn entombed(s: &State) -> bool {
+    let solid = [
+        Terrain::Rock,
+        Terrain::Wall,
+        Terrain::SecretDoor,
+        Terrain::SecretCorridor,
+    ];
+    s.level().is_some_and(|l| solid.contains(&l.terrain(s.hero.at)))
+}
+
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
     let held: Vec<Square> = s.boulders();
-    // Nobody flies in the rock (`hack.c` `switch_terrain`), and the game lets who does not onto no water: a Monk that was a xorn below Medusa's sea
-    // became a vampire there, found no way for wings, and was told that there is one, for seven minutes.
-    let rock = |at| {
-        let solid = [
-            Terrain::Rock,
-            Terrain::Wall,
-            Terrain::SecretDoor,
-            Terrain::SecretCorridor,
-        ];
-        s.level().is_some_and(|l| solid.contains(&l.terrain(at)))
-    };
     let way = Way {
-        floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && !rock(s.hero.at),
+        floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && (s.burrows() || !entombed(s)),
         phases: false,
         wet: false,
         handless: form == Some(Form::Air),
@@ -877,7 +878,7 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
         return Ok(false);
     }
     // A xorn in the rock of the Sanctum was a vampire again at each walk, and the hero a xorn after it: four charges went on two squares.
-    let whole = if open(s, Some(Form::Vampire)) {
+    let whole = if open(s, Some(Form::Vampire)) && !entombed(s) {
         body(s)
     } else {
         Form::Xorn

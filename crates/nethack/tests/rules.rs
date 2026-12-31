@@ -1772,6 +1772,7 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!form(&mut s, Form::Xorn, 10), "beside the stairs");
     assert!(form(&mut s, Form::Vampire, 58), "on wings");
     assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
+    assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
