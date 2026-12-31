@@ -233,6 +233,9 @@ impl Dungeon {
         self.look(place, |level| {
             level.stairs.retain(|s| s.at != at);
             level.ways.retain(|w| w.0 != at);
+            if !level.shams.contains(&at) {
+                level.shams.push(at);
+            }
         });
     }
 
@@ -777,6 +780,9 @@ pub struct Level {
     pub stairs: Vec<Stairs>,
     /// Where those that someone has taken lead, and the portals.
     ways: Vec<(Square, Place)>,
+    /// The squares that passed for stairs till somebody stood there and found none. One line of a game told the next of them again.
+    #[serde(default)]
+    shams: Vec<Square>,
     /// Its shops, each by the floor round its keeper that was seen.
     shops: Vec<Room>,
     /// The squares of rock that would not let a xorn through.
@@ -1096,6 +1102,7 @@ impl Level {
             boulders: Vec::new(),
             stairs: Vec::new(),
             ways: Vec::new(),
+            shams: Vec::new(),
             shops: Vec::new(),
             firm: BTreeSet::new(),
             sent: Vec::new(),
@@ -1120,7 +1127,11 @@ impl Level {
         (0..CELLS).any(more)
             || told.found().any(|t| self.trap(t.at).is_none())
             || told.ways.iter().any(|w| !self.ways.contains(w))
-            || told.stairs.iter().any(|w| self.stairs.iter().all(|k| k.at != w.at))
+            || told.shams.iter().any(|at| !self.shams.contains(at))
+            || told
+                .stairs
+                .iter()
+                .any(|w| self.stairs.iter().all(|k| k.at != w.at) && !self.shams.contains(&w.at))
             || !told.hard.is_subset(&self.hard)
             || self.special.is_empty() && !told.special.is_empty() && !told.special.starts_with("wizard")
     }
@@ -1141,9 +1152,13 @@ impl Level {
         }
         let new = told.found().filter(|t| self.traps.iter().all(|k| k.at != t.at));
         self.heard.extend(new.copied().collect::<Vec<_>>());
+        let shams = told.shams.iter().filter(|at| !self.shams.contains(at));
+        let shams: Vec<Square> = shams.copied().collect();
+        self.shams.extend(shams);
         let new = told.stairs.iter().filter(|w| self.stairs.iter().all(|k| k.at != w.at));
         let new: Vec<_> = new.copied().collect();
         self.stairs.extend(new);
+        self.stairs.retain(|s| !self.shams.contains(&s.at));
         told.ways.iter().for_each(|(at, to)| self.may_lead(*at, *to));
         let new = told.shops.iter().filter(|r| !self.shops.contains(r));
         let new: Vec<_> = new.copied().collect();
