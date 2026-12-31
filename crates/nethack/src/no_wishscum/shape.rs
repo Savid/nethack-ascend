@@ -267,6 +267,14 @@ impl State {
         self.pack.relics().amulet && lacks && last && climb::beneath_orcus(self) && !climb::in_town(self)
     }
 
+    /// Whether it asks the ring for a body before the wand where somebody is near, too: on the way up with the Amulet, once it is out of the Sanctum. Of 1,123
+    /// times that it was asked beside a foe the ring gave a body 43 in 100, and beside one on Air 6. In Orcus' town it stays as it was.
+    pub fn asks_ring_first(&self) -> bool {
+        let below = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
+        let climbs = self.in_branch(Branch::Doom) || self.in_gehennom() && !below && !climb::in_town(self);
+        self.pack.relics().amulet && self.morphs() && climbs
+    }
+
     /// Whether a zap or the ring may make that of it here. Inside of the rock a xorn becomes nothing else with the Amulet, but a tengu, whose copies are at
     /// the stairs before the game plays them.
     pub fn may_become(&self, body: &str) -> bool {
@@ -917,9 +925,11 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if !g.state.morphs() || g.state.stiffened(again) {
         return Ok(false);
     }
-    // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
+    // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm. On the way up that charge
+    // goes only where one set of copies had no body by the ring.
     let pressed = g.state.pressed(2);
-    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_town() && !g.state.bogs() {
+    let first = g.state.keeps_for_town() || g.state.bogs() || g.state.asks_ring_first();
+    if pressed && g.state.shifter().is_some() && !first {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of

@@ -2616,6 +2616,23 @@ fn the_last_charge_is_for_orcus_where_no_potion_is_left() {
     assert!(!s.keeps_for_town(), "without the ring");
 }
 
+/// With the Amulet the ring is asked for a body before a charge goes, whoever is near, but not in his town and not on the Planes.
+#[test]
+fn the_ring_comes_before_the_wand_on_the_way_up() {
+    let mut s = hall(19);
+    (s.hero.place.level, s.found.town) = (14, Some(13));
+    assert!(s.asks_ring_first());
+    s.hero.place.level = 13;
+    assert!(!s.asks_ring_first(), "in the town");
+    for (branch, asks) in [(Branch::Doom, true), (Branch::Planes, false)] {
+        s.hero.place = Place::new(branch, 1);
+        assert_eq!(s.asks_ring_first(), asks);
+    }
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    assert!(!s.asks_ring_first(), "without the ring");
+}
+
 /// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
 #[test]
 fn orcus_may_be_above_a_hero_that_fell_past_his_town() {
