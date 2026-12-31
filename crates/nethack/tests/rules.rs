@@ -665,6 +665,44 @@ fn dungeon(dl: u8, made: u8) -> Arc<Dungeon> {
     s.dungeon
 }
 
+/// Out of Gehennom the last three charges are for the Planes, but not without the ring, and the scroll that fills the wand is read before the water.
+#[test]
+fn the_last_charges_are_for_the_planes() {
+    let mut known = serde_json::to_value(&*dungeon(12, 0)).expect("the dungeon");
+    known["met"][0]["special"] = "castle".into();
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: Arc::new(serde_json::from_value(known).expect("the dungeon")),
+        ..State::default()
+    };
+    for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH, Kind::AMULET_OF_YENDOR] {
+        s.pack.items.push(item(kind, 1, Bless::Uncursed));
+    }
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 3;
+    s.pack.items.push(wand);
+    for (branch, level, water, keeps) in [
+        (Branch::Gehennom, 12, true, false),
+        (Branch::Gehennom, 11, false, false),
+        (Branch::Doom, 12, false, true),
+        (Branch::Doom, 1, false, false),
+        (Branch::Planes, 1, false, false),
+    ] {
+        s.hero.place = Place::new(branch, level);
+        assert_eq!(climb::soaked_there(&s), water, "{branch:?} {level}");
+        assert_eq!(s.keeps_for_planes(), keeps, "{branch:?} {level}");
+    }
+    s.hero.place = Place::new(Branch::Doom, 12);
+    s.pack.items.last_mut().expect("the wand").spe = 4;
+    assert!(!s.keeps_for_planes(), "with one to spare");
+    s.pack.items.last_mut().expect("the wand").spe = 3;
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    assert!(!s.keeps_for_planes(), "without the ring");
+    s.hero.place = Place::new(Branch::Gehennom, 12);
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!climb::soaked_there(&s), "on the way down");
+}
+
 /// A line that reached the first `goals` relics and holds those of `held`, on one of 12 levels made in one of 3 ways. A drained
 /// one lost its levels there.
 fn state((goals, held, dl, made, hp, drained): (usize, [bool; 4], u8, u8, i32, bool)) -> State {

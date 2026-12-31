@@ -283,6 +283,13 @@ pub fn beneath_medusa(s: &State) -> bool {
     may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
 }
 
+/// Whether water lies in its way that washes its scrolls blank: the Castle's moat, which 64 of 66 heroes crossed on the bottom as a xorn and two as an
+/// arch-lich, or Medusa's sea. Of 17 that went into the moat with a good scroll of charging 14 came out without.
+pub fn soaked_there(s: &State) -> bool {
+    let castle = s.at_special("castle") && s.ruleset.finds_gear && s.pack.relics().amulet;
+    castle || by_medusa(s)
+}
+
 /// Whether one that finds its gear stands on Medusa's own level with the Amulet.
 pub fn by_medusa(s: &State) -> bool {
     s.ruleset.finds_gear && s.pack.relics().amulet && s.dungeon.special("medusa") == Some(s.hero.place)
