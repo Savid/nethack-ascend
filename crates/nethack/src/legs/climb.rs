@@ -26,7 +26,7 @@ use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout, scout_alive};
 use crate::state::{Bless, Form, Item, Sighting, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
 const RISES: u32 = 16;
@@ -85,6 +85,14 @@ pub fn shut_in(s: &State) -> bool {
     let sees = !s.hero.is(Conditions::BLIND) && !s.view.engulfed;
     let all = || s.hero.at.around().all(|(_, q)| solid(s, q));
     s.ruleset.finds_gear && s.in_gehennom() && sees && !s.burrows() && solid(s, s.hero.at) && all()
+}
+
+/// Whether it takes no step in a body that nobody chose: under a load that is too much for that, or in the rock that it went into as a xorn, where only
+/// what is small squeezes out. A Monk lay so under his pack for 163 s, and a Valkyrie stood in the Valley's wall as a beast for 110 s and 15 turns, while
+/// each set of copies looked for the stairs up. The ring of polymorph changes it as it waits, or that body ends.
+pub fn held_fast(s: &State) -> bool {
+    let odd = s.ruleset.finds_gear && s.hero.polymorphed && s.hero.form.is_none() && !s.view.engulfed;
+    odd && (s.hero.load >= Load::Overtaxed || s.morphs() && entombed(s))
 }
 
 /// Whether its wings do not carry it for the rock that it stands in. By water that is so whatever the map has there: below Medusa's sea a Monk's

@@ -122,6 +122,11 @@ impl State {
         amulet || self.keeps_ring_on() && !self.pack.holds(Kind::RIN_TELEPORT_CONTROL)
     }
 
+    /// Whether a copy that is to change does it by that ring, and zaps no wand.
+    fn waits_for_ring(&self) -> bool {
+        self.morphs() && (self.found.waits > 0 || self.shifter().is_none())
+    }
+
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
     pub fn molts(&self) -> bool {
         self.morphs() && !self.stiffened(AGAIN)
@@ -1748,15 +1753,25 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
-    // five charges in its wand. It lays down what is heavy, and takes that up in the new body.
+    // five charges in its wand. It lays down what is heavy, and takes that up in the new body. The ring works under any load: every copy of a Monk that was
+    // to wait for it asked to drop his unicorn's horn first, which the guard keeps, and 44 sets ended at that.
     let had = holds(&g.state);
-    while g.state.hero.load >= Load::Overtaxed {
-        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand;
+    let mut kept = Vec::new();
+    while g.state.hero.load >= Load::Overtaxed && !g.state.waits_for_ring() {
+        let spare =
+            |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand && !kept.contains(&i.id);
         let heaviest = g.state.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
-        let (Some(l), weight) = (heaviest.and_then(|i| i.letter), g.state.pack.weight()) else {
+        let heaviest = heaviest.and_then(|i| Some((i.letter?, i.id)));
+        let (Some((l, id)), weight) = (heaviest, g.state.pack.weight()) else {
             return Ok(false);
         };
-        g.keys(format!(r"d{l}\e")).await?;
+        match g.keys(format!(r"d{l}\e")).await {
+            Err(Halt::Refused(_)) => {
+                kept.push(id);
+                continue;
+            }
+            dropped => dropped?,
+        }
         if g.state.pack.weight() >= weight {
             return Ok(false);
         }
@@ -1938,7 +1953,7 @@ async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
         return Ok(false);
     }
     let waits = g.state.found.waits;
-    if g.state.morphs() && (waits > 0 || g.state.shifter().is_none()) {
+    if g.state.waits_for_ring() {
         return wears(g, body, if waits > 0 { waits } else { WAITS }).await;
     }
     let steers = steer(g).await?;
