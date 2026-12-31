@@ -2217,7 +2217,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
         // On the way up copies read it on every level, and with none the Amulet's wish goes on that.
         Kind::SCR_MAGIC_MAPPING => true,
-        Kind::SCR_TELEPORTATION => i.cursed(),
+        // An arch-lich reads them in the Sanctum: a Valkyrie lost three to a pile for this right above it, and none of her next 768 copies teleported.
+        Kind::SCR_TELEPORTATION => true,
         _ => {
             loot::plays(i) || i.candle() || !i.contents.is_empty() || i.name.contains("unpaid") || i.artifact.is_some()
         }

@@ -712,7 +712,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         };
         let jumps = s.found.crossed + s.found.strayed;
         let end = format!(
-            "{end} jumps {} in {} {}",
+            "{end} jumps {} in {} {} as {:?}",
             jumps.min(3),
             s.legs.sanctum.entered,
             if off < 5 {
@@ -721,7 +721,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 "half"
             } else {
                 "far"
-            }
+            },
+            s.hero.form
         );
         *fates.entry(end).or_default() += 1;
         if t.died() || !lifts {
