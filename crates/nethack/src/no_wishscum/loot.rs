@@ -20,9 +20,6 @@ use crate::text::{Conditions, Hunger, Load};
 /// How far it goes for a thing.
 const FAR: u32 = 40;
 
-/// The meals that it takes into the Valley.
-const MEALS: u32 = 3;
-
 /// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
 /// those with 14 came eight levels deeper in the same time than those with 3. With 16 for the most 38 of 48 had them all a quarter into their way, after
 /// 139 s of 524, and copies chose no scroll any more of what 130 later kills left.
@@ -34,6 +31,9 @@ const PAPER_FAR: u32 = 120;
 /// three tenths of its HP, so that it reads one only where every other way out of a fight costs more than that.
 const LEAPS: u32 = 4;
 const LEAP: i64 = 300;
+/// The meals that it carries under a burden too, and lays down for nothing: a ration lasts 800 turns, and the way to the Castle's wand is some 10,000.
+/// Of 71 lives that ended in hunger before the Valley 59 had none in the pack as they were last saved, and one ration would have outlasted 59.
+const MEALS: u32 = 3;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
@@ -313,9 +313,8 @@ impl State {
             Class::Food => {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
                 match self.larder() {
-                    // Whoever has nothing to eat takes a ration however much it carries.
-                    ..2 if light && self.hero.load <= Load::Burdened => 50,
-                    ..MEALS if light && self.gears_up() && self.hero.load <= Load::Burdened => 50,
+                    // Whoever has little to eat takes a ration however much it carries: most that starved went under a burden.
+                    ..MEALS if light && self.hero.load <= Load::Burdened => 50,
                     _ if light && self.hero.load == Load::Free => 10,
                     _ => 0,
                 }
@@ -528,14 +527,15 @@ impl State {
     }
 
     /// Whether a line of a list names something it wants.
-    fn wants_name(&self, name: &str) -> bool {
+    pub fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
             let paper = name.contains("scroll") && self.takes_paper();
             return paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
-        if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
+        // Its name has a ring in it, and heroes took up 250 weight of it at every other dead soldier, and left the rations that lay there.
+        if has("corpse") || has("statue") || has("boulder") || has("ring mail") {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
         }
         // Of what looks like a horn the longest name is that of plenty, and heroes left them lying.
@@ -1951,7 +1951,7 @@ impl State {
                 Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
                 // An unknown one may save its life.
                 Class::Amulet => i.kind.is_unknown(),
-                Class::Food => meals > i.count + 1,
+                Class::Food => meals >= i.count + MEALS,
                 _ => false,
             };
             free && !mine && spare && !self.laid_by(i) && i.letter.is_some() && i.weight() >= LEAST
@@ -2406,7 +2406,9 @@ fn wholesome(s: Species, hero: &State) -> bool {
 /// Eats what it just killed. Says whether it ate.
 async fn devour(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let lies = |at: Square| s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
+    // The map doesn't show what it stands on.
+    let under = |at: Square| at == s.hero.at && s.view.here.as_deref().is_some_and(|h| h.contains(" corpse"));
+    let lies = |at: Square| under(at) || s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
     let fresh = s.kills.iter().rev().take(8).find(|k| {
         let near = k.at.place == s.hero.place && k.at.at.dist(s.hero.at) < 14;
         // What dies in a shop is its keeper's.

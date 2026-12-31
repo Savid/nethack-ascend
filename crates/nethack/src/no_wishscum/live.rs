@@ -733,6 +733,15 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if calm && (loot::enchants(g).await? || scribe::plate(g).await?) {
         return Ok(());
     }
+    // One that goes straight down strolls nowhere, where it would eat: a Ranger with tripe rations in her pack went from hungry to fainting on the
+    // way from Dlvl 17 to 21, and died of that in eight lives. One with nothing in the pack eats whom it killed there before it has to.
+    let s = &g.state;
+    let sees = !s.view.engulfed && s.view.prompt.is_none();
+    let bare = calm && !s.reached.contains(&Goal::Wand) && s.meal_here().is_none();
+    let turn = s.hero.turn;
+    if sees && (s.hero.hunger >= Hunger::Hungry || bare) && loot::feed(g).await? && g.state.hero.turn > turn {
+        return Ok(());
+    }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = (deep || g.state.exposed())
@@ -1223,6 +1232,8 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
     let began = c.clock.now();
     searched.resize(crate::geom::CELLS, 0);
     let place = c.state.hero.place;
+    // It eats and prays with no copies alone: a Valkyrie went with one that had looked for 1,989 turns, and was fainting as she had found the way.
+    let least = c.state.hero.hunger.max(Hunger::Hungry);
     for n in 0..100 {
         let more = move |s: &State| s.mapped() > known + 8;
         match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
@@ -1230,7 +1241,8 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
             Err(_) => brawl::unbars(c, index).await?,
         }
-        if c.past(began, LOOKS) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
+        let faints = c.state.hero.hunger > least || c.state.hero.hunger >= Hunger::Fainting;
+        if c.past(began, LOOKS) || c.state.hero.place != place || faints {
             break;
         }
     }

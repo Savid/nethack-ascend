@@ -1687,6 +1687,28 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// A ring mail weighs as much as twelve rations, and heroes took each that a soldier wore, as its name has a ring in it.
+#[test]
+fn a_ring_mail_is_no_ring() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items = vec![Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::SILVER_DRAGON_SCALE_MAIL, 1, Bless::Uncursed)
+    }];
+    for (name, wants) in [
+        ("a ring mail", false),
+        ("a cursed ring mail", false),
+        ("an opal ring", true),
+        ("3 C-rations", true),
+        ("a soldier corpse", false),
+    ] {
+        assert_eq!(s.wants_name(name), wants, "{name}");
+    }
+}
+
 /// An Archeologist came to the Valley with ink for two scrolls and two points of armor on him.
 #[test]
 fn ink_goes_into_the_armor_before_the_valley() {
