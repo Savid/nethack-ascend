@@ -103,6 +103,9 @@ pub struct Record<'a> {
     wished: u32,
     /// The games that Asmodeus ended.
     unpaid: usize,
+    /// The ends of games that began and ended without the Bell where it may be out of reach ([`State::may_miss_bell`]): in lava or water, and counted twice
+    /// those that gave it up.
+    bereft: usize,
     /// Whether some game did the ritual.
     rited: bool,
 }
@@ -197,6 +200,7 @@ impl<'a> Record<'a> {
             shut: BTreeSet::new(),
             wished: 0,
             unpaid: 0,
+            bereft: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
         };
         // How many games in a row from a point ended for what comes again.
@@ -240,6 +244,15 @@ impl<'a> Record<'a> {
             };
             let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
+                let missed = |s: &State| s.may_miss_bell();
+                if failed && missed(&g.state) && run.points.get(&point).is_some_and(|p| missed(&p.state)) {
+                    // Whoever dies there of its foes may have it yet.
+                    r.bereft += match &g.end {
+                        Some(End::Restore(why)) if why.starts_with("the relic it hunts ") => 2,
+                        Some(End::Died(how)) if how.contains("lava") || how.contains("drowned") => 1,
+                        _ => 0,
+                    };
+                }
                 if let Some(end) = &g.end {
                     let row = again.entry(point).or_default();
                     *row = if comes_again(end) { *row + 1 } else { 0 };
@@ -314,8 +327,12 @@ impl<'a> Record<'a> {
 
     /// Whether a point is left for any other: it leads to nothing but an end that comes again, or would give back a wish that such a one had been granted. An
     /// Archeologist came up into a part of a maze that lava shuts off, and began 136 lives from saves of that, none from the levels above, for 330 s.
+    ///
+    /// So is one from after its nemesis fell or became another, once lives from such saves have come to nothing: a Priest began 14 from after he had made
+    /// a lich of Nalzok, and none from the 20 s before, and a Monk eleven where Master Kaen lay by the lava.
     fn shut(&self, id: PointId, s: &State) -> bool {
-        self.shut.contains(&id) || s.hero.wishes < self.wished
+        const BEREFT: usize = 4;
+        self.shut.contains(&id) || s.hero.wishes < self.wished || self.bereft >= BEREFT && s.may_miss_bell()
     }
 
     /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.

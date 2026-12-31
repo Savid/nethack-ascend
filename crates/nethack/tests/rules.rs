@@ -5073,3 +5073,68 @@ fn a_sword_is_put_away_before_the_lair_of_a_demon_lord_and_not_after() {
     own.hero.place = Place::new(Branch::Gehennom, 3);
     assert!(own.provokes(&own.pack.items[0]), "he stays on his level");
 }
+
+/// A Priest zapped his nemesis into a lich, who fled with the Bell, and each of 14 lives began from a save made after that.
+#[test]
+fn a_line_goes_back_to_before_its_nemesis_became_another() {
+    let on = |turn, changed: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.role, s.hero.turn) = (Role::Priest, turn);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
+        s.hero.place = Place::new(Branch::Quest, 5);
+        s.legs.quest.admitted = true;
+        s.reached.insert(Goal::Wand);
+        if changed {
+            s.legs.holders.push(Holder {
+                relic: Kind::BELL_OF_OPENING,
+                species: Species::LICH,
+                at: s.spot(),
+                stolen: false,
+                dead: false,
+            });
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    assert!(!on(1, false).may_miss_bell() && on(1, true).may_miss_bell());
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let points = BTreeMap::from([
+        (PointId(1), point(on(100, false))),
+        (PointId(2), point(on(200, true))),
+        (PointId(3), point(on(300, true))),
+    ]);
+    let ends = |n: u32| {
+        let mut games = BTreeMap::from([(GameId(1), game(on(300, true), 1, 0))]);
+        for i in 0..n {
+            let mut line = game(on(400, true), 1, 2);
+            line.origin = Origin::Restored {
+                point: PointId(3 - i % 2),
+                after: None,
+            };
+            line.stage = Stage::Ended;
+            line.end = Some(End::Restore("the relic it hunts is lost".to_owned()));
+            games.insert(GameId(2 + i), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games,
+            points: points.clone(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
+    };
+    assert_ne!(ends(1), PointId(1));
+    assert_eq!(ends(2), PointId(1));
+}
