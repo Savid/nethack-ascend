@@ -4071,6 +4071,27 @@ fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
     assert!(barred(&ANY));
 }
 
+/// Copies of a Priest made a blessed scroll of remove curse 1,781 times for his cursed Candelabrum, and might not read it for his one cursed leap.
+#[test]
+fn a_blessed_scroll_frees_a_relic_whatever_leap_it_spoils() {
+    let barred = |candelabrum: Bless| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items = vec![
+            Item {
+                letter: Some('a'),
+                ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
+            },
+            item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+            item(Kind::CANDELABRUM_OF_INVOCATION, 1, candelabrum),
+        ];
+        nethack::guard::refuse(&s, &Request::keys("ra")).is_some()
+    };
+    assert_eq!((barred(Bless::Uncursed), barred(Bless::Cursed)), (true, false));
+}
+
 /// The choice of the save reads the table, and a hero that had made a leap of its paper looked poorer to it than one that had not.
 #[test]
 fn a_leap_counts_for_more_than_the_paper_it_took() {
