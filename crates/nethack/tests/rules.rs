@@ -18,7 +18,7 @@ use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
-use nethack::no_wishscum::past::unseen;
+use nethack::no_wishscum::past::{Sweep, unseen};
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
@@ -841,6 +841,88 @@ fn a_look_for_the_stairs_goes_where_most_is_unseen() {
     let mids = unseen(s.level().expect("a level"));
     let shown = all.iter().filter(|q| mids.iter().any(|mid| shows(mid, **q))).count();
     assert!(mids.len() > 7 && 10 * shown > 9 * all.len(), "{shown} {mids:?}");
+}
+
+/// A hero went to one part of a level till that was seen, and waited beside it for good where that could not be: behind the outer wall of the maze, or
+/// behind a crowd. Wherever it stands, and whether it can move or not, it is sent on or does something else after two sights with nothing new.
+#[test]
+fn no_look_for_the_stairs_waits_for_good() {
+    const WALL: u8 = 1;
+    let all: Vec<Square> = (1..=78)
+        .flat_map(|x| (1..=19).map(move |y| Square::new(x, y)))
+        .collect();
+    let level = |ground: &dyn Fn(Square) -> Option<u8>| {
+        let mut s = State::default();
+        let land = all
+            .iter()
+            .filter_map(|q| Some(format!("[{},{}]", q.cell(), ground(*q)?)));
+        let land: Vec<_> = land.collect();
+        let hero = r#"{"x":2,"y":2,"dn":1,"dl":8,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    // Nobody sees what lies behind the outer wall, which is no reason to go there.
+    let ends = |wall: Option<u8>| {
+        level(&move |q| match q.x {
+            75 => wall,
+            76.. => None,
+            _ => Some(FLOOR),
+        })
+    };
+    let places = |s: &State| unseen(s.level().expect("a level")).len();
+    assert_eq!((places(&ends(Some(WALL))), places(&ends(Some(FLOOR)))), (8, 2));
+
+    let whole = level(&|_| Some(FLOOR));
+    let part = level(&|q| (!(40..60).contains(&q.x)).then_some(FLOOR));
+    let nothing = level(&|q| (q.x < 3).then_some(FLOOR));
+    for (s, steps, turns) in [&whole, &part, &nothing]
+        .into_iter()
+        .flat_map(|s| [0, 2, 30].map(|steps| (s, steps)))
+        .flat_map(|(s, steps)| [0, 1, 13].map(|turns| (s, steps, turns)))
+    {
+        let level = s.level().expect("a level");
+        let mut sweep = Sweep::default();
+        let (mut at, mut turn) = (Square::new(20, 10), 100);
+        let mut since = (at, turn, 0);
+        let mut aims = BTreeSet::new();
+        for _ in 0..400 {
+            let aim = sweep.next(level, at, turn, &[]);
+            if let Some(aim) = aim {
+                aims.insert(aim);
+                let step = |from: u8, to: u8| {
+                    if from < to {
+                        from + steps.min(to - from)
+                    } else {
+                        from - steps.min(from - to)
+                    }
+                };
+                at = Square::new(step(at.x, aim.x), step(at.y, aim.y));
+                turn += turns;
+                sweep.pauses(turn);
+            }
+            since = if aim.is_none() || at.dist(since.0) > 3 {
+                (at, turn, 0)
+            } else {
+                (since.0, since.1, since.2 + 1)
+            };
+            let most = (2 * Sweep::SIGHTS + turns, 2 * i32::from(Sweep::TRIES) + 1);
+            assert!(
+                turn - since.1 <= most.0 && since.2 <= most.1,
+                "{at:?} {since:?} {steps} {turns}"
+            );
+        }
+        // It goes over all of the level, also where it saw no part of it.
+        assert!(aims.len() > 7, "{aims:?}");
+        // Another life does not begin with what this one was done with.
+        let (mut one, mut other) = (Sweep::default(), Sweep::default());
+        let first = one.next(level, at, 1, &[]);
+        assert_ne!(one.next(level, at, 1 + Sweep::SIGHTS, &[]), first);
+        other.learns(&one);
+        assert_ne!(other.next(level, at, 1, &[]), first);
+    }
 }
 
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
