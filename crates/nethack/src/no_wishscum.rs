@@ -698,6 +698,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // The way from there to the Wizard is one leap or half of the mazes on foot: a Caveman whose scrolls had all burnt wished for charges in eight
+        // lives, and walked for five minutes.
+        _ if s.enthroned() && s.leaps_held() == 0 && s.steers_leaps() => JUMPS,
         _ if s.enthroned() && s.lacks_spin() => SPIN,
         // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
         _ if s.enthroned()
@@ -743,6 +746,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if writes => PEN,
         // Bodies for the whole way down and up again are worth more than eight holes.
         _ if s.lacks_spin() => SPIN,
+        // One leap at the least comes before a wand that digs, which goes through no floor of the Wizard's Tower: of 80 heroes that had one as they took
+        // the Book 72 did the ritual within ten minutes of the game, and of 16 with none 6.
+        _ if !s.pack.relics().book && s.leaps_held() == 0 => JUMPS,
         // Eight mazes lie before Vlad's Tower, with a pick-axe too ([`State::lacks_bore`]).
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
