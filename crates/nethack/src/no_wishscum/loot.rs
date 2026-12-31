@@ -2093,12 +2093,19 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         .collect();
     let had = s.pack.weight();
     for (l, on, n) in spares {
-        // What is cursed stays on, and only a try tells of some.
-        if on {
-            g.keys(format!(r"T{l}\e")).await?;
-        }
         let count = if n > 1 { n.to_string() } else { String::new() };
-        g.keys(format!(r"d{count}{l}\e")).await?;
+        // What is cursed stays on, and only a try tells of some.
+        let off = on.then(|| format!(r"T{l}\e"));
+        for keys in off.into_iter().chain([format!(r"d{count}{l}\e")]) {
+            match g.keys(keys).await {
+                // What the line keeps it passes over: heroes asked to drop the same thing up to 86 times in a game, and waited ten turns each time.
+                Err(Halt::Refused(why)) => {
+                    tracing::debug!(%why, "kept what weighs it down");
+                    break;
+                }
+                went => went?,
+            }
+        }
         if g.state.pack.weight() < had {
             return Ok(true);
         }
