@@ -241,6 +241,9 @@ pub struct Notes {
     /// The harps and flutes that sounded as those without magic do.
     #[serde(default)]
     pub toneless: BTreeSet<u32>,
+    /// The level that it climbs over with the Amulet, and the turn it came there.
+    #[serde(default)]
+    pub came: Option<(Place, i64)>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
