@@ -994,6 +994,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(10)).await?;
         return Ok(true);
     }
+    if climb::held_fast(&g.state) {
+        g.play(Request::search(if g.state.pressed(1) { 1 } else { 10 })).await?;
+        return Ok(true);
+    }
     // In the closet of the Valley's stairs only ghosts come to it, and without hands it does not get out.
     let s = &g.state;
     let closet = s.dungeon.special("valley") == Some(s.hero.place) && !open(s);

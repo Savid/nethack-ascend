@@ -33,7 +33,7 @@ use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
+use nethack::text::{Conditions, Hunger, Load};
 use proptest::prelude::*;
 
 fn item(kind: Kind, count: u32, bless: Bless) -> Item {
@@ -2192,6 +2192,17 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         );
         s.molts()
     };
+    // A beast that nobody chose waits for the ring in the wall, and under a load that lets it take no step.
+    let beast = |s: &mut State, x, load| {
+        (s.hero.form, s.hero.polymorphed, s.hero.load) = (None, true, load);
+        s.hero.at = Square::new(x, 11);
+        climb::held_fast(s)
+    };
+    assert!(beast(&mut s, 76, Load::Free) && beast(&mut s, 62, Load::Overloaded));
+    assert!(!beast(&mut s, 62, Load::Stressed), "on the shore it walks");
+    s.hero.polymorphed = false;
+    assert!(!climb::held_fast(&s), "its own body goes on");
+    (s.hero.load, s.hero.form) = (Load::Free, Some(Form::Lich));
     assert!(failed(&mut s, 71), "by her stairs");
     assert!(!failed(&mut s, 61), "on the shore itself");
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
