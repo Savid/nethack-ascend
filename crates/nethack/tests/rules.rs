@@ -2959,6 +2959,13 @@ fn what_frees_a_relic_is_made_before_the_vibrating_squares_level() {
         assert_eq!(s.frees(), frees, "{kind} {bless:?}");
         assert_eq!(s.barters(true).is_none(), frees, "{kind} {bless:?}");
     }
+    // Its cursed horn has the second one.
+    let horn = (Kind::UNICORN_HORN, Bless::Cursed);
+    let scroll = (Kind::SCR_REMOVE_CURSE, Bless::Uncursed);
+    let one = has(3, &[sheet, horn, scroll]);
+    assert_eq!((one.frees_horn(), one.barters(true)), (None, made));
+    let two = has(3, &[sheet, horn, scroll, (Kind::POT_WATER, Bless::Blessed)]);
+    assert_eq!((two.frees_horn(), two.barters(true)), (Some('g'), None));
 }
 
 /// The second of two scrolls that charge goes on no wand of digging and no pen before the ritual, where it is all that could lift a relic's curse.

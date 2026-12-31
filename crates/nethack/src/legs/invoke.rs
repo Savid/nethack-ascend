@@ -515,13 +515,21 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
 async fn bathe(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let bound = s.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
-    let (relic, water) = (bound.and_then(|i| i.letter), s.pack.holy());
-    let (Some(relic), Some(water)) = (relic, water.filter(|_| s.ruleset.finds_gear)) else {
+    match bound.and_then(|i| i.letter).filter(|_| s.ruleset.finds_gear) {
+        Some(relic) => rinse(g, relic).await,
+        None => Ok(false),
+    }
+}
+
+/// Dips a cursed thing into holy water. Says whether it did.
+pub async fn rinse(g: &mut Game, what: char) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(water) = s.pack.holy() else {
         return Ok(false);
     };
     let held = s.pack.count_of(Kind::POT_WATER, Bless::Blessed);
     g.keys(r"#dip\r").await?;
-    g.answer("want to dip?", relic).await?;
+    g.answer("want to dip?", what).await?;
     // A fountain or a pool underfoot is asked about first.
     g.answer(" into the ", "n").await?;
     g.answer("into?", water).await?;
@@ -530,11 +538,11 @@ async fn bathe(g: &mut Game) -> Result<bool, Halt> {
     }
     let freed = g.state.pack.count_of(Kind::POT_WATER, Bless::Blessed) < held;
     g.state.pack.learn(|i| {
-        if freed && i.letter == Some(relic) {
+        if freed && i.letter == Some(what) {
             i.bless = Bless::Uncursed;
         }
     });
-    tracing::info!(freed, said = ?g.state.view.messages, "dipped a relic into holy water");
+    tracing::info!(freed, said = ?g.state.view.messages, "dipped a cursed thing into holy water");
     Ok(freed)
 }
 

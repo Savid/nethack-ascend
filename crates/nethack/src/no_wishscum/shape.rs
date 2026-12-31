@@ -1183,6 +1183,8 @@ async fn loosen(g: &mut Game) -> Result<bool, Halt> {
     if ways.is_empty() || (s.found.stiff..s.found.stiff + AGAIN).contains(&turn) {
         return Ok(false);
     }
+    let horn = s.pack.find(|i| i.kind == Kind::UNICORN_HORN && i.cursed());
+    let horn = horn.filter(|_| s.wields_horn()).and_then(|i| i.letter);
     let set = g.copies(COPIES, "a ring that sticks", move |i, c| {
         let (letter, dips) = ways[i % ways.len()];
         Box::pin(async move {
@@ -1195,6 +1197,10 @@ async fn loosen(g: &mut Game) -> Result<bool, Halt> {
                 c.answer(" into the ", "n").await?;
                 c.answer("into?", letter).await?;
             } else {
+                // The scroll frees what is in hand with what is worn.
+                if let Some(l) = horn {
+                    c.keys(format!("w{l}")).await?;
+                }
                 c.keys(format!("r{letter}")).await?;
             }
             if c.state.view.prompt.is_some() {

@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use super::live::shifted;
 use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
@@ -23,6 +23,7 @@ use crate::map::{Terrain, TrapKind};
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::push::spoils;
 use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::Conditions;
 
@@ -367,6 +368,23 @@ impl State {
         holy || self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
+    /// How many cursed things it can free one by one with what it holds in the open pack.
+    fn cures(&self) -> u32 {
+        let cure = |i: &&Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed() || i.is(Kind::POT_WATER, Bless::Blessed);
+        self.pack.items.iter().filter(cure).map(|i| i.count).sum()
+    }
+
+    fn cursed_horn(&self) -> Option<char> {
+        self.pack.find(|i| i.kind == Kind::UNICORN_HORN && i.cursed())?.letter
+    }
+
+    /// The cursed unicorn horn that it frees, once more than its relics may need is there for that: a Ranger was poisoned 55 times by Juiblex with hers
+    /// cursed in her pack.
+    pub fn frees_horn(&self) -> Option<char> {
+        let kept = if self.invoked() { 0 } else { self.cursed_relics().max(1) };
+        self.cursed_horn().filter(|_| self.cures() > kept)
+    }
+
     /// Whether the second of two scrolls that charge is all it has against a relic's curse, from Vlad's Tower to the vibrating square's level, and there
     /// while one is or may be cursed. It goes on no other wand and no pen then. The last one is no paper: the wand may need it for the zap.
     pub fn hoards(&self) -> bool {
@@ -428,7 +446,9 @@ impl State {
         let hexed = !leap && bodies > 1 && self.hexed() && without;
         // While it is rich it makes that before it goes down, whether or not a relic is cursed yet: 20 heroes of 50 lost lives as one was and nothing was
         // left against it. On the square's level all 64 copies died of the zap, set after set.
-        let ahead = leap && bodies >= LEAP && without;
+        // One more for its horn.
+        let more = self.cursed_horn().is_some() && self.cures() < 2 && !self.writes(Kind::SCR_REMOVE_CURSE);
+        let ahead = leap && bodies >= LEAP && (without || more);
         let kind = pair
             .next()
             .filter(|_| far)
@@ -529,6 +549,61 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
     invoke::lift(g).await
 }
 
+/// Frees its unicorn horn: by a scroll with the horn in hand, which frees its rings as well, or by holy water. Copies choose. Says whether it did.
+async fn unhorn(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 8;
+    let s = &g.state;
+    let Some(horn) = s.frees_horn().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    // The horn takes both hands.
+    let hands = s.wields_horn();
+    let spoilt = s.pack.items.iter().any(spoils);
+    let plain = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && i.bless == Bless::Uncursed && hands;
+    let whole = |i: &Item| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed) && !spoilt;
+    let scroll = s.pack.find(|i| plain(i) || whole(i)).and_then(|i| i.letter);
+    if scroll.is_none() && s.pack.holy().is_none() {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a cursed horn", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let Some(l) = scroll else {
+                return invoke::rinse(c, horn).await;
+            };
+            if hands {
+                c.keys(format!("w{horn}")).await?;
+            }
+            c.keys(format!("r{l}")).await?;
+            Ok(c.state.cursed_horn().is_none())
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(freed = best.is_some(), text = %g.state.progress().summary, "a cursed horn");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    let dipped = scroll.is_none();
+    g.state.pack.learn(|i| {
+        if dipped && i.letter == Some(horn) {
+            i.bless = Bless::Uncursed;
+        }
+    });
+    Ok(true)
+}
+
+impl State {
+    /// Whether a unicorn horn goes into its hands: it takes both, and no shield is on.
+    pub fn wields_horn(&self) -> bool {
+        let shield = |i: &Item| i.on() && i.slot() == Some(Slot::Shield);
+        self.pack.free_hand() && self.pack.find(shield).is_none()
+    }
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
@@ -588,6 +663,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
+    if Box::pin(unhorn(g)).await? {
+        return Ok(true);
+    }
     let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
     if let Some(kind) = pair
         .into_iter()
@@ -645,9 +723,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Water washed the maps of two in three before they came to the mazes that they are for, and the paper was missing for the leaps.
     let charts = s.in_gehennom() || up || paper > 4;
     let priests = (booked || s.invoked()) && !s.pack.relics().amulet;
+    let cures = 1 + u32::from(s.cursed_horn().is_some());
     let wants = [
         // The liches and the Wizard curse the relics, and the ritual fails.
-        (Kind::SCR_REMOVE_CURSE, 1, booked && !s.invoked()),
+        (Kind::SCR_REMOVE_CURSE, cures, booked && !s.invoked()),
         // The two that calm the priests of the Sanctum: nobody got through those without them.
         (Kind::SCR_TAMING, 1, priests),
         (Kind::SCR_CONFUSE_MONSTER, 1, priests && !leap),
