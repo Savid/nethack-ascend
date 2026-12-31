@@ -2327,7 +2327,7 @@ fn a_hero_stands_still_for_less_long_on_its_way_down_and_up() {
     }
 }
 
-/// A Knight stood below Medusa's level four times for 71 s and more, each time from the newest save that the life before had made there.
+/// A Knight stood on Medusa's level four times for 71 s and more, three of them from the newest save that the life before had made there.
 #[test]
 fn a_life_after_one_that_stood_still_begins_from_an_older_save() {
     let on = |level, turn, charges| {

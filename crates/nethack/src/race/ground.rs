@@ -185,8 +185,8 @@ fn comes_again(end: &End) -> bool {
 }
 
 /// The saves that the last lives, where they stood still on the way through Gehennom or up ([`State::marches`]), began from or made there. Seven lives of
-/// recorded games ended so, and six of the next began from a save that the last had made on that very level: a Knight stood below Medusa's four
-/// times for 71 s and more, each time from the newest of those.
+/// recorded games ended so, and six of the next began from a save that the last had made on that very level: a Knight stood on Medusa's four times for
+/// 71 s and more, three of them from the newest of those.
 fn aside(run: &Run) -> BTreeSet<PointId> {
     let ended = run.games.iter().rev().filter(|(_, g)| g.seated && g.end.is_some());
     let stood = |g: &Line<State>| {
