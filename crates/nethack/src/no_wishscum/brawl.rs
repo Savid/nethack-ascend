@@ -793,6 +793,12 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        // Under so much it strikes nobody (`uhitm.c` `do_attack`), and a xan that stings both its legs makes that of less: a Wizard with 862 on him stood
+        // between one and a ghoul for 180 s, and of 99 sets of copies four killed somebody. What flies carries as much as before (`hack.c` `weight_cap`).
+        let crushed = g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && !g.state.view.engulfed;
+        if crushed && !g.copy && (loot::shed(g).await? || shape::turn(g, Form::Vampire).await?) {
+            continue;
+        }
         // Nor does a body end slime, and one that fought on turned to it with five charges of fire in its pack.
         if Box::pin(shape::singe(g)).await? {
             continue;
