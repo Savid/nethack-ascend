@@ -176,9 +176,32 @@ impl State {
         wands.map(|i| self.refilled(i)).min().unwrap_or(0)
     }
 
-    /// Whether it can charge a wand, by a scroll it holds or one it writes.
+    /// Whether it can charge its wand of polymorph, by a scroll it holds or one it writes.
     pub fn charges(&self) -> bool {
-        self.wand_refills() < BURSTS && (self.charger().is_some() || self.writes(Kind::SCR_CHARGING))
+        self.wand_refills() < BURSTS && self.fills_wands()
+    }
+
+    /// Whether it holds a scroll that charges, or writes one.
+    pub fn fills_wands(&self) -> bool {
+        self.charger().is_some() || self.writes(Kind::SCR_CHARGING)
+    }
+
+    /// The wand that it makes scrolls of charging for and that can take one: that of polymorph, or else an empty one that digs, on the way down, or that
+    /// teleports, on the way up through Gehennom. The eighth charge bursts each of them (`read.c` `recharge`).
+    pub fn chargeable(&self) -> Option<char> {
+        let of = |kind: Kind, most: i16| {
+            let wands = self.pack.items.iter().filter(|i| i.kind == kind && i.spe <= most);
+            let takes = wands.filter(|i| self.refilled(i) < BURSTS);
+            takes.min_by_key(|i| self.refilled(i)).and_then(|i| i.letter)
+        };
+        let up = self.pack.relics().amulet;
+        let picks = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
+        let digs = self.reached.contains(&Goal::Wand) && !up && !picks;
+        // One charge makes the scroll, and with fewer than two left none goes into that wand (`past.rs`).
+        let hops = up && self.in_gehennom() && self.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        let body = of(Kind::WAN_POLYMORPH, i16::MAX).filter(|_| !self.found.sated);
+        body.or_else(|| of(Kind::WAN_DIGGING, 0).filter(|_| digs))
+            .or_else(|| of(Kind::WAN_TELEPORTATION, 0).filter(|_| hops))
     }
 
     /// Whether the one charge it has left is the one that Vlad falls to, or makes scrolls of charging of its old ones. In the Quest it may

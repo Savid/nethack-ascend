@@ -648,8 +648,10 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let more = s.fills() >= most && s.wants_bodies();
     let pile = if more { pile.saturating_sub(SPARE) } else { pile };
     let least = if more { 1 } else { least };
-    let due =
-        s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
+    // Nor does it make any for wands that can take no more: a hero whose wand had been charged seven times had 12,664 copies burst it, for 80 of the 98
+    // seconds from Sokoban to Earth.
+    let takes = s.shifter().is_some() && s.chargeable().is_some() && (s.found.scribed < VAIN || elsewhere);
+    let due = takes && pile >= least && (s.fills() < most || more);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
@@ -667,7 +669,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     }
     let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
-    let bare = s.shifter().is_some() && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
+    let bare = takes && s.fills() < most;
     if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
         return change(g, of, n, Kind::SCR_CHARGING).await;
     }
@@ -779,7 +781,7 @@ impl State {
         if lacks.is_empty() {
             return lacks;
         }
-        if self.fills() == 0 {
+        if self.fills() == 0 && self.chargeable().is_some() {
             lacks.push(Kind::SCR_CHARGING);
         }
         lacks
@@ -2658,7 +2660,8 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
     for (l, count, kind) in new {
         // Cursed paper makes cursed scrolls, and those take charges.
         let right = if to == Kind::SCR_CHARGING && (kind == to || kind.is_unknown()) {
-            let gives = charges(c, l, wand).await?;
+            let takes = c.state.chargeable().unwrap_or(wand);
+            let gives = charges(c, l, takes).await?;
             if gives == Some(false) {
                 made.spoiled.push(count);
             }

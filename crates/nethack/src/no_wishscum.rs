@@ -540,7 +540,7 @@ impl State {
 
     /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
     pub fn recharges(&self) -> bool {
-        self.grants() && !self.found.charged && self.found.wished && self.charges()
+        self.grants() && !self.found.charged && self.found.wished && self.fills_wands()
     }
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
@@ -702,7 +702,7 @@ pub fn wish(s: &State) -> Option<Wish> {
             CONTROL
         }
         // A zap at its old and blank scrolls makes the charges, for one wish more.
-        _ if !s.found.charged && !last && !s.charges() => match () {
+        _ if !s.found.charged && !last && !s.fills_wands() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
             _ if writes => PEN,
             _ => CHARGES,
