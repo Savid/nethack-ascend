@@ -24,6 +24,7 @@ use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
+use futures::future::BoxFuture;
 
 /// The copies of a stretch, the turns one takes at the most, and the requests.
 const COPIES: usize = 32;
@@ -587,13 +588,18 @@ pub async fn apart(c: &mut Game, i: usize) -> Result<(), Halt> {
 
 /// Goes on for a turn of the wheel. Hurt on a walk or at rest it looks in copies for a way out of that.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
-    match wheel(g).await {
+    match turn(g).await {
         Err(Halt::Stopped(Stop::Hurt)) => match brawl::out(g).await {
             Err(Halt::Stopped(_)) => stretch(g).await,
             fought => fought,
         },
         went => went,
     }
+}
+
+/// The wheel on the heap: all that a hero may do in a turn is one future, and with it in theirs whoever calls this ran over the stack of a thread.
+fn turn(g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+    Box::pin(wheel(g))
 }
 
 /// The looks about in vain after which it crosses to stairs that it knows of in copies, and those till it does so again.
