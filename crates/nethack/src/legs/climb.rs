@@ -309,7 +309,9 @@ const TOWN: u8 = 10;
 
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
-    let least = s.sighting(Species::ORCUS).map_or(TOWN, |seen| seen.at.place.level);
+    let town = || s.dungeon.special("orcus").map(|p| p.level);
+    let least = s.sighting(Species::ORCUS).map(|seen| seen.at.place.level).or_else(town);
+    let least = least.unwrap_or(TOWN);
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
@@ -1054,8 +1056,12 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     {
         return map(g).await.map(|_| ());
     }
-    // Every other copy looks on another side first.
-    let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
+    // Every other copy looks on another side first, where nothing tells the side.
+    let told = g.state.level().filter(|_| up.is_none()).and_then(Level::upward);
+    let side = match told {
+        Some(x) => Square::new(x, [10, 4, 16][t.index % 3]),
+        None => Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10),
+    };
     let Some(up) = up.or_else(|| g.state.brink(side, 1)) else {
         return g.play(Request::search(5)).await;
     };
