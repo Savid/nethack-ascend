@@ -3585,6 +3585,22 @@ fn six_lives_in_vain_send_a_climb_back_to_a_lower_save() {
     };
     assert_eq!(begins(&saves[1], 20), [2, 2, 2, 2, 2, 2, 1]);
     assert_eq!(begins(&saves[1], 19), [2, 2, 2, 2, 2, 2, 1]);
+    // An experience level that such a life won is no progress.
+    let grown = |n| {
+        let mut line = dies(2, 20);
+        Arc::make_mut(&mut line.state).hero.xl = 16;
+        (GameId(n), line)
+    };
+    let run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: (1..=3).map(grown).collect(),
+        points: BTreeMap::from([(PointId(2), point(&saves[1]))]),
+    };
+    let next = race(&NO_WISHSCUM).restore(&run, GameId(3)).expect("a save");
+    assert_eq!(next.state.course.balked, 3);
     // Nor do few HP send it back.
     let mut hurt = saves[1].clone();
     hurt.hero.hp = 9;

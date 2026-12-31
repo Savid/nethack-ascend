@@ -310,7 +310,11 @@ impl<'a> Record<'a> {
                     // Whom it kills where it stands takes it no further.
                     let left = g.state.hero.place != p.hero.place && g.state.come() > p.come();
                     let row = r.stuck.entry((level(p), p.reached.len())).or_default();
-                    *row = if on || left || g.state.hero.xl > p.hero.xl {
+                    // With the Amulet no experience level is progress: a Priest's third life ended in the Sanctum at XL 16, from XL 14, and his potion was
+                    // kept anew.
+                    let climbs = p.ruleset.finds_gear && p.pack.relics().amulet;
+                    let grew = !climbs && g.state.hero.xl > p.hero.xl;
+                    *row = if on || left || grew {
                         0
                     } else {
                         *row + usize::from(failed)
