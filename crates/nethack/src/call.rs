@@ -211,30 +211,32 @@ impl Move {
     pub async fn play(self, g: &mut Game) -> Result<(), Halt> {
         // The one, then the other.
         for _ in 0..2 {
-            body::ready(g).await?;
+            Box::pin(body::ready(g)).await?;
         }
         match self {
-            Move::Steady if no_wishscum::hides(&g.state) => no_wishscum::shows(g).await,
-            Move::Steady if g.state.spent() => fight(g).await,
-            Move::Steady => steady(g).await,
-            Move::Fit => legs::fit::fit(g).await,
-            Move::Seek(buy) => legs::stock::seek(g, buy).await,
-            Move::Gamble(from, wish) => legs::stock::gamble(g, from, wish, |s, w| s.next_wish() == Some(w)).await,
+            Move::Steady if no_wishscum::hides(&g.state) => Box::pin(no_wishscum::shows(g)).await,
+            Move::Steady if g.state.spent() => Box::pin(fight(g)).await,
+            Move::Steady => Box::pin(steady(g)).await,
+            Move::Fit => Box::pin(legs::fit::fit(g)).await,
+            Move::Seek(buy) => Box::pin(legs::stock::seek(g, buy)).await,
+            Move::Gamble(from, wish) => {
+                Box::pin(legs::stock::gamble(g, from, wish, |s, w| s.next_wish() == Some(w))).await
+            }
             Move::Quest => Box::pin(legs::quest::arrive(g)).await,
-            Move::Leave => legs::quest::leave(g).await,
-            Move::Bell => legs::quest::bell(g).await,
-            Move::Valley => legs::vlad::valley(g).await,
-            Move::Vlad => legs::vlad::candelabrum(g).await,
-            Move::Regain(relic) => legs::chase(g, relic).await,
-            Move::Book => legs::book::book(g).await,
-            Move::Invoke => legs::invoke::invoke(g).await,
+            Move::Leave => Box::pin(legs::quest::leave(g)).await,
+            Move::Bell => Box::pin(legs::quest::bell(g)).await,
+            Move::Valley => Box::pin(legs::vlad::valley(g)).await,
+            Move::Vlad => Box::pin(legs::vlad::candelabrum(g)).await,
+            Move::Regain(relic) => Box::pin(legs::chase(g, relic)).await,
+            Move::Book => Box::pin(legs::book::book(g)).await,
+            Move::Invoke => Box::pin(legs::invoke::invoke(g)).await,
             Move::Sanctum => Box::pin(legs::sanctum::take(g)).await,
             Move::Climb => Box::pin(legs::climb::rise(g)).await,
             Move::Planes => Box::pin(legs::planes::cross(g)).await,
-            Move::Away => stuck::away(g).await,
-            Move::Flee => stuck::flee(g).await,
-            Move::Heal => heal(g).await,
-            Move::Delve => one_life::delve(g).await,
+            Move::Away => Box::pin(stuck::away(g)).await,
+            Move::Flee => Box::pin(stuck::flee(g)).await,
+            Move::Heal => Box::pin(heal(g)).await,
+            Move::Delve => Box::pin(one_life::delve(g)).await,
             Move::Forage => Box::pin(no_wishscum::play(g)).await,
             // Luck comes back as the turn passes a multiple of 600.
             Move::Wait => sit_out(g, 601 - g.state.hero.turn % 600).await,

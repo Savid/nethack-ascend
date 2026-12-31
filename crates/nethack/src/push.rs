@@ -273,9 +273,9 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
             .around()
             .filter(|(_, q)| q.beside(door) && free(*q) && doors(*q) > here);
         return match all.max_by_key(|(_, q)| (doors(*q), *q == next)) {
-            Some((dir, _)) => step(g, dir.key().to_string()).await,
-            None if here > 0 => g.play(Request::search(5)).await,
-            None => step(g, dir.key().to_string()).await,
+            Some((dir, _)) => Box::pin(step(g, dir.key().to_string())).await,
+            None if here > 0 => Box::pin(g.play(Request::search(5))).await,
+            None => Box::pin(step(g, dir.key().to_string())).await,
         };
     }
     let boulder = !cross.phases && s.boulders().contains(&next);
