@@ -3910,3 +3910,27 @@ fn the_town_of_a_dead_orcus_is_right_above() {
     s.pack.items.clear();
     assert!(!climb::beneath_ghosts(&s), "without the Amulet");
 }
+
+/// Any lord of demons above whom no copy came past is a reason to go up as a copy that got away from him, in the lives after that too.
+#[test]
+fn a_hero_goes_up_with_care_where_no_copy_came_past_a_lord() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 4);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(!climb::beneath_foes(&s));
+    s.notes_dud("past a demon lord");
+    let mut next = s.clone();
+    next.learns_from(&s);
+    assert!(climb::beneath_foes(&s) && climb::beneath_foes(&next));
+    // Two such sets in vain, and it leaves by its potion.
+    next.gives_up("away from the stairs above", false);
+    assert!(!climb::flees(&next));
+    next.gives_up("away from the stairs above", false);
+    assert!(climb::flees(&next));
+    next.hero.place.level = 5;
+    assert!(!climb::beneath_foes(&next) && !climb::flees(&next));
+}

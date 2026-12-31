@@ -257,6 +257,8 @@ impl State {
         // Right below the town it would set the hero in it with none: of 14 visits that began so three got over it, and
         // of 369 that came up the stairs with one 232.
         let lost = here.is_some_and(|h| h.deadly) && !next_to_town(self) || shut_in(self);
+        // Past the town each of them is for such a level.
+        let lost = lost || above_town(self) && self.gave_up(ACROSS);
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && self.in_gehennom();
         // Off the lowest level it has a rule of its own ([`spares`]).
         let above = self.dungeon.bottom(Branch::Gehennom) != Some(self.hero.place);
@@ -721,7 +723,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
         let dresses = g.state.ruleset.finds_gear
-            && (wades(&g.state) || stares(&g.state) || wary(&g.state) || beneath_ghosts(&g.state));
+            && (wades(&g.state) || stares(&g.state) || wary(&g.state) || beneath_foes(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
@@ -793,7 +795,7 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
     if g.copy || !shown || !known || !new || !s.in_gehennom() {
         return Ok(());
     }
-    let (mut came, mut lords) = (0, 0);
+    let (mut landed, mut came, mut lords) = (0, 0, 0);
     let set = g.copies(COPIES, "a look at the level above", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -804,6 +806,7 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
         })
     });
     let judge = |t: &Tried<()>| {
+        landed += 1;
         if t.out.is_ok() && !t.died() && t.state.hero.place != here {
             came += 1;
             lords += usize::from(hunted(&t.state));
@@ -813,8 +816,9 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
     set.best(judge).await;
     if came > 0 {
         g.state.found.lorded = Some((here, 3 * lords > came));
-    } else if at_stairs(&g.state) && beneath_orcus(&g.state) && town(&g.state) == here.level.checked_sub(1) {
-        // None lived to look, but he is by those stairs.
+    } else if at_stairs(&g.state) && landed > 0 {
+        // None lived to look: he is by those stairs, or a crowd as bad. A Knight went up beside Asmodeus so for 452 s and 37 lives. Of 70 such looks from the
+        // stairs of Gehennom's lower levels eight came to a way past the level above, and of 843 that saw no lord there 534.
         g.state.found.lorded = Some((here, true));
     } else {
         g.state.found.unseen = Some((here, g.state.hero.turn));
@@ -958,22 +962,29 @@ pub fn beneath_ghosts(s: &State) -> bool {
     climbs && slain_at(s).is_some_and(|p| town(s).unwrap_or(p.level) == above)
 }
 
-/// What it gives up where no copy came away from the stairs into that town.
-const ACROSS: &str = "across Orcus' town";
+/// Whether it goes up from here as a copy that came away from the stairs above: into that town, or where no copy came past a lord or a crowd by them.
+pub fn beneath_foes(s: &State) -> bool {
+    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.in_branch(Branch::Gehennom);
+    beneath_ghosts(s) || climbs && s.came_to_nothing(PAST)
+}
+
+/// What it gives up where no copy came past the lord above, or away from the stairs there.
+const PAST: &str = "past a demon lord";
+const ACROSS: &str = "away from the stairs above";
 
 /// Up into Orcus' town once he is dead, as a copy that came away from its stairs. His shades and vampires stand about those: of 193 sets of copies that began
 /// there as an arch-lich 24 came further than ten squares, nearly all of them the first set of a visit, and of 214 as a dragon four. So the copies go up
-/// from the calm below, whole, and are judged by how far they came. Says whether it did something.
+/// from the calm below, whole, and are judged by how far they came. So they do beneath any other lord whom none slew. Says whether it did something.
 pub async fn crosses(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if g.copy || !shown || !beneath_ghosts(s) || !at_stairs(s) || s.is_dud(ACROSS) {
+    if g.copy || !shown || !beneath_foes(s) || !at_stairs(s) || s.is_dud(ACROSS) {
         return Ok(false);
     }
     let turn = s.hero.turn;
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
     let beset = s.pressed(4);
-    // The potion takes it over at once.
+    // The potion takes it over the town at once.
     if s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 {
         let crosses = matches!(s.hero.form, Some(Form::Lich | Form::Xorn));
         let changes = hands && s.chooses() && (s.morphs() || s.remakes() > 1);
@@ -1008,7 +1019,7 @@ pub async fn crosses(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.depth();
     let went = scout(g, 2 * COPIES, ACROSS, |g, t| Box::pin(cross_town(g, t))).await;
     let over = went.is_ok() && g.state.depth() < from;
-    tracing::info!(over, ?went, form = ?g.state.hero.form, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "across Orcus' town");
+    tracing::info!(over, ?went, form = ?g.state.hero.form, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "away from the stairs above");
     match went {
         Err(Halt::Stopped(_)) if !over => {
             g.state.gives_up(ACROSS, false);
@@ -1020,7 +1031,7 @@ pub async fn crosses(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// A copy's way from the stairs below through the town. Some go as a xorn, through its walls.
+/// A copy's way up the stairs and away from them. Some go as a xorn, through its walls.
 async fn cross_town(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let here = g.state.hero.place;
     if g.copy {
@@ -1032,7 +1043,7 @@ async fn cross_town(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     }
     g.keys("<").await?;
     if g.state.hero.place == here {
-        return Err(Stop::Stuck("the stairs to Orcus' town".to_owned()).into());
+        return Err(Stop::Stuck("the stairs above".to_owned()).into());
     }
     t.apart = Some((g.state.hero.place, g.state.hero.at));
     walk_up(g, t).await
@@ -1160,7 +1171,6 @@ pub fn looms(s: &State) -> Option<Place> {
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const EACH: usize = 64;
-    const PAST: &str = "past a demon lord";
     /// How many more sets it may look on for a better one.
     const KEPT: usize = 2;
     let s = &g.state;

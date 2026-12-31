@@ -169,6 +169,12 @@ impl State {
         }
     }
 
+    /// Whether such sets came to nothing here at all, in this life or one shortly before it.
+    pub fn came_to_nothing(&self, what: &str) -> bool {
+        let is = |d: &Dud| d.what == what && d.place == self.hero.place;
+        self.found.stale.duds.iter().any(is)
+    }
+
     /// Whether they are given up here for the lives to come.
     pub fn gave_up(&self, what: &str) -> bool {
         self.gave_up_at(what, self.hero.place)
