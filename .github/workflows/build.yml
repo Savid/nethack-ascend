@@ -1,0 +1,26 @@
+name: build
+# The program of this branch, to look at a game with.
+on:
+  push:
+    branches: [no-wishscum-standstill-build]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        of: [c186f14f04410da9616756862a4014640ba6fd14, 256acb45ce08e2e1253c42cf41320714de9a0a4b]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.of }}
+      - run: cargo build --release --locked -p ascend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ascend-${{ matrix.of }}
+          path: target/release/ascend
+          retention-days: 1
