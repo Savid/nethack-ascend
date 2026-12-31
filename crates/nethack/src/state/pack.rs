@@ -178,6 +178,19 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && KINDS.contains(&self.kind)
     }
 
+    /// Whether it is a Quest's artifact that keeps magic off and is light enough to go up with (`artilist.h`): one in its owner's pack, the Eyes and the
+    /// Eye worn, and the Sceptre in hand. With the Orb of Detection, which weighs 150, no tengu climbs a stair.
+    pub fn wards(&self) -> bool {
+        const RELICS: [&str; 5] = [
+            "Magic Mirror of Merlin",
+            "Platinum Yendorian Express Card",
+            "Eyes of the Overworld",
+            "Eye of the Aethiopica",
+            "Sceptre of Might",
+        ];
+        self.artifact == Some(Artifact::Quest) && RELICS.iter().any(|r| self.name.contains(r))
+    }
+
     /// Whether it is the Master Key of Thievery, which gives whoever carries it the say where he teleports to.
     fn steers(&self) -> bool {
         self.artifact == Some(Artifact::Quest) && self.kind == Kind::SKELETON_KEY

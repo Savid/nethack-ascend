@@ -87,7 +87,9 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
         g.keys(r"\e\e").await?;
     }
     if let Some(artifact) = letter(&g.state, |i| {
-        i.artifact == Some(Artifact::Quest) && i.worn.0 == 0 && !g.state.guards(i)
+        // In the bag it keeps no magic off.
+        let wards = g.state.ruleset.finds_gear && i.wards();
+        i.artifact == Some(Artifact::Quest) && i.worn.0 == 0 && !g.state.guards(i) && !wards
     }) {
         put_away(g, artifact).await?;
     }

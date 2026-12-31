@@ -688,6 +688,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
             || i.letter == slips
             || loot::plays(i)
             || loot::lasts(i)
+            || i.wards()
             || i.kind.class() == Class::Food && i.weight() <= 60
     };
     let heavy = s
@@ -740,7 +741,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
-    if loot::dine(g).await? || loot::saves(g).await? {
+    if loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
@@ -908,11 +909,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     // A trap that copies stepped on gives a body for no charge.
-    let trap = g
-        .state
-        .found
-        .changes
-        .filter(|_| !lasts && !g.state.hero.polymorphed && g.state.chooses());
+    let trap =
+        g.state.found.changes.filter(|_| {
+            !lasts && !g.state.hero.polymorphed && g.state.chooses() && g.state.pack.all().all(|i| !i.wards())
+        });
     if let Some(trap) = trap {
         let went = walk(g, trap, "a trap that changes it").await;
         tracing::info!(?trap, ?went, at = ?g.state.hero.at, prompt = ?g.state.view.prompt, "to a trap that changes it");

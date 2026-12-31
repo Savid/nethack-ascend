@@ -496,7 +496,7 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
         .state
         .pack
         .wielded()
-        .filter(|i| !i.cursed() && (i.kind.digs() || !climbs));
+        .filter(|i| !i.cursed() && (i.kind.digs() || i.wards() || !climbs));
     if held.is_some() && !c.state.flits() {
         c.keys(r"w-\e").await?;
     }
@@ -563,7 +563,12 @@ async fn lift(c: &mut Game, names: &[&str]) -> Result<(), Halt> {
 impl State {
     /// The light armor that it has on, by its number and name.
     pub fn light(&self) -> Vec<(u32, String)> {
-        let on = self.pack.items.iter().filter(|i| i.on() && loot::lasts(i));
+        let holds = |i: &Item| i.on() || i.worn.has(Worn::WIELDED);
+        let on = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.on() && loot::lasts(i) || holds(i) && i.wards());
         on.map(|i| (i.id, plain(&i.name).to_owned())).collect()
     }
 
@@ -1643,7 +1648,7 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
     // the altar in every game.
     let had = holds(&c.state);
-    let light = c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
+    let light = !c.state.light().is_empty();
     let changed = change(c, form, kops).await?;
     // A cockatrice can lift none of it.
     if light && changed && !form.hands() && form != Form::Cockatrice {

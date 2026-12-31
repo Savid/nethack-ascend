@@ -878,7 +878,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     });
     let keys = s.hampered().or(shield).map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else {
-        return saves(g).await;
+        return warded(g).await;
     };
     const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
@@ -971,9 +971,9 @@ pub fn lasts(i: &Item) -> bool {
     clings(i) && i.ac() > 0
 }
 
-/// How many such pieces it holds.
+/// How many such pieces it holds, and what keeps magic off them.
 pub fn light(s: &State) -> i64 {
-    s.pack.items.iter().filter(|i| lasts(i)).count() as i64
+    s.pack.items.iter().filter(|i| lasts(i) || i.wards()).count() as i64
 }
 
 /// Whether it is of that kind, though rust or fire has made it worth nothing till it is enchanted.
@@ -1099,6 +1099,56 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(put, from = ac, ac = g.state.hero.ac, had = hp, hp = g.state.hero.hp, turns = g.state.hero.turn - turn, ?form, text = %g.state.progress().summary, "its armor");
     Ok(put)
+}
+
+impl State {
+    /// The keys that have its Quest's relic keep magic off it, where that takes more than to carry it: the Eyes and the Eye are worn, and the Sceptre is in
+    /// hand, which does not begin the conflict that is in it. The Eye makes room for the Amulet of Yendor as what saves its life does.
+    fn wards_by(&self) -> Option<(u32, String)> {
+        let relic = self
+            .pack
+            .find(|i| i.wards() && !i.cursed() && !i.on() && !i.worn.has(Worn::WIELDED))?;
+        let l = relic.letter.filter(|_| !self.found.unfit.contains(&relic.id))?;
+        let feels = self.pack.relics().amulet && (self.in_branch(Branch::Planes) || self.depth() <= 1);
+        let neck = self.pack.find(|i| i.on() && i.kind.class() == Class::Amulet);
+        // In Gehennom the Eye goes before an amulet that saves its life, which is used once, and elsewhere after it.
+        let first = |i: &Item| match i.kind {
+            Kind::AMULET_OF_LIFE_SAVING => self.in_gehennom(),
+            Kind::AMULET_OF_REFLECTION | Kind::AMULET_OF_YENDOR => false,
+            _ => true,
+        };
+        let free = neck.is_none_or(|i| !i.cursed() && first(i));
+        let welded = self.pack.wielded().is_some_and(Item::cursed);
+        let keys = match relic.kind.class() {
+            Class::Amulet if !feels && free => format!(r"{}P{l}\e", self.pack.amulet_off()),
+            Class::Weapon if !welded && !self.pressed(3) => format!(r"w{l}\e"),
+            Class::Tool if relic.name.contains("Eyes of the Overworld") => format!(r"P{l}\e"),
+            _ => return None,
+        };
+        Some((relic.id, keys))
+    }
+}
+
+/// Puts on what keeps magic off it, from the Castle's wand on, or else the amulet that saves its life ([`saves`]). The spell of the liches and of Orcus
+/// wears its armor through: 24 of 76 light pieces that heroes lost past the wand went so, and a Wizard lost most, with the Eye in his pack in 104 saves
+/// of 105. Says whether a turn went by.
+pub async fn warded(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !s.pressed(1) && s.hero.form.is_none_or(Form::hands);
+    let due = able && s.reached.contains(&Goal::Wand) && !s.in_branch(Branch::Quest);
+    let Some((id, keys)) = s.wards_by().filter(|_| due) else {
+        return saves(g).await;
+    };
+    let turn = s.hero.turn;
+    g.keys(keys).await?;
+    let relic = g.state.pack.find(|i| i.id == id);
+    let on = relic.is_some_and(|i| i.on() || i.worn.has(Worn::WIELDED));
+    if !on {
+        g.state.found.unfit.insert(id);
+    }
+    tracing::info!(copy = g.copy, on, said = ?g.state.view.messages, text = %g.state.progress().summary, "what keeps magic off it");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
@@ -1962,7 +2012,13 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
     // The light armor that stays on through its changes goes last: the hero went up through Gehennom with nothing on but two rings.
-    spares.sort_by_key(|i| (lasts(i), i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
+    spares.sort_by_key(|i| {
+        (
+            lasts(i) || i.wards(),
+            i.kind.class() == Class::Wand,
+            std::cmp::Reverse(i.weight()),
+        )
+    });
     let spares: Vec<_> = spares
         .iter()
         .filter_map(|i| Some((i.letter?, i.on(), i.count)))
