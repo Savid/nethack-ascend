@@ -813,8 +813,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Baalzebub's lair has walls all about the stairs that lead there from below.
     let walled = g.state.found.walled == Some(g.state.hero.place);
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
+    // On its bottom a xorn came no further than the swamp's first water: a look in vain is no reason to take one there.
+    let swamp = deep && lair == Some(Form::Titan);
     let body = match deep && !walled {
         true if g.state.swaps_body() => climb::body(&g.state),
+        _ if swamp => Form::Titan,
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
         true => climb::body(&g.state),
@@ -884,6 +887,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
+        // A Ranger with the ring stood in Juiblex' swamp as a xorn for 226 s, where he had crossed it as a titan in 62 turns.
+        Some(Form::Xorn) if swamp && (s.morphs() || walled) => false,
         // With the ring wings cost it nothing.
         Some(Form::Xorn) if s.molts() && climb::soars(s) => false,
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
@@ -897,6 +902,28 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     };
     // The last charge is the xorn that comes to the Plane of Earth.
     let keeps = !g.state.in_gehennom() && g.state.remakes() == 1 && g.state.chooses();
+    // Nobody spreads wings in the rock.
+    let s = &g.state;
+    let due = swamp && !lasts && (s.molts() || s.shifter().is_some()) && !s.view.engulfed;
+    let dry = |l: &Level| {
+        l.squares(Terrain::Floor)
+            .filter(|q| s.monster_at(*q).is_none())
+            .min_by_key(|q| q.dist(s.hero.at))
+    };
+    let floor = s
+        .level()
+        .and_then(dry)
+        .filter(|_| due && s.burrows() && climb::entombed(s));
+    if let Some(floor) = floor {
+        let turn = s.hero.turn;
+        match walk(g, floor, "the floor of the swamp").await {
+            Err(Halt::Stopped(_)) => {}
+            went => went?,
+        }
+        if g.state.hero.turn > turn {
+            return Ok(true);
+        }
+    }
     if !lasts && !keeps && shape::turn(g, body).await? {
         return Ok(true);
     }

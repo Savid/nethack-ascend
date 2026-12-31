@@ -927,7 +927,7 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
 /// its HP are gone. What sickens or slimes the hero is cured first, by a body that ends it. Says whether it changed.
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
-    let winged = form == Form::Vampire;
+    let winged = matches!(form, Form::Vampire | Form::Titan);
     let form = s.takes_for(form);
     if s.hero.form == Some(form) && !s.hero.is(ILL) {
         return Ok(false);
