@@ -2293,6 +2293,31 @@ fn hall(symbol: u8) -> State {
     s
 }
 
+/// On its way up a hero reads its scrolls of teleportation toward stairs that are far, all but the last, which is for the Astral Plane.
+#[test]
+fn scrolls_of_teleportation_are_read_toward_the_stairs_up() {
+    use nethack::no_wishscum::scribe::reads_up;
+    let mut s = hall(19);
+    s.view.status = Some(Default::default());
+    let scrolls = |s: &mut State, count, bless| {
+        s.pack.items.retain(|i| i.kind != Kind::SCR_TELEPORTATION);
+        let mut scroll = item(Kind::SCR_TELEPORTATION, count, bless);
+        scroll.letter = Some('t');
+        s.pack.items.push(scroll);
+    };
+    scrolls(&mut s, 2, Bless::Cursed);
+    assert_eq!(reads_up(&s), None, "with the Amulet these take nobody elsewhere");
+    scrolls(&mut s, 1, Bless::Uncursed);
+    assert_eq!(reads_up(&s), None, "the last one");
+    scrolls(&mut s, 2, Bless::Uncursed);
+    assert_eq!(reads_up(&s), Some(('t', Square::new(39, 8))));
+    s.hero.at = Square::new(30, 8);
+    assert_eq!(reads_up(&s), None, "nine steps from them");
+    s.hero.at = Square::new(10, 8);
+    s.hero.form = Some(Form::Worm);
+    assert_eq!(reads_up(&s), None, "without hands");
+}
+
 /// Copies of a Healer went along the edge of a maze as xorns, and from each square pushed four times at the row beyond, where no xorn comes through.
 #[test]
 fn what_is_past_the_edge_of_a_level_lets_no_xorn_through() {

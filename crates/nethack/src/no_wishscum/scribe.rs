@@ -15,7 +15,7 @@ use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::{RELICS, invoke};
+use crate::legs::{RELICS, climb, invoke};
 use crate::look;
 use crate::machine::Step;
 use crate::map::route::{Reach, Way};
@@ -1347,27 +1347,9 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
 pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
     const NEAR: u32 = 8;
     const TRIES: usize = 3;
-    // An unknown way counts as a long one.
-    const FAR: u32 = 200;
-    let steps = move |s: &State| {
-        let way = Way {
-            secrets: true,
-            ..s.way(&[])
-        };
-        let cost = |l: &crate::map::Level| Reach::new(l, s.hero.at, &way).cost(to);
-        s.level().and_then(cost).unwrap_or(FAR)
-    };
-    let able = |s: &State| {
-        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-        let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-        shown && sees && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place)
-    };
-    let plain = |s: &State| {
-        s.pack
-            .find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed())
-            .and_then(|i| i.letter)
-    };
-    let (place, far) = (g.state.hero.place, steps(&g.state));
+    let able = reads_there;
+    let plain = plain_leap;
+    let (place, far) = (g.state.hero.place, steps(&g.state, to));
     if g.copy || far <= NEAR {
         return Ok(false);
     }
@@ -1395,6 +1377,67 @@ pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
             on => on?,
         }
     }
+    hops_by(g, to, l, far.saturating_sub(1)).await
+}
+
+/// The steps to a square of its level. An unknown way counts as a long one.
+fn steps(s: &State, to: Square) -> u32 {
+    const FAR: u32 = 200;
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let cost = |l: &crate::map::Level| Reach::new(l, s.hero.at, &way).cost(to);
+    s.level().and_then(cost).unwrap_or(FAR)
+}
+
+/// Whether it can read a scroll that takes it elsewhere on its level.
+fn reads_there(s: &State) -> bool {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    shown && sees && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place)
+}
+
+/// A scroll of teleportation that is not cursed.
+fn plain_leap(s: &State) -> Option<char> {
+    let is = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+    s.pack.find(is).and_then(|i| i.letter)
+}
+
+/// The copies that read one toward the stairs up.
+const UPWARD: &str = "a scroll toward the stairs up";
+
+/// The scroll of teleportation that it reads with the Amulet to come nearer to the stairs up, and where those are. The last thing that it has to teleport by
+/// is for the Astral Plane, and what it walks as soon needs none.
+pub fn reads_up(s: &State) -> Option<(char, Square)> {
+    const NEAR: u32 = 20;
+    let climbs = s.pack.relics().amulet && !s.in_branch(Branch::Planes) && !s.saves_blink();
+    let shut = s.at_special("valley") || climb::hunted(s) || s.gave_up(UPWARD) || s.is_dud(UPWARD);
+    let up = s.level().and_then(crate::map::Level::up);
+    let up = up.filter(|up| climbs && !shut && reads_there(s) && steps(s, *up) > NEAR)?;
+    Some((plain_leap(s)?, up))
+}
+
+/// Reads it. With the Amulet it works two times in three (`teleport.c` `scrolltele`), and in any body with hands, where a tengu has 25 HP: a Priest stood for six
+/// minutes on two levels with six of them unread. It makes none for that. Says whether it went.
+pub async fn hops_up(g: &mut Game) -> Result<bool, Halt> {
+    let Some((l, up)) = reads_up(&g.state).filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let far = steps(&g.state, up);
+    let went = hops_by(g, up, l, far / 2).await?;
+    if went {
+        g.state.clears_dud(UPWARD);
+    } else {
+        g.state.gives_up(UPWARD, false);
+    }
+    Ok(went)
+}
+
+/// Copies read a scroll of teleportation, and the one that comes nearest to a square is played, if that is no more than `most` steps off. Says whether one was.
+async fn hops_by(g: &mut Game, to: Square, l: char, most: u32) -> Result<bool, Halt> {
+    let (place, far) = (g.state.hero.place, steps(&g.state, to));
+    let ring = Kind::RIN_TELEPORT_CONTROL;
     let set = g.copies(COPIES, "a hop by scroll", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -1413,8 +1456,8 @@ pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
         if t.out.is_err() || t.died() || s.hero.place != place {
             return Verdict::Never;
         }
-        match steps(s) {
-            n if n >= far => Verdict::Never,
+        match steps(s, to) {
+            n if n > most => Verdict::Never,
             0 => Verdict::Take,
             n => Verdict::Worth(-i64::from(n)),
         }
@@ -1424,7 +1467,7 @@ pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
     if let Some(best) = best {
         g.replay(best.log).await?;
     }
-    tracing::info!(went, far, left = steps(&g.state), ring = g.state.pack.wearing(ring), hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop by scroll");
+    tracing::info!(went, far, left = steps(&g.state, to), ring = g.state.pack.wearing(ring), hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop by scroll");
     Ok(went)
 }
 
