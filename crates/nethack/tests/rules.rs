@@ -3103,6 +3103,50 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
 
+/// The liches wear light armor down till it is gone, and nothing that is proof (`do_wear.c` `destroy_arm`).
+#[test]
+fn light_armor_that_can_be_worn_down_is_made_proof() {
+    let on = |kind: Kind, name: &str| Item {
+        name: name.to_owned(),
+        worn: Worn::ARMOR,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    s.hero.form = Some(Form::Lich);
+    let rusty = || on(Kind::HELMET, "a thoroughly rusty +3 helmet (being worn)");
+    s.pack.items = vec![
+        rusty(),
+        on(
+            Kind::GAUNTLETS_OF_POWER,
+            "a rustproof +0 pair of gauntlets of power (being worn)",
+        ),
+        on(Kind::SPEED_BOOTS, "a fireproof +2 pair of speed boots (being worn)"),
+        on(Kind::SHIELD_OF_REFLECTION, "a +0 shield of reflection (being worn)"),
+        // It bursts with the next xorn.
+        on(Kind::CLOAK_OF_PROTECTION, "a +0 cloak of protection (being worn)"),
+        // In the pack no spell takes it.
+        Item {
+            worn: Worn(0),
+            ..rusty()
+        },
+    ];
+    assert_eq!((s.frail(), s.tempers()), (1, true));
+    // A scroll that confuses does nothing to a man in his own body.
+    s.hero.form = None;
+    assert!(!s.tempers());
+    s.hero.form = Some(Form::Lich);
+    // What he carries stops the spell whole.
+    s.pack.items.push(Item {
+        artifact: Some(Artifact::Quest),
+        ..item(Kind::CREDIT_CARD, 1, Bless::Uncursed)
+    });
+    assert_eq!((s.frail(), s.tempers()), (0, false));
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {

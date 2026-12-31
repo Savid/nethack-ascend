@@ -113,6 +113,13 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
     }
 
+    /// Those that no wand of polymorph is left to take: the eighth charge bursts each (`read.c` `recharge`). They are paper like any other.
+    fn beyond(&self) -> u32 {
+        const EACH: u32 = 7;
+        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH).count() as u32;
+        self.fills().saturating_sub(EACH * wands.max(1) + 1)
+    }
+
     /// How many scrolls of charging it has lost since `from`, past the Castle's wand: burnt, cursed, stolen or left behind. Each is eight bodies.
     /// What it read fills a wand, and what turned blank one zap makes anew.
     pub fn forfeits(&self, from: &State) -> i64 {
@@ -745,7 +752,10 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     const CHARGES: u32 = 3;
     let s = &g.state;
     let armed = s.reached.contains(&Goal::Wand);
-    let gains = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2 && (!armed || loot::clings(i));
+    // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
+    let hardens = armed && s.tempers();
+    let short = |i: &Item| i.spe < 2 || hardens && i.frail();
+    let gains = |i: &&Item| i.on() && i.slot().is_some() && short(i) && (!armed || loot::clings(i));
     let plain = s.pack.items.iter().filter(gains).count();
     // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
     let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
@@ -755,7 +765,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies.
         true => {
             let relics = s.pack.relics();
-            let paper = s.pile() >= LEAST + s.withholds();
+            let paper = s.pile() >= LEAST + s.withholds() || s.beyond() >= LEAST;
             let spare = whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.pressed(2);
             // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
             let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
@@ -778,8 +788,37 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     // On its way there ten stay unread, and are paper as before.
-    let n = g.state.pile() - if armed { g.state.withholds() } else { 0 };
-    change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
+    let s = &g.state;
+    let n = s.pile().saturating_sub(if armed { s.withholds() } else { 0 });
+    if armed && n < LEAST {
+        return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
+    }
+    // One of them becomes the scroll that confuses.
+    let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
+    change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
+}
+
+/// Makes a scroll that confuses for the reader of those of enchant armor, of one sheet that is for nothing else, or of one of three of those. Says
+/// whether it did something.
+pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
+    const ARMOR: Kind = Kind::SCR_ENCHANT_ARMOR;
+    const MANY: u32 = 3;
+    let s = &g.state;
+    let sheet: Is = |i| i.sound() && i.kind != ARMOR;
+    let own: Is = |i| i.sound() && i.kind == ARMOR;
+    let is = match () {
+        () if s.pack.sum(sheet) > s.withholds() => sheet,
+        () if s.pack.sum(own) >= MANY => own,
+        () => return Ok(false),
+    };
+    if s.shifter().is_none() || !s.brews() {
+        return Ok(false);
+    }
+    g.state.found.tempers += 1;
+    let had = g.state.pack.count(Kind::SCR_CONFUSE_MONSTER);
+    let went = change(g, is, 1, Kind::SCR_CONFUSE_MONSTER).await?;
+    g.state.found.dazing = g.state.pack.count(Kind::SCR_CONFUSE_MONSTER) > had;
+    Ok(went)
 }
 
 /// The two that take it past Medusa's level together, read by one in another body.

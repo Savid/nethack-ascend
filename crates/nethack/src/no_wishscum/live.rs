@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, proof, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -647,7 +647,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         let beset = bare && near(&g.state, 1);
         // Its armor before the rest of its paper goes for bodies, and after what its leaps take.
-        if !beset && (loot::enchants(g).await? || scribe::plate(g).await? || scribe::stock(g).await?) {
+        if !beset
+            && (Box::pin(proof::harden(g)).await?
+                || loot::enchants(g).await?
+                || scribe::plate(g).await?
+                || scribe::stock(g).await?)
+        {
             return Ok(());
         }
         shape::refill(g).await?;
