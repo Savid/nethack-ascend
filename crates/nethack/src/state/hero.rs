@@ -181,6 +181,12 @@ impl Hero {
         let gone = Species::named(form.name()).is_some_and(|s| self.genocided.contains(&s));
         (!gone).then(|| form.name())
     }
+
+    /// Whether it can hold and wear nothing of silver: a vampire cannot, nor can whoever a werebeast has bitten, and a lich can (`mondata.c`
+    /// `hates_silver`).
+    pub fn shuns_silver(&self) -> bool {
+        self.lycanthrope || self.form == Some(Form::Vampire)
+    }
 }
 
 impl Form {

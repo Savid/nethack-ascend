@@ -854,6 +854,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Lich) => body == Form::Lich || !spare && !s.morphs(),
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
+        Some(form) if form == s.takes_for(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
         Some(Form::Tengu) => climb::open(s, None) && !s.hero.below(40),
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),

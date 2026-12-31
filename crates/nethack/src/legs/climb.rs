@@ -268,7 +268,7 @@ pub fn soars(s: &State) -> bool {
     let wet = |q: Square| level.terrain(q) == Terrain::Water;
     let shore = !solid && !wet(at) && at.around().any(|(_, q)| wet(q));
     let seen = s.around.nearest(Species::MEDUSA, at).is_some_and(|her| s.clear_to(her));
-    let takes = s.hero.form == Some(Form::Vampire) || far && shore && !seen;
+    let takes = s.hero.form == Some(s.takes_for(Form::Vampire)) || far && shore && !seen;
     takes && open(s, Some(Form::Vampire))
 }
 

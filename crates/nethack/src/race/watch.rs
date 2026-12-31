@@ -753,7 +753,7 @@ impl State {
             return Some("thrown out of Gehennom".to_owned());
         }
         // In Gehennom other bodies fight for one that finds its gear: a Caveman whom new ones had cost levels was sent back 28 times.
-        let borrows = self.ruleset.finds_gear && self.in_gehennom() && self.chooses();
+        let borrows = self.ruleset.finds_gear && self.in_gehennom() && self.has_say();
         if self.drained() && !borrows && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
@@ -783,7 +783,7 @@ impl State {
         let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
         let deep = quest || self.in_branch(Branch::Gehennom) && !r.candelabrum;
         let deep = deep && self.alters();
-        if self.course.ringed && deep && !self.chooses() {
+        if self.course.ringed && deep && !self.has_say() {
             return Some("robbed of the ring for its other bodies".to_owned());
         }
         // A shock bursts it. Of forty heroes in the Valley ten had none, and hardly one of those came to Vlad.
