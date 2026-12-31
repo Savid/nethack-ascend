@@ -12,7 +12,7 @@ use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
-use crate::moves::{pick_up, put_on, rest, walk};
+use crate::moves::{mend, pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
@@ -1416,6 +1416,123 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.ate = g.state.hero.turn;
     tracing::info!(text = %g.state.progress().summary, "a new body with a full stomach");
     Ok(true)
+}
+
+impl State {
+    /// What its own level and most HP count for where copies choose among new men. A level is some 8 HP. Past the 22nd it adds little, and makes what
+    /// comes from then on stronger (`makemon.c` `adj_lev`).
+    fn vigor(&self) -> i64 {
+        const ENOUGH: u8 = 22;
+        i64::from(self.hero.own_hp().1) + 8 * i64::from(self.hero.xl.min(ENOUGH))
+    }
+
+    /// Whether it may become a new man before the Valley: by the two rings for no charge, or by the wand while that holds more than it needs.
+    fn remans(&self) -> bool {
+        const SPARE: u32 = 4;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
+        let means = self.morphs() || self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
+        let calm = shown && hands && !ill && !self.pressed(4);
+        calm && self.gears_up() && self.chooses() && means
+    }
+
+    /// Whether copies look for a stronger one.
+    pub fn outgrows(&self) -> bool {
+        self.remans() && self.found.tempered.is_none_or(|v| self.vigor() < v)
+    }
+
+    /// Whether it leaves another body for its own, which is badly hurt under that: HP come back only to the body it is in.
+    fn bares_wounds(&self) -> bool {
+        const HURT: i32 = 70;
+        const AGAIN: i64 = 300;
+        let (hp, most) = self.hero.own_hp();
+        let due = self.found.bared.is_none_or(|t| self.hero.turn >= t + AGAIN);
+        due && self.hero.form.is_some() && 100 * hp < HURT * most && self.morphs() && self.remans()
+    }
+}
+
+/// Becomes a new man of its own kind again and again, as the copy that gained the most: each is of two levels less to two more, with HP rolled anew for
+/// every level, wears all that it wore and is fed (`polyself.c` `newman`). It ends with the first set that brings little. One that `rests` goes down
+/// next: it leaves another body for that, and then gets its HP back, eight times as fast as in any other. Says whether it did something.
+pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    /// The sets at the most, by the rings and by the wand, each of whose sets is a charge.
+    const SETS: usize = 8;
+    const ZAPS: usize = 2;
+    /// The turns that a copy wears the rings for: 14 of 64 change in so many, and one in five of those is of two levels more.
+    const TURNS: u8 = 24;
+    /// What a set has to bring to be worth its half a second.
+    const LEAST: i64 = 8;
+    /// What it may cost to have its own body back, where that is hurt.
+    const COST: i64 = 24;
+    const PART: i32 = 90;
+    if g.copy || !rests && g.state.hero.form.is_some() {
+        return Ok(false);
+    }
+    let (begun, xl, own) = (g.state.hero.turn, g.state.hero.xl, g.state.hero.own_hp());
+    let mut sets = 0;
+    loop {
+        let bares = rests && g.state.bares_wounds();
+        if !bares && !g.state.outgrows() {
+            break;
+        }
+        if bares {
+            g.state.found.bared = Some(g.state.hero.turn);
+        }
+        let least = if bares { -COST } else { LEAST };
+        let ring = g.state.morphs();
+        let from = g.state.clone();
+        let set = g.copies(COPIES, "a new man", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                c.state.found.waits = if ring { TURNS } else { 0 };
+                become_a(c, "human", 0).await
+            })
+        });
+        let judge = |t: &Tried<bool>| {
+            let s = &t.state;
+            let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
+            let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
+            let whole = clad && s.robbed_of(&from) <= 0 && s.hero.load <= from.hero.load.max(Load::Burdened);
+            let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
+            match t.out {
+                Ok(true) if !t.died() && man && whole && s.vigor() >= from.vigor() + least => Verdict::Worth(s.vigor()),
+                _ => Verdict::Never,
+            }
+        };
+        let best = set.within(Duration::from_secs(3)).best(judge).await;
+        sets += 1;
+        let vain = best.is_none();
+        if let Some(best) = best {
+            g.replay(best.log).await?;
+        }
+        let most = if ring { SETS } else { ZAPS };
+        if vain || sets >= most {
+            g.state.found.tempered = Some(g.state.vigor());
+        }
+    }
+    let s = &g.state;
+    let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none() && !s.view.engulfed;
+    let tired = s.hero.below(PART) && s.hero.hunger < Hunger::Hungry && !s.pressed(4);
+    let rested = rests && s.gears_up() && man && tired;
+    if rested {
+        // The ring would make something else of it meanwhile.
+        let ring = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
+        if let Some(l) = s.pack.find(ring).and_then(|i| i.letter) {
+            g.keys(g.state.pack.takes_off(l)).await?;
+        }
+        match mend(g, PART).await {
+            Err(Halt::Stopped(_)) => {}
+            done => done?,
+        }
+    }
+    if sets > 0 || rested {
+        let h = &g.state.hero;
+        tracing::info!(from = xl, to = h.xl, ?own, now = ?h.own_hp(), form = ?h.form, sets, rested, turns = h.turn - begun, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a new man");
+    }
+    Ok(sets > 0 || rested)
 }
 
 /// Brings out one that sleeps or waits within 8 squares the straight way (`polyself.c` `domindblast`), through any wall. A blast reaches a mind 1 time in 10, and one that is hurt

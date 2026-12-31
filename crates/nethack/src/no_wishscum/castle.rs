@@ -447,6 +447,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     if g.state.in_branch(Branch::Ludios) {
         return take_portal(g).await;
     }
+    Box::pin(shape::mature(g, true)).await?;
     if leap(g, depth).await? {
         return Ok(());
     }
