@@ -541,7 +541,9 @@ fn plain(name: &str) -> &str {
         " (on ",
         " (at the ready",
     ];
-    let ends = WORN.iter().filter_map(|w| name.find(w)).min();
+    // The game's own line has room for so many letters, and ends within that word.
+    let cut = || name.rfind(" (").filter(|at| !name[*at..].contains(')'));
+    let ends = WORN.iter().filter_map(|w| name.find(w)).min().or_else(cut);
     let name = &name[..ends.unwrap_or(name.len())];
     name.trim_start_matches("an ").trim_start_matches("a ")
 }
@@ -621,8 +623,14 @@ pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
     if (s.hero.place, s.hero.at) != (place, at) || !whole || shut {
         return Ok(false);
     }
+    // Most was taken up in the turn that it fell.
+    let held: Vec<&str> = s.pack.items.iter().map(|i| plain(&i.name)).collect();
+    let all = names.iter().map(String::as_str);
+    let fell: Vec<&str> = all.filter(|n| !held.contains(n)).collect();
     c.state.found.shed = None;
-    let fell: Vec<&str> = names.iter().map(String::as_str).collect();
+    if fell.is_empty() {
+        return Ok(false);
+    }
     lift(c, &fell).await?;
     Ok(true)
 }
@@ -1685,9 +1693,14 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     let had = holds(&c.state);
     let light = !c.state.light().is_empty();
     let changed = change(c, form, kops).await?;
-    // A cockatrice can lift none of it.
-    if light && changed && !form.hands() && form != Form::Cockatrice {
-        take_up(c, &had).await?;
+    // A cockatrice can lift none of it. Where a blow ended the new body in the same turn all of it lies there as well: a Tourist and a Priest came
+    // away with the Amulet and left nine and four points of armor on that square. And an umber hulk's hands close no cloak.
+    if light && form != Form::Cockatrice {
+        if changed && !form.hands() {
+            take_up(c, &had).await?;
+        } else {
+            regain(c).await?;
+        }
         let holds = c.state.pack.items.iter().filter(|i| loot::lasts(i)).count();
         tracing::debug!(holds, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, "took up what fell off it");
     }

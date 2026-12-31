@@ -16,7 +16,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::{apart, shifted};
-use crate::no_wishscum::{flee, jump as leap, scribe, shape};
+use crate::no_wishscum::{flee, jump as leap, loot, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -268,6 +268,10 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             dressed = true;
             unseen(g).await?;
             rings(g, &[Kind::RIN_CONFLICT, Kind::RIN_FREE_ACTION]).await?;
+            continue;
+        }
+        // The high priest is dead, and the Amulet alone would come along.
+        if g.copy && g.state.ruleset.finds_gear && lies(&g.state).is_some() && shape::regain(g).await? {
             continue;
         }
         if g.state.hero.at == to {
@@ -654,7 +658,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         if t.died() || !lifts {
             return Verdict::Never;
         }
-        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)))
+        // What light armor it leaves on the floor there nobody fetches.
+        let light = shape::PIECE * loot::light(s);
+        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light)
     };
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
@@ -746,7 +752,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 } else {
                     0
                 };
-                Verdict::Worth(i64::from(s.hero.hp) + hands + has)
+                Verdict::Worth(i64::from(s.hero.hp) + hands + has + shape::PIECE * loot::light(s))
             }
             _ => Verdict::Never,
         }
