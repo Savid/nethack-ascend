@@ -1238,6 +1238,26 @@ fn stairs_that_are_none_are_told_of_no_more() {
     }
 }
 
+/// Copies read a scroll that was cursed, saw the vibrating square among eleven marks, and told nothing of them.
+#[test]
+fn the_marks_of_a_cursed_scroll_of_gold_detection_are_told_but_for_gold() {
+    let mut s = State::default();
+    let ruler = "   0         10        20\n   01234567890123456789012345";
+    let shows = |s: &mut State, row: &str, said: &str| {
+        s.view.text = format!("{ruler}\n 11{row}\n");
+        s.view.messages = vec![said.to_owned()];
+    };
+    shows(&mut s, "...$......", "");
+    let gold = s.shown('$');
+    assert_eq!(gold, [Square::new(4, 10)]);
+    // One that shows gold itself marks nothing.
+    shows(&mut s, "...$..$...", "You feel very greedy, and sense gold!");
+    assert!(!nethack::look::marks_traps(&mut s, &gold) && s.found.marked.is_none());
+    shows(&mut s, "...$..$...", "You feel very greedy.");
+    assert!(nethack::look::marks_traps(&mut s, &gold));
+    assert_eq!(s.found.marked, Some((s.hero.place, vec![Square::new(7, 10)])));
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]

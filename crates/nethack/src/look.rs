@@ -910,10 +910,7 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
         marks = if fades { g.state.shown('^') } else { Vec::new() };
         if marks.is_empty() {
             marks = g.state.shown('$');
-            if greedy {
-                let new = marks.iter().copied().filter(|m| !gold.contains(m));
-                g.state.found.marked = Some((g.state.hero.place, new.collect()));
-            }
+            marks_traps(&mut g.state, &gold);
         }
         g.keys(format!(r"\e\e{clear}")).await?;
         if let ([at], true) = (&marks[..], fades) {
@@ -930,6 +927,16 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
         marks.extend(level.traps.iter().map(|t| t.at));
     }
     Ok(marks)
+}
+
+/// Takes in what a cursed scroll of gold detection marks, while its map is shown, but for the `gold` that was there before. Says whether one does.
+pub fn marks_traps(s: &mut State, gold: &[Square]) -> bool {
+    let greedy = greedy(s);
+    if greedy {
+        let new = s.shown('$').into_iter().filter(|m| !gold.contains(m));
+        s.found.marked = Some((s.hero.place, new.collect()));
+    }
+    greedy
 }
 
 /// Whether the game says that a scroll of gold detection was cursed, and marked traps with gold (`detect.c` `display_trap_map`). One that shows gold
