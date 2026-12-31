@@ -2222,6 +2222,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::WAN_SPEED_MONSTER => i.quickens(),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
@@ -2347,9 +2348,11 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
         .find(|i| i.kind == Kind::WAN_CANCELLATION && i.spe != 0)
         .is_some();
     let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
-    let old = letters(&|i| {
-        i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid")
-    });
+    let any =
+        |i: &Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid");
+    // The one that makes it fast on the way up goes for this only where no other is left.
+    let others = s.pack.items.iter().any(|i| any(i) && !i.quickens());
+    let old = letters(&|i| any(i) && !(others && i.quickens()));
     let bound: Vec<Kind> = (RELICS.into_iter())
         .filter(|k| *k != Kind::BELL_OF_OPENING && s.pack.find(|i| i.kind == *k && i.cursed()).is_some())
         .collect();
@@ -2500,11 +2503,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     // Where no old one has a charge, another empty one is no better than what it holds.
-    let full = s
-        .pack
-        .items
-        .iter()
-        .any(|i| i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH);
+    let full = s.pack.items.iter().any(|i| {
+        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !i.quickens())
+    });
     let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
     if able && !bare && !steps && due && temple && s.found.wings < TRIES {
         return Ok(clear_floor(g).await? == Some(true));
@@ -2519,6 +2520,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         Kind::WAN_TELEPORTATION,
     ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
+    // The one that makes it fast goes for the leap into the temple alone, where no other has a charge.
+    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !i.quickens());
+    let old = |i: &&Item| old(i) && !(i.quickens() && (others || !temple));
     let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
         .filter(|i| !steps || Some(i.id) == fullest)
@@ -2590,13 +2594,8 @@ impl State {
             "locking",
             "magic missile",
         ];
-        // One of each of these opens or finds a door, or makes it fast.
-        const ONE: [Kind; 4] = [
-            Kind::WAN_STRIKING,
-            Kind::WAN_OPENING,
-            Kind::WAN_SECRET_DOOR_DETECTION,
-            Kind::WAN_SPEED_MONSTER,
-        ];
+        // One of each of these opens or finds a door. Each charge of one that makes it fast is for the way up.
+        const ONE: [Kind; 3] = [Kind::WAN_STRIKING, Kind::WAN_OPENING, Kind::WAN_SECRET_DOOR_DETECTION];
         let full = |i: &&Item| i.kind.class() == Class::Wand && i.spe != 0 && !i.name.contains("unpaid");
         let twin = |i: &Item| {
             let same = |o: &Item| o.kind == i.kind && o.id < i.id && o.spe != 0;

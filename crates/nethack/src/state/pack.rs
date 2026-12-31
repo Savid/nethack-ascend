@@ -203,6 +203,11 @@ impl Item {
         self.guards() && (matches!(self.kind, Kind::MIRROR | Kind::CREDIT_CARD) || orb())
     }
 
+    /// Whether it is a wand of speed monster with a charge left, which makes its hero very fast for 50 to 74 turns (`zap.c` `zapyourself`).
+    pub fn quickens(&self) -> bool {
+        self.kind == Kind::WAN_SPEED_MONSTER && self.spe > 0
+    }
+
     /// Whether it is on the hero and gives what it gives.
     pub fn on(&self) -> bool {
         self.worn.has(Worn::ON)
