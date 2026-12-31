@@ -966,10 +966,9 @@ async fn clear_way(g: &mut Game, t: &Trail) -> Result<bool, Halt> {
         secrets: true,
         ..s.way(&[])
     };
-    let Some(path) = toward(level, s.hero.at, to, &plain) else {
-        return Ok(false);
-    };
-    let Some(&(dir, next)) = path.first() else {
+    let path = route(level, s.hero.at, to, &plain).or_else(|| toward(level, s.hero.at, to, &plain));
+    let ends = path.as_ref().and_then(|p| Some((*p.first()?, p.last()?.1, p.len())));
+    let Some(((dir, next), end, steps)) = ends else {
         return Ok(false);
     };
     // Those that come back beside whoever has the Amulet, or the Book.
@@ -981,9 +980,10 @@ async fn clear_way(g: &mut Game, t: &Trail) -> Result<bool, Halt> {
     if s.monster_at(next).is_none_or(|m| !m.hostile() || returns(m)) {
         return Ok(false);
     }
-    let held: Vec<Square> = s.view.monsters.iter().map(|m| m.at).filter(|q| *q != to).collect();
-    let round = route(level, s.hero.at, to, &Way { avoid: &held, ..plain });
-    if round.is_some_and(|r| r.len() <= path.len() + ROUND) {
+    // Nothing leads round who stands on the stairs themselves.
+    let held: Vec<Square> = s.view.monsters.iter().map(|m| m.at).filter(|q| *q != end).collect();
+    let round = route(level, s.hero.at, end, &Way { avoid: &held, ..plain });
+    if next != end && round.is_some_and(|r| r.len() <= steps + ROUND) {
         return Ok(false);
     }
     match g.keys(format!("z{wand}{}", dir.key())).await {
