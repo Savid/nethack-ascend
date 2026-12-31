@@ -23,6 +23,9 @@ pub struct Stale {
     /// It drank its last cursed potion of gain level below Orcus' town, as nothing else led on ([`State::rises_on`]).
     #[serde(default)]
     pub drunk: bool,
+    /// From where it looked for columns of the level that nobody had seen, and how often.
+    #[serde(default)]
+    pub slits: Vec<(Place, Square, u8)>,
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,

@@ -1072,6 +1072,41 @@ fn a_line_knows_what_another_saw_of_its_level() {
     assert!(sees(&saved));
 }
 
+/// A Knight with the Amulet went to and fro through a maze whose eight parts he had seen, but for the column at its end, where the stairs up were.
+#[test]
+fn the_columns_that_nobody_saw_are_looked_at_first() {
+    // The symbol of a wall.
+    const WALL: u8 = 1;
+    let looks = |blank: &dyn Fn(u8, u8) -> bool| {
+        let cells = (0..CELLS).map(Square::of_cell);
+        let seen = cells.filter(|q| (3..=74).contains(&q.x) && (2..=18).contains(&q.y) && !blank(q.x, q.y));
+        let land = seen.map(|q| {
+            let is = if q.x == 74 || q.y == 2 || q.y == 18 {
+                WALL
+            } else {
+                FLOOR
+            };
+            format!("[{},{is},1]", q.cell())
+        });
+        let land: Vec<String> = land.collect();
+        let mut s = State::default();
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        let level = s.level().expect("the level");
+        past::slits(level).iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()
+    };
+    assert!(looks(&|_, _| false).is_empty());
+    assert_eq!(looks(&|x, _| x == 3), [(3, 5), (3, 15)]);
+    // Those at an end go before wider ones in the middle, and one column in the middle is a wall.
+    let some = |x: u8, y: u8| x == 3 && y > 9 || (40..46).contains(&x) && y < 11 || x == 60;
+    assert_eq!(looks(&some), [(3, 15), (45, 5)]);
+    // Of a wide one its near side is looked at, as far as the sight goes.
+    assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
+}
+
 /// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
 #[test]
 fn stairs_that_are_none_are_told_of_no_more() {
