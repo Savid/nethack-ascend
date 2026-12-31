@@ -230,6 +230,13 @@ impl State {
         if poor || self.booked() { 0 } else { SHEETS }
     }
 
+    /// The sheets that it keeps of what would be armor, for what frees a relic, where it has no scroll that does. A lich cursed a Priest's candles once
+    /// all of his paper was armor, and 17 of his 97 lives were given up for want of it.
+    pub fn withholds(&self) -> u32 {
+        let frees = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        self.reserve().saturating_sub(self.pack.sum(frees))
+    }
+
     /// Whether it has the Book and no relic of it is cursed. What it needs from there on is charges: one swallows the high priest, and the
     /// Planes take four.
     fn booked(&self) -> bool {
@@ -646,7 +653,13 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
     // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
     let more = s.fills() >= most && s.wants_bodies();
-    let pile = if more { pile.saturating_sub(SPARE) } else { pile };
+    // What armor left for a cursed relic goes for bodies only where no scroll is left that charges.
+    let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
+    let pile = match () {
+        () if more => pile.saturating_sub(SPARE),
+        () if plated => pile.saturating_sub(s.withholds()),
+        () => pile,
+    };
     let least = if more { 1 } else { least };
     // Nor does it make any for wands that can take no more: a hero whose wand had been charged seven times had 12,664 copies burst it, for 80 of the 98
     // seconds from Sokoban to Earth.
@@ -728,7 +741,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies.
         true => {
             let relics = s.pack.relics();
-            let spare = whole && s.fills() >= LEAST && s.pile() >= LEAST && plain > 1 && !relics.book && !s.pressed(2);
+            let paper = s.pile() >= LEAST + s.withholds();
+            let spare = whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.pressed(2);
             // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
             let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
             spare && leaps && (s.sets_out() || s.in_gehennom())
@@ -749,7 +763,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     if armed && haul(g).await? {
         return Ok(true);
     }
-    let n = g.state.pile();
+    // On its way there ten stay unread, and are paper as before.
+    let n = g.state.pile() - if armed { g.state.withholds() } else { 0 };
     change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
 }
 
