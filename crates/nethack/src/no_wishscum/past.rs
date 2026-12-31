@@ -800,7 +800,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     climb::spots_town(&mut g.state);
     let rises = below && !climb::spares(&g.state);
     // Said before it drinks, as a save may be made the moment that it is up.
-    let last = held == 1 && !below && g.state.rises_on();
+    let last = held == 1 && if below { rises } else { g.state.rises_on() };
     g.state.found.stale.drunk |= last;
     if (rises || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
