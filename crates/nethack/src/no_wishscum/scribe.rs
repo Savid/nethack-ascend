@@ -69,7 +69,7 @@ impl Item {
     }
 
     /// Whether a zap may make a scroll of it that charges: what it makes of a cursed one is cursed too.
-    fn sound(&self) -> bool {
+    pub(super) fn sound(&self) -> bool {
         self.old() || self.blank() && !self.cursed()
     }
 

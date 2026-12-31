@@ -1005,7 +1005,7 @@ impl State {
         // nobody could go back.
         const LOW: i32 = 40;
         // Where those about it take half of that in a turn, the next look finds it with a few HP or dead: of 22 that were saved nine had under 13 left.
-        const HALF: i32 = 55;
+        const HALF: i32 = 50;
         const HARD: i64 = 100;
         const ASKED: i64 = 25;
         let drinks = |i: &Item| {
@@ -1182,7 +1182,7 @@ impl State {
     /// Whether it rests in its own body, with the Castle's wand behind it: it has lost two fifths of its HP or more, and nobody is near. It walked on with
     /// 5 to 35 of 130 till somebody met it, and then its HP waited under another body as they were.
     pub fn convalesces(&self) -> bool {
-        const LOW: i32 = 60;
+        const LOW: i32 = 70;
         const NEAR: u8 = 3;
         const AGAIN: i64 = 40;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
@@ -1333,19 +1333,31 @@ async fn heals(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// The HP that a charge is worth where copies of a rest are weighed.
+const CHARGE: i64 = 6;
+
+/// The hundredths of its own HP that it goes on with in its own body, well over where it needs another one at once ([`State::perishes`]).
+const REVIVED: i32 = 60;
+
 /// Rests in its own body, in copies first, as [`State::convalesces`] has it. Says whether it did.
 async fn convalesce(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
+    const HALLOWED: usize = 128;
     /// The hundredths of its HP that it wants back at the least.
     const GAIN: i32 = 10;
     if g.copy || !g.state.convalesces() {
         return Ok(false);
     }
     let from = g.state.clone();
-    let set = g.copies(COPIES, "a rest", |i, c| {
+    let hallows = from.hallows();
+    let count = if hallows { HALLOWED } else { COPIES };
+    let set = g.copies(count, "a rest", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            if hallows && i >= COPIES {
+                hallow(c, i).await?;
+            }
             recover(c, i).await
         })
     });
@@ -1354,7 +1366,7 @@ async fn convalesce(g: &mut Game) -> Result<bool, Halt> {
         let better = 100 * (h.hp - from.hero.hp) >= GAIN * h.hp_max;
         let whole = h.form.is_none() && !h.polymorphed && h.ac <= from.hero.ac + 2 && s.robbed_of(&from) <= 0;
         if t.out.is_ok() && !t.died() && better && whole && s.view.prompt.is_none() && !s.pressed(1) {
-            Verdict::Worth(i64::from(h.hp))
+            Verdict::Worth(i64::from(h.hp) + CHARGE * i64::from(s.pack.charges(Kind::WAN_POLYMORPH)))
         } else {
             Verdict::Never
         }
@@ -1368,22 +1380,55 @@ async fn convalesce(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.rested = Some(g.state.hero.turn);
     }
     let h = &g.state.hero;
-    tracing::info!(rested, from = from.hero.hp, hp = h.hp, hp_max = h.hp_max, turns = h.turn - from.hero.turn, foes = %g.state.about(), text = %g.state.progress().summary, "a rest in its own body");
+    tracing::info!(rested, hallows, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), from = from.hero.hp, hp = h.hp, hp_max = h.hp_max, turns = h.turn - from.hero.turn, foes = %g.state.about(), text = %g.state.progress().summary, "a rest in its own body");
     Ok(rested)
+}
+
+impl State {
+    /// Whether it has old sheets and a charge to spare for them where it is to rest: one scroll in 28 that a zap makes is that of scare monster, on which
+    /// nobody but humans, minions and the great ones of Gehennom strikes at it (`monmove.c` `onscary`), where a written Elbereth is worth nothing.
+    fn hallows(&self) -> bool {
+        const LEAST: u32 = 3;
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH) + if self.charges() { 4 } else { 0 };
+        let sheets = self.pack.items.iter().any(|i| i.sound() && i.letter.is_some());
+        let floor = self.hero.reaches_floor() && self.hero.form.is_none_or(Form::hands);
+        charges >= LEAST && self.shifter().is_some() && sheets && floor
+    }
+}
+
+/// A copy lays old sheets under its feet and zaps them. None looks at what they became: those that rest in peace on them are the ones to go on as.
+async fn hallow(c: &mut Game, index: usize) -> Result<(), Halt> {
+    const SHEETS: usize = 4;
+    let all: Vec<char> = c
+        .state
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.sound())
+        .filter_map(|i| i.letter)
+        .collect();
+    for n in 0..SHEETS.min(all.len()) {
+        c.keys(format!(r"d1{}\e", all[(index + n) % all.len()])).await?;
+    }
+    if let Some(l) = c.state.shifter() {
+        c.keys(format!("z{l}>")).await?;
+    }
+    Ok(())
 }
 
 /// A copy's way back to its HP in its own body: every other one drinks what heals, and then each rests and beats off who comes.
 async fn recover(c: &mut Game, index: usize) -> Result<(), Halt> {
-    /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
+    /// The shares of its HP that the copies rest for. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
     /// other body (`allmain.c` `regen_hp`).
-    const FIT: i32 = 75;
+    const FITS: [i32; 4] = [REVIVED, 70, 80, REVIVED + 5];
+    let fit = FITS[index / 2 % FITS.len()];
     const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
     const CUTS: u8 = 12;
     let ends = |went: Result<(), Halt>| match went {
         Err(halt @ (Halt::Over(_) | Halt::Lost(_))) => Err(halt),
         _ => Ok(()),
     };
-    while index.is_multiple_of(2) && c.state.hero.below(FIT) {
+    while index.is_multiple_of(2) && c.state.hero.below(fit) {
         let sound = |k: Kind| move |i: &Item| i.kind == k && !i.cursed() && !i.name.contains("unpaid");
         let Some(l) = DRINKS
             .into_iter()
@@ -1398,7 +1443,7 @@ async fn recover(c: &mut Game, index: usize) -> Result<(), Halt> {
         }
     }
     // One in seven that it does not know heals.
-    if index % 4 == 1 && c.state.hero.below(FIT) {
+    if index % 4 == 1 && c.state.hero.below(fit) {
         let new = |i: &&Item| i.kind.class() == Class::Potion && i.kind.is_unknown() && !i.name.contains("unpaid");
         let all: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
         if let Some(l) = all.get(index / 4 % all.len().max(1)) {
@@ -1406,7 +1451,11 @@ async fn recover(c: &mut Game, index: usize) -> Result<(), Halt> {
         }
     }
     let mut cut = 0;
-    while c.state.hero.below(FIT) && cut < CUTS {
+    while c.state.hero.below(fit) && cut < CUTS {
+        // Whoever comes finds it well enough to go on: those that stayed for more died of the next one, 58 of 64 with 51 of 125 HP to begin with.
+        if !c.state.hero.below(REVIVED) && !c.state.pressed(1) && c.state.pressed(4) {
+            break;
+        }
         // With few HP the other rests gave up as soon as somebody came, and none of them came back with more.
         if c.state.pressed(1) {
             ends(brawl::bout(c, index, 6).await)?;
@@ -1452,18 +1501,26 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// Without the ring four copies in five are something else.
     const BLINDLY: usize = 192;
-    /// The least that it goes on with, well over where it would need another body at once, and with nobody near, where it can rest on.
-    const LEAST: i32 = 55;
+    /// The least that it goes on with where nobody is near, and it can rest on.
     const ALONE: i32 = 30;
     const NEAR: u8 = 8;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
     let from = g.state.clone();
-    let count = if g.state.has_say() { COPIES } else { BLINDLY };
+    // It pays the sheets and one charge more where the others die.
+    let hallows = rests && from.hallows();
+    let count = match g.state.has_say() {
+        false => BLINDLY,
+        true if hallows => 3 * COPIES,
+        true => COPIES,
+    };
     let set = g.copies(count, "its own body", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            if hallows && i >= COPIES {
+                hallow(c, i).await?;
+            }
             let done = become_a(c, "human", 0).await?;
             let man = c.state.hero.form.is_none() && !c.state.hero.polymorphed;
             // Whoever comes meanwhile it beats off: of those that gave up for that hardly one in Gehennom had its HP back.
@@ -1474,12 +1531,16 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
         })
     });
     let mut ends: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
+    let mut slain: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let judge = |t: &Tried<bool>| {
+        if let Err(Halt::Over(how)) = &t.out {
+            *slain.entry(format!("{how:?}")).or_default() += 1;
+        }
         let s = &t.state;
         let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
         let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
         let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
-        let fit = !rests || !s.hero.below(LEAST) && !s.pressed(1) || !s.hero.below(ALONE) && !s.pressed(NEAR);
+        let fit = !rests || !s.hero.below(REVIVED) && !s.pressed(1) || !s.hero.below(ALONE) && !s.pressed(NEAR);
         let end = match t.out {
             _ if t.died() => "died",
             Err(_) => "stopped",
@@ -1493,13 +1554,17 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             Ok(true)
                 if !t.died() && man && clad && fit && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() =>
             {
-                Verdict::Worth(s.vigor() + i64::from(s.hero.hp))
+                let charges = i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+                Verdict::Worth(s.vigor() + i64::from(s.hero.hp) + CHARGE * charges)
             }
             _ => Verdict::Never,
         }
     };
-    let best = set.within(Duration::from_secs(6)).best(judge).await;
-    tracing::info!(?ends, own = ?from.hero.own_hp(), say = from.has_say(), "copies in its own body");
+    let best = set.within(Duration::from_secs(8)).best(judge).await;
+    let mut slain: Vec<(u32, String)> = slain.into_iter().map(|(how, n)| (n, how)).collect();
+    slain.sort_by(|a, b| b.cmp(a));
+    slain.truncate(4);
+    tracing::info!(?ends, ?slain, own = ?from.hero.own_hp(), say = from.has_say(), "copies in its own body");
     let Some(best) = best else {
         return Ok(false);
     };

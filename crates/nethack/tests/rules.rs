@@ -4671,7 +4671,7 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
         "what is left waits for it as it is"
     );
     assert!(
-        dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 50),
+        dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 45),
         "a minotaur takes that in two turns"
     );
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 60));
