@@ -104,6 +104,8 @@ pub struct Memory {
     noted: Vec<String>,
     /// Scratch for text-window lines.
     window: Vec<String>,
+    /// The last window ended within the list of what lies underfoot.
+    listing: bool,
     /// The game reported writing or wiping an engraving under the hero since the notes were last placed.
     rewritten: bool,
     /// The game reported an object reaching or leaving the hero's square since the notes were last placed.
@@ -345,6 +347,8 @@ impl Memory {
     fn collect_notes(&mut self, view: &View) {
         self.window.clear();
         let window = view.more && view.more_window(&mut self.window);
+        // A list longer than the screen goes on in the next window, which has no head of its own.
+        self.listing &= window;
         if window {
             if self.noted == self.window {
                 return;
@@ -357,7 +361,7 @@ impl Memory {
             self.noted.clear();
             self.noted.push(view.msg.clone());
         }
-        let mut items = false;
+        let mut items = self.listing;
         for line in &self.noted {
             let line = if window {
                 line.trim()
@@ -368,7 +372,7 @@ impl Memory {
                 push_bounded(&mut self.notes, line);
                 continue;
             }
-            items = line == "Things that are here:";
+            items = lists_things(line);
             for sentence in sentences(line) {
                 if engraving_change(sentence) {
                     self.rewritten = true;
@@ -379,6 +383,7 @@ impl Memory {
                 }
             }
         }
+        self.listing = window && items;
     }
 
     /// Captures end-of-game text: the messages of the final turn, later messages, the tombstone's death line and
@@ -584,14 +589,24 @@ fn blank_terrain(description: &str) -> bool {
 }
 
 /// Whether a sentence is something the game says about the hero's square: `There is … here` (a trap there among
-/// them), `You see here …`, or an engraving read-out (`Something is written here …`, `You read: "…"`).
+/// them), `You see here …`, which a blind hero feels, or an engraving read-out (`Something is written here …`,
+/// `You read: "…"`).
 pub fn underfoot_sentence(sentence: &str) -> bool {
     let sentence = sentence.trim();
     let bare = sentence.strip_suffix('.').unwrap_or(sentence);
     ((sentence.starts_with("There is ") || sentence.starts_with("There are "))
         && bare.ends_with(" here"))
         || sentence.starts_with("You see here ")
+        || sentence.starts_with("You feel here ")
         || is_engraving_text(sentence)
+}
+
+/// Whether a line heads the list of the things on the hero's square (`invent.c` `look_here`): those that it sees
+/// or, blind, feels, and those that it left as it picked up others.
+fn lists_things(line: &str) -> bool {
+    line.strip_prefix("Things that ")
+        .or_else(|| line.strip_prefix("Other things that "))
+        .is_some_and(|rest| matches!(rest, "are here:" | "you feel here:"))
 }
 
 /// Whether a sentence reports an object reaching or leaving the hero's square: an inventory line (`x - …`) for
@@ -1038,6 +1053,80 @@ mod tests {
         let kept = notes(&memory, HERO);
         assert!(kept.contains(&"a dagger".to_owned()));
         assert!(kept.contains(&"2 apples".to_owned()));
+    }
+
+    /// A blind Rogue stood on the chest with the wand of wishing for a minute, on an engraving burned into the floor, and
+    /// was told of the engraving alone.
+    #[test]
+    fn a_look_on_an_engraving_tells_of_the_things_there_too_seen_or_felt() {
+        let pad = " ".repeat(30);
+        let window = |lines: &[&str]| {
+            let rows: Vec<String> = lines[1..]
+                .iter()
+                .chain(&["--More--"])
+                .map(|l| format!("{pad}{l}"))
+                .collect();
+            let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+            map(&format!("{pad}{}", lines[0]), &rows, rows.len(), 38)
+        };
+        let felt = "You try to feel what is lying here on the floor.--More--";
+        let burned = room(
+            "Some text has been burned into the floor here.--More--",
+            401,
+        );
+        let look = |answers: &[View]| {
+            let mut memory = Memory::default();
+            let before = room("", 400);
+            memory.ingest(&before);
+            memory.begin(&before);
+            for view in answers {
+                memory.ingest(view);
+            }
+            memory.remember_look(HERO, &before, &room("", 401), LookSource::Here);
+            notes(&memory, HERO).join("; ")
+        };
+        let felt = room(felt, 400);
+        let of = |said: &str| room(&format!("You feel the words: \"Elbereth\".  {said}"), 401);
+        let here = look(&[felt.clone(), burned.clone(), of("You feel here a chest.")]);
+        assert!(
+            here.contains("chest") && here.contains("Elbereth"),
+            "{here}"
+        );
+        let list = ["Things that you feel here:", "a scroll", "a chest"];
+        let here = look(&[felt, window(&list), burned, of("")]);
+        assert!(
+            here.contains("a scroll; a chest") && here.contains("Elbereth"),
+            "{here}"
+        );
+        let list = [
+            "There is a throne here.",
+            "",
+            "Other things that are here:",
+            "a dagger",
+            "a chest",
+        ];
+        let here = look(&[window(&list), of("")]);
+        assert!(
+            here.contains("throne") && here.contains("a dagger; a chest"),
+            "{here}"
+        );
+        // The second page of a long pile has no head.
+        let here = look(&[
+            window(&["Things that are here:", "a dagger"]),
+            window(&["2 apples", "a chest"]),
+            of(""),
+        ]);
+        assert!(here.contains("a dagger; 2 apples; a chest"), "{here}");
+        // What is no list after one is none.
+        let here = look(&[
+            window(&["Things that are here:", "a dagger"]),
+            of(""),
+            window(&["a chest"]),
+        ]);
+        assert!(
+            here.contains("a dagger") && !here.contains("chest"),
+            "{here}"
+        );
     }
 
     #[test]

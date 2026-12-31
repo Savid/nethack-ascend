@@ -1435,7 +1435,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         if g.state.hero.at != place {
             return Ok(());
         }
-        // Of many things the game names none till it is asked.
+        // Of many things the game names none till it is asked. Blind, it feels for them for a turn, and may see again by the answer.
+        let blind = g.state.hero.is(Conditions::BLIND);
         g.keys(":").await?;
         let (shown, shut) = (g.state.here(" wand"), g.state.here("chest") && !tipped);
         // Beside a chest that is shut lies what a soldier fell with: a Samurai zapped a sergeant's wand 316 times for her wish.
@@ -1451,7 +1452,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             // to go round them anew 22 times.
             let told = g.state.view.here.is_some() && !g.state.view.engulfed;
             tracing::info!(tower, told, here = ?g.state.view.here, said = ?g.state.view.messages, engulfed = g.state.view.engulfed, "no chest in a tower");
-            if told && !g.state.hero.is(Conditions::BLIND) && g.state.granter().is_none() {
+            let blind = blind || g.state.hero.is(Conditions::BLIND);
+            if told && !blind && g.state.granter().is_none() {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());
