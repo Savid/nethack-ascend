@@ -291,8 +291,9 @@ impl State {
 
     /// The stairs and ladders up, or down, that are known of this level.
     pub(crate) fn stairs(&self, up: bool) -> Vec<Stairs> {
-        let all = self.level().map_or(&[][..], |l| &l.stairs);
-        all.iter().filter(|w| w.up == up).copied().collect()
+        let level = self.level().into_iter();
+        let all = level.flat_map(|l| l.stairs.iter().filter(move |w| l.leads_on(w)));
+        all.filter(|w| w.up == up).copied().collect()
     }
 
     pub(crate) fn drawn(&self, glyph: char) -> Vec<Square> {
