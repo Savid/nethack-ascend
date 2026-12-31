@@ -675,7 +675,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
-    let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
+    let clads = g.state.unlaced().is_some()
+        || g.state.in_gehennom() && g.state.pack.relics().candelabrum
         || g.state.invoked() && !g.state.pack.relics().amulet
         || g.state.gears_up();
     if Box::pin(shape::fetch(g)).await? {
