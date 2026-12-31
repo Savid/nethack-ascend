@@ -5166,8 +5166,10 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
             ..State::default()
         };
         (s.hero.role, s.hero.turn) = (role, turn);
-        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
-        s.hero.place = Place::new(Branch::Quest, if met { 5 } else { 3 });
+        (s.hero.hp, s.hero.hp_max) = (80, 80);
+        // It grew and dressed on the hunt, and by that its later saves are the better ones.
+        (s.hero.ac, s.hero.xl) = if met { (-20, 24) } else { (10, 20) };
+        s.hero.place = Place::new(Branch::Quest, 5);
         s.legs.quest.admitted = true;
         s.reached.insert(Goal::Wand);
         s.pack.items = vec![Item {
