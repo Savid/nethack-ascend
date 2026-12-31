@@ -101,10 +101,8 @@ impl State {
 
     /// Whether it is on the nemesis's level and still has to get the Bell from him.
     pub(super) fn duels(&self) -> bool {
-        let last = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place);
-        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
         let fled = || self.fled_to() == Some(self.hero.place.level);
-        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal() || fled())
+        self.in_branch(Branch::Quest) && !self.homeward() && (self.is_last() || fled())
     }
 
     /// The level above his own that the nemesis went to when he was hurt. Nothing moves on a level that the hero is not on: a Caveman whose
@@ -441,12 +439,74 @@ impl State {
         !self.pack.holds(BELL) && self.bell_spot().is_some_and(under)
     }
 
-    /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
-    /// walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first till it starved.
-    fn blinks(&self) -> Option<String> {
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
-        let l = self.pack.find(wand)?.letter?;
-        self.parted(self.heads_for()?).then(|| format!("z{l}."))
+    /// The keys that put it down elsewhere on its level, where no known way leads on, or a crowd stands before a long one. The stairs of the Wizard's
+    /// third level lie within five walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first
+    /// till it starved. A Priest walked among the dead of his third level for 100 seconds, with four scrolls in his pack.
+    pub fn blinks(&self) -> Option<String> {
+        /// The charges that are for the climb, where no way is shut and it cannot say where to.
+        const CLIMB: u32 = 4;
+        let to = self.heads_for()?;
+        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
+        let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        let letter = |i: &Item| i.letter;
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let wand = self.pack.find(wand).filter(|_| hands).and_then(letter);
+        let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let held = self.pack.sum(scroll);
+        // What its leaps to the Book and the ritual take it keeps, unless one zap makes another of its paper.
+        let spare = sees && (held > self.leaps_due() || held > 0 && self.affords());
+        let scroll = self
+            .pack
+            .find(scroll)
+            .filter(|_| spare && self.crosses())
+            .and_then(letter);
+        if self.holds_fast() || wand.or(scroll).is_none() {
+            return None;
+        }
+        let shut = self.parted(to);
+        if !shut && !(self.crosses() && self.thronged(to)) {
+            return None;
+        }
+        let sure = self.has(Prop::TeleportControl) && !self.hero.is(Conditions::ASTRAY);
+        let zaps = shut || sure || self.pack.charges(Kind::WAN_TELEPORTATION) > CLIMB;
+        let zap = wand.filter(|_| zaps).map(|l| format!("z{l}."));
+        zap.or_else(|| scroll.map(|l| format!("r{l}")))
+    }
+
+    /// Whether nobody teleports on this level of the Quest: `noteleport` stands in each `*-strt.lua`, and of the last levels in the Rogue's and the
+    /// Samurai's.
+    fn holds_fast(&self) -> bool {
+        let bars = matches!(self.hero.role, Role::Rogue | Role::Samurai) && self.is_last();
+        self.hero.place.level == 1 || bars || self.barred.contains(&self.hero.place)
+    }
+
+    /// Whether this is the nemesis's own level.
+    fn is_last(&self) -> bool {
+        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
+        self.dungeon.bottom(Branch::Quest) == Some(self.hero.place) || goal()
+    }
+
+    /// Whether it is on one of the two levels that it cannot dig past: the third, whose floor is hard, and the nemesis's.
+    fn crosses(&self) -> bool {
+        const HARD: u8 = 3;
+        self.in_branch(Branch::Quest) && (self.hero.place.level == HARD || self.is_last())
+    }
+
+    /// Whether a crowd stands about it, and the stairs that it is after are far.
+    fn thronged(&self, to: Square) -> bool {
+        const CROWD: usize = 3;
+        const FAR: u32 = 10;
+        let stairs = matches!(self.aim(), Some(Aim::Down(_) | Aim::Up(_)));
+        let near = || {
+            let way = Way {
+                secrets: true,
+                ..self.way(&[])
+            };
+            self.level()
+                .and_then(|l| Reach::of(l, self.hero.at, to, &way))
+                .is_some_and(|cost| cost <= FAR)
+        };
+        stairs && self.foes_in(3).filter(|m| m.hostile()).count() >= CROWD && !near()
     }
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
@@ -1345,6 +1405,24 @@ struct Mind {
     waits: u8,
     /// It has tried to swallow the nemesis.
     gaped: bool,
+    /// It has teleported out of a crowd.
+    blinked: bool,
+}
+
+/// Says where it teleports to, if it is asked: onto what it is after on this level. A Wizard with the ring of teleport control on spent seven charges on
+/// himself before the walls about the stairs, as nothing here gave an answer, and without one nobody goes anywhere (`teleport.c` `scrolltele`). Says
+/// whether it was asked.
+pub async fn lands(c: &mut Game) -> Result<bool, Halt> {
+    let asked = |p: &str| p.contains(jump::WHERE);
+    if !c.state.view.prompt.as_deref().is_some_and(asked) {
+        return Ok(false);
+    }
+    let Some(to) = c.state.heads_for() else {
+        return Ok(false);
+    };
+    let cursor = c.state.hero.at.cursor_to(to);
+    c.answer(jump::WHERE, format!("@{cursor}.")).await?;
+    Ok(true)
 }
 
 async fn step(
@@ -1356,6 +1434,9 @@ async fn step(
     mind: &mut Mind,
 ) -> Result<Left, Halt> {
     let none = Ok(Left::Nothing);
+    if lands(c).await? {
+        return none;
+    }
     if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
         c.keys(r"\e").await?;
         return none;
@@ -1366,6 +1447,18 @@ async fn step(
     }
     let who = c.state.foe();
     let near = c.state.sees(who, 9);
+    // Before all else: a Priest turned the undead at each step, and never came to what follows.
+    if i % 2 == 1
+        && !near
+        && !mind.blinked
+        && let Some(keys) = c.state.blinks()
+    {
+        // Behind four walls one leap is seldom enough, and in a crowd another lands in the next.
+        mind.blinked = c.state.heads_for().is_some_and(|to| !c.state.parted(to));
+        c.keys(keys).await?;
+        lands(c).await?;
+        return none;
+    }
     let many = if near { 1 } else { 3 + i / 3 % 2 };
     if (lulls || near)
         && let Some((l, dir, n)) = c.state.lulls(mind.lulled.is_some_and(|t| c.state.hero.turn < t + 40))
@@ -1428,13 +1521,6 @@ async fn step(
         if shape::swallow(c, who, BELL, i % 4 != 1).await? {
             return none;
         }
-    }
-    if i % 4 == 3
-        && !near
-        && let Some(keys) = c.state.blinks()
-    {
-        c.keys(keys).await?;
-        return none;
     }
     // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
