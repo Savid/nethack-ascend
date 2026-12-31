@@ -17,7 +17,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::Holder;
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
-use nethack::legs::planes::Tunnels;
+use nethack::legs::planes::{AIR, EARTH, Tunnels, rim};
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
@@ -4905,6 +4905,27 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
         }
         assert_eq!(s.spares_cure(), spares, "{bell:?} {scrolls}");
     }
+}
+
+/// On Air a Priest with all his HP stood on the top row behind five foes for 76 s. No other plane's edge is one that anybody is held at.
+#[test]
+fn air_has_a_top_and_a_bottom_row_that_heroes_are_shut_in_on() {
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let stands = |s: &mut State, dl: i16, dep: i16| {
+        let hero = format!(r#""whole":1,"hero":{{"x":42,"y":0,"dn":7,"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+    };
+    stands(&mut s, 4, AIR);
+    assert_eq!(s.depth(), AIR);
+    let edge = rim(&s);
+    assert!(edge.contains(&s.hero.at) && edge.contains(&Square::new(42, 20)));
+    assert!(!edge.contains(&Square::new(42, 1)) && !edge.contains(&Square::new(1, 10)));
+    stands(&mut s, 5, EARTH);
+    assert_eq!((s.depth(), rim(&s).len()), (EARTH, 0));
 }
 
 /// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
