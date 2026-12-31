@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::planes::AIR;
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
@@ -508,6 +509,14 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Whether a point on the Plane of Air is left for any other, as a life from it has ended there. Air is crossed at the first rush or not at all, and in
+    /// the crowd that shut a hero in other dice change nothing: of 156 first lives from such saves 5 came past it, and none of the 91 after them, in
+    /// 304 s. Of the lives that came in by the portal once more one in five did.
+    fn penned(&self, id: PointId, p: &State) -> bool {
+        let ended = self.failed.get(&id).is_some_and(|n| *n > 0);
+        p.ruleset.finds_gear && ended && p.depth() == AIR
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -567,7 +576,12 @@ impl<'a> Record<'a> {
             };
             return Worth {
                 vain: Reverse(
-                    self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p) || self.barren(id, point),
+                    self.hopeless(p)
+                        || p.misses_him()
+                        || self.shut(id, p)
+                        || self.broke(p)
+                        || self.barren(id, point)
+                        || self.penned(id, p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,

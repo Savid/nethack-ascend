@@ -17,7 +17,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::Holder;
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
-use nethack::legs::planes::Tunnels;
+use nethack::legs::planes::{AIR, EARTH, Tunnels};
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
@@ -5425,6 +5425,62 @@ fn speed_boots_that_are_gone_cost_a_copy_dear() {
     // A worm's feet threw them off, and they lie there.
     lost.found.shed = Some((lost.hero.place, lost.hero.at, vec!["+2 pair of speed boots".to_owned()]));
     assert!(!lost.barefoot(&had));
+}
+
+/// On Air a Samurai began four lives from one save, shut in by a crowd, and each played the same turns. The next one begins where he comes in once more.
+#[test]
+fn a_line_goes_back_to_before_the_plane_of_air_after_one_life_there() {
+    let on = |turn: i64, dl: i16, dep: i16| {
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""whole":1,"hero":{{"x":42,"y":6,"dn":7,"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(turn, &hero));
+        s.hero.turn = turn;
+        (s.hero.hp, s.hero.hp_max) = (80, 80);
+        s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let from = |dl: i16, dep: i16, n: u32| {
+        let points = BTreeMap::from([
+            (PointId(1), point(on(100, 5, EARTH))),
+            (PointId(2), point(on(200, dl, dep))),
+        ]);
+        let mut games = BTreeMap::from([(GameId(1), game(on(200, dl, dep), 1, 0))]);
+        for i in 0..n {
+            let mut line = game(on(210, dl, dep), 1, 2);
+            line.origin = Origin::Restored {
+                point: PointId(2),
+                after: None,
+            };
+            line.stage = Stage::Ended;
+            line.end = Some(End::Died("killed by an air elemental".to_owned()));
+            games.insert(GameId(2 + i), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games,
+            points,
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
+    };
+    assert_eq!(on(1, 4, AIR).depth(), AIR);
+    assert_eq!(from(4, AIR, 1), PointId(1));
+    assert_eq!(from(3, AIR - 1, 1), PointId(2), "on Fire");
 }
 
 /// A Caveman's dragon got away over five levels of the Quest, and each of 12 lives went on from a save with an empty wand. The last from before he met it
