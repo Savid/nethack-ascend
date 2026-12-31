@@ -3327,24 +3327,25 @@ fn a_hero_with_a_pick_axe_wishes_for_a_wand_that_digs_before_more_leaps() {
         ruleset: &NO_WISHSCUM,
         ..State::default()
     };
-    s.reached.insert(Goal::Wand);
-    let wand = |kind, spe| Item {
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |letter, kind, spe| Item {
+        letter: Some(letter),
         spe,
         ..item(kind, 1, Bless::Uncursed)
     };
-    let one = |kind| item(kind, 1, Bless::Uncursed);
+    let one = |letter, kind| wand(letter, kind, 0);
     s.pack.items = vec![
-        wand(Kind::WAN_POLYMORPH, 8),
-        one(Kind::PICK_AXE),
-        one(Kind::SCR_CHARGING),
+        wand('a', Kind::WAN_POLYMORPH, 8),
+        one('b', Kind::PICK_AXE),
+        one('c', Kind::SCR_CHARGING),
     ];
-    s.pack.items.push(one(Kind::RIN_POLYMORPH_CONTROL));
+    s.pack.items.push(one('d', Kind::RIN_POLYMORPH_CONTROL));
     let wish = |s: &State| s.next_wish().expect("a wish").kind;
     assert!(s.lacks_bore());
     assert_eq!(wish(&s), Kind::RIN_POLYMORPH);
-    s.pack.items.push(one(Kind::RIN_POLYMORPH));
+    s.pack.items.push(one('e', Kind::RIN_POLYMORPH));
     assert_eq!(wish(&s), Kind::WAN_DIGGING);
-    s.pack.items.push(wand(Kind::WAN_DIGGING, 4));
+    s.pack.items.push(wand('f', Kind::WAN_DIGGING, 4));
     assert!(!s.lacks_bore());
     assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
 }
