@@ -1348,7 +1348,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     // or more 46, where one in four of the first ones did. It goes on its way first.
     let dark = g.state.level().map_or(0, unseen_squares);
     let seen_since = |had: u32| had >= dark + SIGHT;
-    let same = g.state.found.looked.is_some_and(|(place, at, had)| {
+    let same = g.state.found.sweep.looked.is_some_and(|(place, at, had)| {
         place == g.state.hero.place && at.dist(g.state.hero.at) <= SAME && !seen_since(had)
     });
     let again = same && aim.is_some() && !anew;
@@ -1390,7 +1390,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     let here = &g.state;
     let (turn, place, at) = (here.hero.turn, here.hero.place, here.hero.at);
     if !again {
-        g.state.found.looked = Some((place, at, here.level().map_or(0, unseen_squares)));
+        g.state.found.sweep.looked = Some((place, at, here.level().map_or(0, unseen_squares)));
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest, to one part of the level till
     // that is seen. With an aim for each copy the hero followed whichever stood nearest to its own: a Samurai went to and fro between two squares of
@@ -1440,7 +1440,11 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let due = s.pack.relics().amulet && s.in_gehennom() && !g.copy && shown;
     let shut = jump::forbids(s) || s.barred.contains(&place) || climb::hunted(s);
-    let vain = s.found.scanned.is_some_and(|(p, t)| p == place && s.hero.turn < t);
+    let vain = s
+        .found
+        .sweep
+        .scanned
+        .is_some_and(|(p, t)| p == place && s.hero.turn < t);
     let hands = s.hero.form.is_none_or(Form::hands);
     let changes = hands && s.chooses() && (s.morphs() || s.pack.holds(Kind::WAN_POLYMORPH));
     let power = (s.hero.form == Some(Form::Tengu) || changes) && s.energy() >= jump::WARP;
@@ -1514,17 +1518,18 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
     let before = g
         .state
         .found
+        .sweep
         .rooted_looks
         .filter(|(on, _)| *on == place)
         .map_or(0, |(_, n)| n);
     let rooted = if landed == 0 { before.saturating_add(1) } else { 0 };
-    g.state.found.rooted_looks = Some((place, rooted));
+    g.state.found.sweep.rooted_looks = Some((place, rooted));
     let wait = if barred {
         NEVER
     } else {
         AGAIN << (2 * rooted.min(PATIENT))
     };
-    g.state.found.scanned = Some((place, g.state.hero.turn + wait));
+    g.state.found.sweep.scanned = Some((place, g.state.hero.turn + wait));
     Ok(false)
 }
 
@@ -1717,8 +1722,13 @@ pub struct Sweep {
     /// When it last went on.
     last: i64,
     /// Whether all parts of the level were done with, and it begins with the first again.
-    #[serde(default)]
     pub anew: bool,
+    /// The level and the turn before which no copy teleports about it for its stairs up again.
+    pub scanned: Option<(Place, i64)>,
+    /// The level on which no copy came down anywhere by those teleports, and how many looks in a row.
+    rooted_looks: Option<(Place, u8)>,
+    /// Where its copies last looked through rock for those in vain, and how many squares nobody had seen then.
+    pub looked: Option<(Place, Square, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

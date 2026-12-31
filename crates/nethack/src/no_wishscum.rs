@@ -355,18 +355,9 @@ pub struct Notes {
     /// Where it stood last on words that no dust covers, burned or engraved: nothing it writes there gives a copy other dice.
     #[serde(default)]
     pub scorched: Option<(Place, Square)>,
-    /// The level and the turn before which no copy teleports about it for its stairs up again.
+    /// Its looks for unknown stairs up. They have a place of their own, as a hero's state lies on the stack many times over.
     #[serde(default)]
-    pub scanned: Option<(Place, i64)>,
-    /// The level on which no copy came down anywhere by those teleports, and how many looks in a row.
-    #[serde(default)]
-    pub rooted_looks: Option<(Place, u8)>,
-    /// Where its copies last looked through rock for those in vain, and how many squares nobody had seen then.
-    #[serde(default)]
-    pub looked: Option<(Place, Square, u32)>,
-    /// The parts of its levels that it goes to for them, one after another.
-    #[serde(default)]
-    pub sweep: past::Sweep,
+    pub sweep: Box<past::Sweep>,
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,
