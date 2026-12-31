@@ -13,8 +13,8 @@ use crate::legs::invoke::hop;
 use crate::legs::{lose, quest, recover, sought};
 use crate::look;
 use crate::map::route::route;
-use crate::map::{Stairs, Terrain};
-use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
+use crate::map::{Door, Stairs, Terrain};
+use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, tried_door, walk_to, walk_until};
 use crate::no_wishscum::{castle, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -312,6 +312,7 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
     let (copies, fights, kill) = if finds { (64, 40, DEAR) } else { (16, fights, KILL) };
     for _ in 0..fights {
         if finds && foe == VLAD {
+            unshut(g).await?;
             shape::wrest(g, Form::Worm).await?;
         }
         if finds && g.state.hero.form.is_none() {
@@ -354,6 +355,50 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
         }
     }
     Err(Stop::Stuck(format!("the fight with {foe}")).into())
+}
+
+/// Opens the one way out of a closet that it waits in. He comes beside whoever has a free square beside it (`wizard.c` `tactics`), and with the door
+/// closed there is none: a Tourist who had come in through the wall as a xorn waited there for four minutes as a worm, which opens nothing.
+async fn unshut(g: &mut Game) -> Result<(), Halt> {
+    const TRIES: usize = 10;
+    for _ in 0..TRIES {
+        let s = &g.state;
+        let free = s.view.prompt.is_none() && !s.view.engulfed;
+        let Some((dir, at, locked)) = s.shut_in().filter(|_| free) else {
+            return Ok(());
+        };
+        if s.hero.form.is_some_and(|f| !f.hands()) && !shape::remake(g, Form::Lich).await? {
+            return Ok(());
+        }
+        let place = g.state.hero.place;
+        // Walked at, it opens, and one that is locked says so.
+        let keys = if locked {
+            format!(r"\x04{}", dir.key())
+        } else {
+            dir.key().to_string()
+        };
+        g.keys(keys).await?;
+        tried_door(g, place, at);
+        tracing::info!(?dir, locked, said = ?g.state.view.messages, text = %g.state.progress().summary, "opens its closet");
+    }
+    Ok(())
+}
+
+impl State {
+    /// The closed door beside it, and whether that is locked, where no other square about it is open.
+    pub fn shut_in(&self) -> Option<(Dir, Square, bool)> {
+        let level = self.level()?;
+        let mut door = None;
+        for (dir, at) in self.hero.at.around() {
+            match level.terrain(at) {
+                Terrain::Door(d @ (Door::Closed | Door::Locked)) => door = Some((dir, at, d == Door::Locked)),
+                _ if level.open(at) => return None,
+                _ => {}
+            }
+        }
+        // No door is gone through aslant.
+        door.filter(|(_, at, _)| at.x == self.hero.at.x || at.y == self.hero.at.y)
+    }
 }
 
 /// One try at him: wakes him, takes his stairs and strikes him from there. Every other copy goes to them without a blow, for he
