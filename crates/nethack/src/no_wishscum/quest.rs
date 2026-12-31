@@ -1289,6 +1289,22 @@ struct Mind {
     gaped: bool,
 }
 
+/// Says where it teleports to, if it is asked: onto what it is after on this level. A Wizard with the ring of teleport control on spent seven charges on
+/// himself before the walls about the stairs, as nothing here gave an answer, and without one nobody goes anywhere (`teleport.c` `scrolltele`). Says
+/// whether it was asked.
+pub async fn lands(c: &mut Game) -> Result<bool, Halt> {
+    let asked = |p: &str| p.contains(jump::WHERE);
+    if !c.state.view.prompt.as_deref().is_some_and(asked) {
+        return Ok(false);
+    }
+    let Some(to) = c.state.heads_for() else {
+        return Ok(false);
+    };
+    let cursor = c.state.hero.at.cursor_to(to);
+    c.answer(jump::WHERE, format!("@{cursor}.")).await?;
+    Ok(true)
+}
+
 async fn step(
     c: &mut Game,
     i: usize,
@@ -1298,6 +1314,9 @@ async fn step(
     mind: &mut Mind,
 ) -> Result<Left, Halt> {
     let none = Ok(Left::Nothing);
+    if lands(c).await? {
+        return none;
+    }
     if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
         c.keys(r"\e").await?;
         return none;
@@ -1376,6 +1395,7 @@ async fn step(
         && let Some(keys) = c.state.blinks()
     {
         c.keys(keys).await?;
+        lands(c).await?;
         return none;
     }
     // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
