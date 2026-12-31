@@ -39,19 +39,13 @@ const LONGEST: Duration = Duration::from_secs(25);
 /// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25. So does one without armor on the planes past Earth: half of those
 /// that came over Air did it in 2 s and nine in ten in 8, and a Knight stood there for 75 s, in sets of 12 to 24 s whose copies wandered about.
 const PASSED: Duration = Duration::from_secs(5);
-/// The same on the way up through Gehennom. Of 1,543 such sets below Dlvl 29 in 21 games none took eight. A Rogue in the Valley got three turns out of two that
-/// took 24 s each, with nobody within two squares.
-const CLIMBS: Duration = Duration::from_secs(10);
 
 fn longest(s: &State) -> Duration {
     let bare = s.swore(Conduct::Nudist) && s.in_branch(Branch::Planes) && s.depth() < EARTH;
     // Of 483 sets that found the way off a plane 15 took longer than so, and those that did not find it took 5,000 seconds past it.
     let planes = s.in_branch(Branch::Planes) && !s.at_special("astral");
-    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom();
     if bare || s.ruleset.finds_gear && (s.in_branch(Branch::Doom) || planes) {
         PASSED
-    } else if climbs {
-        CLIMBS
     } else {
         LONGEST
     }
