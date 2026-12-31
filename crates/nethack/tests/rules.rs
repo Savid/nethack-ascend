@@ -1769,6 +1769,8 @@ fn armor_leaves_two_sheets_for_what_frees_a_relic() {
     assert_eq!(s.withholds(), 2, "a cursed one frees nothing");
     s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
     assert_eq!(s.withholds(), 1);
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert_eq!(s.withholds(), 0, "those that charge are paper enough");
 }
 
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
