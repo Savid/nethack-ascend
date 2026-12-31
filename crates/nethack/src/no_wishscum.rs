@@ -730,11 +730,10 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if writes => PEN,
         // Bodies for the whole way down and up again are worth more than eight holes.
         _ if s.lacks_spin() => SPIN,
-        // Eight mazes lie before Vlad's Tower.
-        _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
+        // Eight mazes lie before Vlad's Tower, with a pick-axe too ([`State::lacks_bore`]).
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
-        _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,
