@@ -1,6 +1,8 @@
 //! A stretch of a leg played whole in copies first, each from other dice. The game then plays what the first to come
 //! through played, or, when none did, the best of them up to the best moment it had.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -48,6 +50,9 @@ fn longest(s: &State) -> Duration {
         LONGEST
     }
 }
+
+/// A stretch that takes longer says in the log how its copies ended.
+const SLOW: Duration = Duration::from_secs(2);
 
 /// How much longer its last request may take.
 const GRACE: Duration = Duration::from_secs(2);
@@ -418,6 +423,7 @@ where
     let leg = Arc::new(leg);
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
+    let (mut ends, start) = (Ends::default(), began);
     let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
     let most = TRIES.max(2 * n);
     while tried < most && first.is_none_or(|first| !g.past(first, longest(&g.state))) {
@@ -439,7 +445,7 @@ where
         }
         let n = n.min(room);
         first.get_or_insert(g.clock.now());
-        let landed = best_of(g, n, tried, why, leg.clone(), &bare, &mut best).await;
+        let landed = best_of(g, tried..tried + n, why, leg.clone(), &bare, &mut best, &mut ends).await;
         (g.state.course.bare).clone_from(&bare.lock().unwrap_or_else(PoisonError::into_inner));
         if landed {
             (began, tried) = (g.clock.now(), tried + n);
@@ -452,6 +458,7 @@ where
             g.clock.sleep(SOON).await;
         }
     }
+    ends.says(g, why, tried, start, &best);
     let (turn, from) = (g.state.hero.turn, g.state.hero.place);
     let (vain, mut first) = (g.state.course.vain, false);
     // Sets of few copies say little of the way.
@@ -486,23 +493,54 @@ where
     }
 }
 
+/// How the copies of a stretch ended, for the log.
+#[derive(Default)]
+struct Ends {
+    /// By their last words, and how many ended so.
+    fates: BTreeMap<String, u32>,
+    /// What they asked of the game, all together.
+    asked: usize,
+    /// The turns that the one that lived longest played.
+    turns: i64,
+    /// When the best of them last changed, and when the last one landed.
+    bettered: Duration,
+    landed: Duration,
+}
+
+impl Ends {
+    /// Logs a stretch that took long.
+    fn says(&self, g: &Game, why: &str, tried: usize, start: Duration, best: &Best) {
+        let took = g.clock.now().saturating_sub(start);
+        if took <= SLOW {
+            return;
+        }
+        let (asked, turns, fates) = (self.asked, self.turns, &self.fates);
+        let ran = best.as_ref().and_then(|b| b.as_ref().ok()).map(|(ran, _)| ran);
+        let (through, worth, steps) = ran.map_or((false, 0, 0), |r| (r.through, r.worth, r.steps));
+        let [bettered, landed] = [self.bettered, self.landed].map(|at| at.saturating_sub(start));
+        let s = &g.state;
+        tracing::info!(why, tried, ?took, ?bettered, ?landed, asked, turns, ?fates, through, worth, steps, form = ?s.hero.form, foes = %s.about(), text = %s.progress().summary, "a slow stretch");
+    }
+}
+
 /// The copy to play with what it played, or why there is none.
 type Best = Option<Result<(Ran, Vec<Step>), Halt>>;
 
-/// Plays `leg` in the copies from the `first` on, and puts the best of them in `best` if it is better than what is there.
+/// Plays `leg` in the copies of these numbers, and puts the best of them in `best` if it is better than what is there.
 /// Says whether any landed.
 async fn best_of<F>(
     g: &Game,
-    n: usize,
-    first: usize,
+    which: Range<usize>,
     why: &'static str,
     leg: Arc<F>,
     bare: &Shared,
     best: &mut Best,
+    ends: &mut Ends,
 ) -> bool
 where
     F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
 {
+    let (first, n) = (which.start, which.len());
     let (before, began) = (Arc::new(g.state.clone()), g.clock.now());
     let bare = bare.clone();
     let set = g.copies(n, why, move |i, c| {
@@ -538,11 +576,22 @@ where
                 Err(Halt::Over(_)) => trail.best(Some(c.state.hero.turn)),
                 Err(_) => trail.best(None),
             };
+            // What it stops at says nothing of why.
+            let stands = trail.idle > IDLE;
+            let late = c.past(trail.began, longest(&trail.before));
+            let fate = match &end {
+                Ok(()) => "came through".to_owned(),
+                Err(Halt::Stopped(_)) if stands => "stood still".to_owned(),
+                Err(Halt::Stopped(_)) if late => "out of time".to_owned(),
+                Err(halt) => format!("{halt:?}").chars().take(60).collect(),
+            };
+            let fate = (fate, c.log().len(), c.state.hero.turn - trail.before.hero.turn);
             let brink = c.brink.take();
-            ran.map(|ran| (ran, brink)).ok_or(match end {
+            let ran = ran.map(|ran| (ran, brink)).ok_or(match end {
                 Err(halt @ Halt::Stopped(_)) => halt,
                 _ => Stop::Stuck(why.to_owned()).into(),
-            })
+            });
+            Ok((ran, fate))
         })
     });
     // One that never answers held a small set for 45 s.
@@ -563,7 +612,14 @@ where
         if 8 * set.len() <= n {
             set.hurry();
         }
-        let (ran, brink) = match t.out {
+        ends.landed = g.clock.now();
+        let out = t.out.and_then(|(ran, (fate, asked, turns))| {
+            *ends.fates.entry(fate).or_default() += 1;
+            ends.asked += asked;
+            ends.turns = ends.turns.max(turns);
+            ran
+        });
+        let (ran, brink) = match out {
             Ok((ran, brink)) => (ran, brink),
             Err(halt) => {
                 best.get_or_insert(Err(halt));
@@ -574,6 +630,7 @@ where
             let mut log = t.log;
             log.extend(brink);
             *best = Some(Ok((ran, log)));
+            ends.bettered = ends.landed;
         }
         // Enough is the first that came through at little cost, or a few that did at more.
         through += usize::from(ran.through);
