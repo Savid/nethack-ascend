@@ -329,6 +329,16 @@ impl State {
         all.filter(|w| w.up == up).copied().collect()
     }
 
+    /// Takes in that there are no stairs where it just tried them, if the game says so. Says whether it does.
+    pub fn finds_none(&mut self, (place, at): (Place, Square)) -> bool {
+        let says = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+        let none = (self.hero.place, self.hero.at) == (place, at) && self.view.messages.iter().any(says);
+        if none {
+            Arc::make_mut(&mut self.dungeon).no_stairs(place, at);
+        }
+        none
+    }
+
     pub(crate) fn drawn(&self, glyph: char) -> Vec<Square> {
         let map = self.view.map();
         let all = (0..crate::geom::CELLS).map(Square::of_cell);
@@ -2064,10 +2074,7 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     }
     // Something else had passed for them. A Wizard's map had two stairs up side by side on Dlvl 36, and she went up the one and back to the other, where
     // there are none, 173 times.
-    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
-    if g.state.on_level(from) && g.state.hero.at == at && g.state.view.messages.iter().any(none) {
-        Arc::make_mut(&mut g.state.dungeon).no_stairs(from, at);
-    }
+    g.state.finds_none((from, at));
     if g.state.on_level(from) {
         Err(Stop::Stuck("the stairs".to_owned()).into())
     } else {

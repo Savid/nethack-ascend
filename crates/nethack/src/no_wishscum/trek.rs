@@ -1094,11 +1094,9 @@ async fn clear(g: &mut Game) -> Result<bool, Halt> {
 
 /// Takes the way on that it stands on.
 async fn step_off(g: &mut Game, aim: Aim) -> Result<(), Halt> {
-    let (place, at) = (g.state.hero.place, g.state.hero.at);
+    let here = (g.state.hero.place, g.state.hero.at);
     g.keys(if aim == Aim::Up { "<" } else { ">" }).await?;
-    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
-    if g.state.view.messages.iter().any(none) {
-        Arc::make_mut(&mut g.state.dungeon).no_stairs(place, at);
+    if g.state.finds_none(here) {
         return Ok(());
     }
     // The gate out of the Valley asks.
