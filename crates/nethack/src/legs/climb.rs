@@ -1366,7 +1366,9 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 Some(Form::Cockatrice) => s.hero.own_hp().0,
                 _ => s.hero.hp,
             };
-            return Verdict::Worth(i64::from(hp) - 30 * crowd);
+            // Those who stayed in the town were dead within a second or two of it.
+            let stays = if s.hero.place == here { 0 } else { 200 };
+            return Verdict::Worth(i64::from(hp) - 30 * crowd - stays);
         }
         let far = s.level().and_then(Level::up).map_or(99, |u| u.dist(s.hero.at));
         let end = format!(
@@ -1394,28 +1396,25 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 c.state.found.lorded = Some((here, false));
                 // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
-                // The ring by itself takes too long beside him, so with that the change comes first. A cockatrice carries 20, and the Book alone weighs 50:
-                // nobody climbs with half as much again as it can carry (`do.c` `doup`), so without the Amulet it becomes one up there.
-                let ring = c.state.morphs() && c.state.pack.charges(Kind::WAN_POLYMORPH) < 2;
-                let stony = if climbs {
-                    i % 8 > 4 || i % 4 == 3
-                } else {
-                    !ring && i % 4 == 3
-                };
+                // A cockatrice carries 20, and nobody climbs with half as much again as it can carry (`do.c` `doup`), so it becomes one up there: 206 of 256
+                // copies of a Caveman with the Amulet stood below, overloaded. The ring by itself takes too long beside him, so with that the change comes
+                // first. Before the ritual the last charge is kept.
+                let kept = u32::from(!climbs);
+                let ring = c.state.morphs() && c.state.pack.charges(Kind::WAN_POLYMORPH) <= kept;
+                let stony = !ring && (i % 4 == 3 || climbs && i % 8 > 4);
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
                 const WRESTS: usize = 30;
                 let empty = !c.state.alters();
                 // The ring by itself changes one copy in a hundred a turn, and here there is time for that too.
                 const WEARS: u8 = 40;
-                if (ring && !climbs || c.state.morphs() && c.state.shifter().is_none()) && !c.state.pressed(1) {
+                if ring && !c.state.pressed(1) {
                     c.state.found.waits = WEARS;
                 }
                 match i % 4 {
                     _ if empty && !c.state.pressed(1) => {
-                        let body = if stony { Form::Cockatrice } else { Form::Dragon };
-                        shape::strain(c, body, WRESTS).await?;
+                        shape::strain(c, Form::Dragon, WRESTS).await?;
                     }
-                    _ if stony && climbs => _ = shape::burst(c, Form::Cockatrice).await?,
+                    _ if stony => {}
                     _ if ring && !climbs => _ = shape::burst(c, Form::Dragon).await?,
                     0 => _ = shape::burst(c, Form::Dragon).await?,
                     // He stumbles about for some fifty turns after one gaze, and so do those about him.
@@ -1426,6 +1425,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     _ => {}
                 }
                 c.state.found.waits = 0;
+                regains(c, up).await?;
                 c.keys("<").await?;
                 // Whoever comes up a stair stands on the one down.
                 let down = (c.state.hero.place != here).then_some(c.state.hero.at);
@@ -1433,7 +1433,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     shape::gaze(c).await?;
                     shape::burst(c, Form::Vampire).await?;
                 }
-                if stony && !climbs && c.state.hero.place != here {
+                if stony && c.state.hero.place != here {
                     shape::burst(c, Form::Cockatrice).await?;
                 }
                 let stony = stony && c.state.hero.form == Some(Form::Cockatrice);
@@ -1507,6 +1507,21 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went, ?copy, ?whys, ?lost, text = %g.state.progress().summary, "past a demon lord");
     Ok(went)
+}
+
+/// A copy's way back to the stairs up. In a body that cannot write it steps about for dice of its own, and by the ring it waits where a tengu's flesh
+/// takes it away: of 256 copies of a Barbarian all were told that they can't go up there.
+async fn regains(c: &mut Game, up: Square) -> Result<(), Halt> {
+    const MOVES: u16 = 30;
+    let here = c.state.hero.place;
+    for idle in 0..MOVES {
+        if c.state.hero.at == up || c.state.hero.place != here {
+            break;
+        }
+        let way = c.state.way(&[]);
+        advance(c, up, way, idle).await?;
+    }
+    Ok(())
 }
 
 /// A copy's few turns as a cockatrice, till the lord of demons that is about has turned to stone on it. An error where he lives.

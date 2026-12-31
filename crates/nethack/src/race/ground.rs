@@ -543,7 +543,10 @@ impl<'a> Record<'a> {
             } else {
                 rank[1] + bodies - if climbs { 0 } else { (4 * spent * spent + there) as i64 }
             };
-            let stock = stock + rid(p);
+            // With him dead a hero with the Book is further on than before: 16 of 39 lives of an Archeologist whose copies had slain him five times began from
+            // saves in which he lives.
+            let slew = p.pack.relics().book && p.killed(Species::ORCUS).is_some();
+            let stock = stock + rid(p) + if slew { 50 } else { 0 };
             return Worth {
                 vain: Reverse(self.hopeless(p) || p.misses_him() || self.beset(p)),
                 worn: Reverse(false),

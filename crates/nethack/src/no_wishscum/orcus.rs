@@ -22,10 +22,10 @@ use crate::state::{Form, State};
 
 /// How long it may take in all lives together, after which the hero goes on as if there were no town.
 pub const LONG: Duration = Duration::from_secs(60);
-/// The lives that may end of it.
-const LIVES: u8 = 8;
-/// How often the game may come out other than the copy that slew him.
-const TRIES: u8 = 2;
+/// How often the game may come out other than the copy that slew him, or no copy slay him.
+const TRIES: u8 = 3;
+/// How often it may look in vain for the stairs up of the level below: a Knight stood in a pocket of it for a minute.
+const LOOKS: u8 = 2;
 /// How far it goes up on foot for it, in levels whose stairs it knows. Before the ritual it is over one in a second or two.
 const FAR: u8 = 12;
 
@@ -36,6 +36,7 @@ pub struct Errand {
     pub begun: Option<Duration>,
     lives: u8,
     tries: u8,
+    looks: u8,
     /// Whether copies went to look for the town's stairs up.
     looked: bool,
     /// The levels from below which no copy slew him.
@@ -48,15 +49,18 @@ impl Errand {
         self.begun.is_some() && !self.over
     }
 
-    /// What the life after one that ended as `line` takes over, from a save as `save`. One from before he was slain may try again in what is left of its time.
+    /// What the life after one that ended as `line` takes over, from a save as `save`. One from before he was slain begins it anew: a hero went back for a
+    /// scroll that lifts a curse, had used up his tries for him, and climbed with him alive.
     pub fn passes(line: &State, save: &State) -> Errand {
         let e = &line.found.stale.errand;
-        let lost = line.killed(Species::ORCUS).is_some() && save.killed(Species::ORCUS).is_none();
-        Errand {
-            lives: e.lives + u8::from(e.on()),
-            over: e.over && !lost,
-            ..e.clone()
+        let lives = e.lives + u8::from(e.on());
+        if line.killed(Species::ORCUS).is_some() && save.killed(Species::ORCUS).is_none() {
+            return Errand {
+                lives,
+                ..Errand::default()
+            };
         }
+        Errand { lives, ..e.clone() }
     }
 }
 
@@ -162,10 +166,10 @@ fn begins(g: &mut Game) -> Duration {
     now
 }
 
-/// Whether it had its time and its lives for him.
+/// Whether it had its time for him.
 fn late(g: &Game) -> bool {
-    let e = &g.state.found.stale.errand;
-    e.begun.is_some_and(|begun| g.past(begun, LONG)) || e.lives >= LIVES
+    let begun = g.state.found.stale.errand.begun;
+    begun.is_some_and(|begun| g.past(begun, LONG))
 }
 
 /// Goes to the level below his town, has copies slay him from there, and learns where the stairs up of the town are if nobody saw them. Gives it up after a
@@ -196,7 +200,15 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
         }
         let known = |s: &State| s.level().and_then(Level::up).is_some();
         if !known(s) {
-            return look::look_for(g, "the stairs up", 1, known).await;
+            let went = look::look_for(g, "the stairs up", 1, known).await;
+            let e = &mut g.state.found.stale.errand;
+            if matches!(went, Err(Halt::Stopped(_))) {
+                e.looks += 1;
+                if e.looks >= LOOKS {
+                    e.vain.push(to.level - 1);
+                }
+            }
+            return went;
         }
         if climb::slays(g).await? {
             // The game came out other than the copy did.
@@ -212,6 +224,12 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
             // It did not come to the stairs, which says nothing of him.
             climb::forgets_lord(&mut g.state);
             return Err(Stop::Fight.into());
+        }
+        // Copies made a moment later have other dice.
+        g.state.found.stale.errand.tries += 1;
+        if g.state.found.stale.errand.tries < TRIES {
+            climb::forgets_lord(&mut g.state);
+            return g.play(Request::search(1)).await.map(|_| ());
         }
         // He may live above another level that it knows.
         climb::forgets_lord(&mut g.state);
