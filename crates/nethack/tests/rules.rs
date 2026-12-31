@@ -912,6 +912,34 @@ fn a_line_knows_what_another_saw_of_its_level() {
     assert_eq!(saved.level().and_then(|l| l.up()), Some(up));
 }
 
+/// The stairs that the ritual opens are there for no line that begins before it.
+#[test]
+fn the_stairs_of_the_ritual_are_told_to_no_line_before_it() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":25,"dep":50}"#;
+    let (here, up) = (Square::new(30, 10), Square::new(40, 10));
+    let mut saved = State::default();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, here.cell()),
+    ));
+    let place = saved.hero.place;
+    Arc::make_mut(&mut saved.dungeon).deepest(place);
+    let mut other = saved.clone();
+    let spot = other.spot();
+    let dungeon = Arc::make_mut(&mut other.dungeon);
+    dungeon.stands(place, up, true);
+    dungeon.opens(spot);
+    let knows = |s: &State, at| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
+    assert!(knows(&other, here) && knows(&other, up));
+    let mut next = saved.clone();
+    Arc::make_mut(&mut next.dungeon).recall(&other.dungeon);
+    assert!(knows(&next, up) && !knows(&next, here));
+    // Who tried the square before the ritual takes them from nobody after it.
+    Arc::make_mut(&mut saved.dungeon).no_stairs(place, here);
+    Arc::make_mut(&mut other.dungeon).recall(&saved.dungeon);
+    assert!(knows(&other, here));
+}
+
 /// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
 #[test]
 fn stairs_that_are_none_are_told_of_no_more() {
