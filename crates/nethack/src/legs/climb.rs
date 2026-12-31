@@ -92,7 +92,7 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
     let way = Way {
         floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && (s.burrows() || !entombed(s)),
         phases: false,
-        wet: false,
+        wet: form == Some(Form::Lich) && s.fords(),
         handless: form == Some(Form::Air),
         // Only what these levels' own maps hide is there for certain: the Valley's stairs from below are in a closet with a locked door, and on
         // one of Medusa's four levels those up are behind a hidden one.

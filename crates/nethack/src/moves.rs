@@ -149,6 +149,13 @@ impl State {
         last && whole && self.breathless() && self.pack.relics().book && !self.soaks()
     }
 
+    /// Whether it goes through the Castle's moat as an arch-lich with the Amulet, on the bottom as a xorn does: it breathes as little (`trap.c` `drown`).
+    /// A Barbarian stood behind that as a whole one for 130 s, and waited for a xorn's body.
+    pub fn fords(&self) -> bool {
+        let here = self.dungeon.special("castle") == Some(self.hero.place);
+        here && self.hero.form == Some(Form::Lich) && self.pack.relics().amulet && self.ruleset.finds_gear
+    }
+
     /// Whether it is a body that does not breathe.
     pub fn breathless(&self) -> bool {
         matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
@@ -169,7 +176,9 @@ impl State {
             phases: self.burrows(),
             handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
-            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()) || self.wades(),
+            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks())
+                || self.wades()
+                || self.fords(),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
