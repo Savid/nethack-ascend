@@ -2029,6 +2029,8 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!form(&mut s, Form::Xorn, 58), "in the water");
     assert!(!form(&mut s, Form::Xorn, 10), "beside the stairs");
     assert!(form(&mut s, Form::Vampire, 58), "on wings");
+    assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
+    assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
     // It turns back for nothing that fell off it on the shore.
     s.found.shed = Some((s.hero.place, Square::new(62, 11), vec!["+2 helmet".to_owned()]));
     assert!(!s.nears_shed());

@@ -847,6 +847,10 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if s.hero.form == Some(form) && !s.hero.is(ILL) {
         return Ok(false);
     }
+    // It comes out of the rock first.
+    if form == Form::Vampire && s.burrows() && !s.hero.is(ILL) && climb::entombed(s) {
+        return Ok(false);
+    }
     remake(g, form).await
 }
 
