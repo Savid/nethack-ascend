@@ -4670,6 +4670,10 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
         dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 35),
         "what is left waits for it as it is"
     );
+    assert!(
+        dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 50),
+        "a minotaur takes that in two turns"
+    );
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 60));
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.view.monsters.clear()));
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.pack.items.push(item(
@@ -4856,6 +4860,37 @@ fn a_hero_of_its_own_body_goes_through_rock_as_a_xorn() {
     assert!(!own.reverts(), "the rock lies before it yet");
     own.hero.place.level += 1;
     assert!(own.reverts());
+}
+
+/// A Caveman went to his Quest in his own body with nine old scrolls and a wand to change them, and with no point on any piece of his armor.
+#[test]
+fn a_hero_of_its_own_body_makes_armor_of_its_paper() {
+    let sheets = |ruleset, change: fn(&mut State)| {
+        let mut s = changer(ruleset);
+        s.view.monsters.clear();
+        s.hero.place = Place::new(Branch::Doom, 13);
+        s.reached.insert(Goal::Wand);
+        s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+        s.pack
+            .items
+            .push(item(Kind::named("destroy armor").expect("a kind"), 9, Bless::Uncursed));
+        s.pack.items.push(Item {
+            worn: Worn::ARMOR,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        });
+        change(&mut s);
+        s.armor_sheets()
+    };
+    assert_eq!(sheets(&NO_WISHSCUM_OWN, |_| {}), 9);
+    assert_eq!(sheets(&NO_WISHSCUM, |_| {}), 0, "the others give none for points");
+    assert_eq!(
+        sheets(&NO_WISHSCUM_OWN, |s| s.pack.items[0].spe = 0),
+        0,
+        "nothing to zap"
+    );
+    let best = |s: &mut State| s.pack.items.last_mut().expect("boots").spe = 5;
+    assert_eq!(sheets(&NO_WISHSCUM_OWN, best), 0, "the next scroll may take them");
+    assert_eq!(sheets(&NO_WISHSCUM_OWN, |s| _ = s.reached.insert(Goal::Valley)), 0);
 }
 
 /// A Healer in his own body went down without the Bell, as his Quest is all islands. He crosses that water in another one.

@@ -1006,6 +1006,9 @@ impl State {
         // Its own HP wait under the other body as they are, and no potion and no rest reaches them there (`allmain.c` `regen_hp`): with 19 of 137 left
         // nobody could go back.
         const LOW: i32 = 40;
+        // Where those about it take half of that in a turn, the next look finds it with a few HP or dead: seven of ten were saved with under 13 left.
+        const HALF: i32 = 55;
+        const HARD: i64 = 100;
         const ASKED: i64 = 25;
         let drinks = |i: &Item| {
             let heals = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
@@ -1014,7 +1017,8 @@ impl State {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let own = self.stays() && self.hero.form.is_none() && !self.hero.polymorphed;
         let deaf = self.in_gehennom() || self.hero.turn < self.found.begged + ASKED;
-        let beaten = self.pressed(1) && self.hero.below(LOW) && self.pack.sum(drinks) == 0;
+        let weak = self.hero.below(LOW) || self.hero.below(HALF) && self.risk() >= HARD;
+        let beaten = self.pressed(1) && weak && self.pack.sum(drinks) == 0;
         let ill = self.hero.is(ILL) && (self.hero.is(Conditions::SLIMED) || self.horn().is_none());
         // Who dies anyway has nothing to lose, and one of many copies finds a body that lives on without the ring too: a Caveman whose ring was gone had
         // five charges unused through 60 lives.

@@ -1097,7 +1097,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if g.state.reached.contains(&Goal::Wand) {
-        return provide(g).await;
+        return Ok(provide(g).await? || clothe(g).await?);
     }
     let s = &g.state;
     let plain = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2;
@@ -1133,6 +1133,42 @@ async fn provide(g: &mut Game) -> Result<bool, Halt> {
     match s.lacks_kit().filter(|_| due) {
         Some(kind) => change(g, Item::sound, 1, kind).await,
         None => Ok(false),
+    }
+}
+
+impl State {
+    /// The sheets that a hero of its own body makes scrolls of enchant armor of before the Valley, by one zap, 0 for none. What it wears stays on all the way,
+    /// and its wand has few bodies to give. A Caveman went to his Quest with five scrolls that charge, two of genocide, nine old ones and not one point on
+    /// any piece, AC -6, and died 118 times there.
+    pub fn armor_sheets(&self) -> u32 {
+        const TRIES: u8 = 12;
+        // With four pieces at three points a charge is too much for a sheet or two.
+        const GOOD: i16 = 3;
+        const MANY: u32 = 3;
+        let light = |i: &&Item| i.on() && loot::clings(i);
+        let good = self.pack.items.iter().filter(light).filter(|i| i.spe >= GOOD).count();
+        let gains = self.pack.items.iter().filter(light).any(|i| i.spe < BEST);
+        let known = self.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
+        let whole = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let calm = !self.pressed(2) && !self.in_shop();
+        let bound = self.sets_out() || self.in_branch(Branch::Quest);
+        let rich = self.affords() && self.shifter().is_some();
+        let due = self.stays() && self.gears_up() && self.found.plated < TRIES && gains && !known;
+        let few = if good >= 4 { MANY } else { 1 };
+        let n = self.pile().saturating_sub(self.leap_sheets());
+        if due && whole && calm && bound && rich && n >= few {
+            n
+        } else {
+            0
+        }
+    }
+}
+
+/// Makes them. Says whether it did something.
+async fn clothe(g: &mut Game) -> Result<bool, Halt> {
+    match g.state.armor_sheets() {
+        n if n > 0 && !g.copy && g.state.brews() => change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await,
+        _ => Ok(false),
     }
 }
 
