@@ -267,9 +267,9 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     for _ in 0..duels {
         // In its own body it fights with its weapon, and leaves that body before it dies.
         if g.state.stays() {
-            shape::rescue(g).await?;
+            Box::pin(shape::rescue(g)).await?;
             if g.state.takes_arms() {
-                match flee::ready(g).await {
+                match Box::pin(flee::ready(g)).await {
                     Err(Halt::Refused(_)) => {}
                     armed => _ = armed?,
                 }

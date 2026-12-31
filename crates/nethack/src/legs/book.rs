@@ -291,7 +291,7 @@ async fn sends(g: &mut Game) -> Result<bool, Halt> {
         Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
         g.state.legs.book.drummed = Some(place);
         let (hp, most) = g.state.hero.own_hp();
-        if 2 * hp < most || !shape::himself(g).await? {
+        if 2 * hp < most || !Box::pin(shape::himself(g)).await? {
             shape::devour(g, WIZARD, BOOK).await?;
         }
     }
