@@ -276,8 +276,19 @@ impl State {
     fn fares_on(&self, deepest: u8, base: i64) -> i64 {
         // The nemesis is as good as beaten once he is another.
         const CHANGED: i64 = 1500;
-        let changed = !self.homeward() && self.foe() != self.hero.role.info().nemesis;
-        self.stage(deepest, base) - self.ails() + if changed { CHANGED } else { 0 }
+        let foe = self.foe();
+        let changed = match () {
+            () if self.homeward() || foe == self.hero.role.info().nemesis => 0,
+            () if eludes(foe) => -CHANGED,
+            () => CHANGED,
+        };
+        self.stage(deepest, base) - self.ails() + changed
+    }
+
+    /// Whether it still has to come by the Bell where that may be out of its reach for good: its nemesis is another, or fell and it hasn't got it.
+    pub fn may_miss_bell(&self) -> bool {
+        let gone = self.bell_spot().is_some() || self.foe() != self.hero.role.info().nemesis;
+        self.ruleset.finds_gear && !self.homeward() && !self.reached.contains(&Goal::Bell) && gone
     }
 
     fn stage(&self, deepest: u8, base: i64) -> i64 {
@@ -618,6 +629,12 @@ impl State {
         let at = self.foes_in(FAR).find(his)?.at;
         Some((l, self.hero.at.toward(at)?))
     }
+}
+
+/// Whether a shape of the nemesis is one to look for all over the Quest: what teleports, and the liches, which leave a fight that goes badly by the stairs.
+/// Nalzok was made into one, and a Priest hunted him for 243 s and through 14 lives.
+pub fn eludes(foe: Species) -> bool {
+    foe.is("M1_TPORT") || foe.info().class == "LICH"
 }
 
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
@@ -1163,7 +1180,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
         let worse = s.ails() + lost(&from, s);
         let foe = s.foe().info();
         match t.out {
-            Ok(true) if t.died() || s.sunk() => Verdict::Never,
+            Ok(true) if t.died() || s.sunk() || s.killed(him).is_none() && eludes(s.foe()) => Verdict::Never,
             Ok(true) if s.killed(him).is_some() => Verdict::Worth(5000 - worse),
             // A Barbarian let his mail burst to swallow him, where a zap made a newt of him, and did not come home without it.
             Ok(true) => Verdict::Worth(5000 - worse - 150 * i64::from(foe.level) - 10 * i64::from(foe.hit)),
