@@ -2181,10 +2181,14 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
     s.hero.place.level = 14;
     s.pack.items.retain(|i| i.kind != Kind::POT_GAIN_LEVEL);
     s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
-    assert!(
-        climb::flees(&s),
-        "with the last one too where lives end one after another"
-    );
+    assert!(!climb::flees(&s), "the last one is for the town right above");
+    s.hero.place.level = 15;
+    let flees = [(); 3].map(|()| {
+        let line = s.clone();
+        s.learns_from(&line);
+        climb::flees(&s)
+    });
+    assert_eq!(flees, [false, false, true], "further down it goes too");
 }
 
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
@@ -3887,6 +3891,22 @@ fn the_town_of_a_dead_orcus_is_right_above() {
     // He had come down after the hero.
     s.found.town = Some(12);
     assert!(climb::beneath_ghosts(&s));
+    // The last potion is for them, and is not drunk before that whatever stands about the hero.
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    s.course.vain = 1;
+    s.view.monsters.push(Monster {
+        species: Species::named("vampire bat"),
+        name: "vampire bat".to_owned(),
+        glyph: 'B',
+        at: s.hero.at,
+        mood: Mood::Hostile,
+        still: false,
+    });
+    (s.hero.hp, s.hero.hp_max) = (50, 100);
+    assert!(!climb::flees(&s), "below it");
+    s.hero.place = gehennom(12);
+    assert!(climb::flees(&s), "in it");
+    s.hero.place = gehennom(13);
     s.pack.items.clear();
     assert!(!climb::beneath_ghosts(&s), "without the Amulet");
 }
