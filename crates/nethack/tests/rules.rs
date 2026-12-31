@@ -3385,6 +3385,57 @@ fn no_iron_strikes_a_pudding() {
     assert!(!s.leaves_pudding(there));
 }
 
+/// A Valkyrie of 280 HP and AC -35 stood on one square for 176 s, a turn or two for each set of copies, among what took two HP a turn from her.
+#[test]
+fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 5);
+    s.hero.at = Square::new(20, 8);
+    let sword = Item {
+        letter: Some('a'),
+        worn: Worn::WIELDED,
+        artifact: Some(Artifact::Excalibur),
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let foe = |name: &str, x: u8| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'X',
+        at: Square::new(x, 8),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    for (who, x, hp, ac, armed, walks) in [
+        ("silver dragon", 21, 280, -35, true, true),
+        // Not down where so many turns of its blows are too much, nor with bare skin.
+        ("silver dragon", 21, 150, -35, true, false),
+        ("silver dragon", 21, 280, 5, true, false),
+        ("silver dragon", 25, 150, -35, true, true),
+        ("arch-lich", 21, 240, -35, true, false),
+        // One takes a level at each bite, but not from who holds that sword.
+        ("vampire lord", 21, 280, -35, true, true),
+        ("vampire lord", 21, 280, -35, false, false),
+        ("master mind flayer", 22, 280, -35, true, false),
+        ("master mind flayer", 24, 280, -35, true, true),
+        ("Asmodeus", 27, 280, -35, true, false),
+        ("black dragon", 27, 280, -35, true, false),
+    ] {
+        (s.hero.hp, s.hero.hp_max, s.hero.ac) = (hp, 289, ac);
+        s.pack.items = vec![amulet.clone()];
+        s.pack.items.extend(armed.then(|| sword.clone()));
+        s.view.monsters = vec![foe(who, x)];
+        assert_eq!(s.strolls(), walks, "{who} at {x}, {hp} HP, AC {ac}");
+    }
+    s.view.monsters.clear();
+    assert!(s.strolls());
+    s.pack.items.remove(0);
+    assert!(!s.strolls());
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {

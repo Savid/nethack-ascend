@@ -21,6 +21,7 @@ pub mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod sortie;
+pub mod stroll;
 pub mod tower;
 pub mod trap;
 pub mod trek;

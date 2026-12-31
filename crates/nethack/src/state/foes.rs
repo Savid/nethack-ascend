@@ -145,29 +145,32 @@ impl State {
 
     /// Whether what stands beside the hero can cost it more than HP: a level, an item, its life in the water.
     pub fn danger_beside(&self) -> bool {
+        self.foes_in(1).any(|m| self.dire(m))
+    }
+
+    /// Whether one can, once it stands beside the hero.
+    pub fn dire(&self, m: &Monster) -> bool {
         let drain_proof = self.has(Prop::DrainResistance);
         // The most that one poisoning takes (`attrib.c` `poisoned`).
         const POISON: i32 = 34;
         let poison_proof = self.has(Prop::PoisonResistance) || self.hero.hp > POISON;
-        self.foes_in(1).any(|m| {
-            let costs = m.species.map_or(&[][..], |s| &s.info().costs);
-            // A sphere explodes, and turns rings and wands to dust.
-            let sphere = |s: Species| s.info().names.iter().any(|n| n.ends_with(" sphere"));
-            // The Quest's nemesis has a blade that cuts a hero in two, whatever its HP. Killed from afar he drops it: a samurai
-            // took it up, and cut one in two twice in three turns.
-            m.class() == "EEL"
-                || self.in_branch(Branch::Quest) && self.legs.blade.is_some() && self.legs.blade == m.species
-                || m.is(&[self.hero.role.info().nemesis])
-                || m.species.is_some_and(sphere)
-                || costs.iter().any(|c| match *c {
-                    "DRLI" => !drain_proof,
-                    "DRST" | "DRDX" | "DRCO" => !poison_proof,
-                    // Rust and rot take a point of armor. A caster has more than one spell, and curses are waited out.
-                    "RUST" | "CORR" | "DCAY" | "SPEL" | "CLRC" | "SLEE" => false,
-                    "PLYS" => !self.has(Prop::FreeAction),
-                    _ => true,
-                })
-        })
+        let costs = m.species.map_or(&[][..], |s| &s.info().costs);
+        // A sphere explodes, and turns rings and wands to dust.
+        let sphere = |s: Species| s.info().names.iter().any(|n| n.ends_with(" sphere"));
+        // The Quest's nemesis has a blade that cuts a hero in two, whatever its HP. Killed from afar he drops it: a samurai
+        // took it up, and cut one in two twice in three turns.
+        m.class() == "EEL"
+            || self.in_branch(Branch::Quest) && self.legs.blade.is_some() && self.legs.blade == m.species
+            || m.is(&[self.hero.role.info().nemesis])
+            || m.species.is_some_and(sphere)
+            || costs.iter().any(|c| match *c {
+                "DRLI" => !drain_proof,
+                "DRST" | "DRDX" | "DRCO" => !poison_proof,
+                // Rust and rot take a point of armor. A caster has more than one spell, and curses are waited out.
+                "RUST" | "CORR" | "DCAY" | "SPEL" | "CLRC" | "SLEE" => false,
+                "PLYS" => !self.has(Prop::FreeAction),
+                _ => true,
+            })
     }
 
     pub fn monster_at(&self, s: Square) -> Option<&Monster> {
