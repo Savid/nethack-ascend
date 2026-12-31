@@ -13,7 +13,7 @@ use crate::conduct::Conduct;
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
@@ -83,7 +83,14 @@ pub struct Trail {
     first: bool,
     /// Whether nothing but the whole way is played: no moment of it is marked.
     pub whole: bool,
+    /// Where it came to a level that is won or lost by those stairs: no moment within [`AWAY`] of them is marked, nor below, and none soon before its death
+    /// is played. It has its dice from before that, as there is no turn for them there.
+    pub apart: Option<(Place, Square)>,
 }
+
+/// How far from its stairs a hero has to be that came up into Orcus' town once he was dead: of 40 visits that got so far without a potion 23 went over it,
+/// and of 174 others seven.
+pub const AWAY: u8 = 10;
 
 type Shared = Arc<Mutex<Bare>>;
 
@@ -144,6 +151,7 @@ impl Trail {
             bare,
             first: false,
             whole: false,
+            apart: None,
         }
     }
 
@@ -160,8 +168,12 @@ impl Trail {
             return Err(Halt::Refused(Refusal::Fishes));
         }
         let turn = g.state.hero.turn;
+        let near = self
+            .apart
+            .is_some_and(|(place, at)| g.state.hero.place != place || g.state.hero.at.dist(at) < AWAY);
         // Standing still is no way on.
         if !self.whole
+            && !near
             && turn > self.before.hero.turn
             && let Some(worth) = toll(&self.before, &g.state).map(|(cost, paper)| -i64::from(left) - cost - paper)
         {
@@ -176,7 +188,7 @@ impl Trail {
             };
             self.marks.push((turn, ran));
         }
-        if self.moves == self.at && self.waits > 0 {
+        if self.moves == self.at && self.waits > 0 && self.apart.is_none() {
             // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the
             // Astral Plane it wrote for ten.
             // Nor has one without armor in the Sanctum, and in most of her bodies she only waited there, up to eight turns.
@@ -226,7 +238,7 @@ impl Trail {
         // Of two alike, the first.
         let good = good.map(|(_, ran)| *ran).rev().max_by_key(|ran| ran.worth);
         let ran = good.or_else(|| {
-            let (turn, ran) = self.marks.first()?;
+            let (turn, ran) = self.marks.first().filter(|_| self.apart.is_none())?;
             let (worth, doomed) = (left(*turn), true);
             Some(Ran { worth, doomed, ..*ran })
         })?;

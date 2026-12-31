@@ -3861,3 +3861,32 @@ fn a_xorn_with_little_left_takes_another_body_beside_the_portal_of_earth() {
     assert!(not(|s| s.hero.at = Square::new(18, 10)), "on its way there");
     assert!(not(|s| s.course.slips = true), "a second time");
 }
+
+/// Orcus' ghosts stand by the stairs into his town, and a hero makes ready for them below. It knows the town by where it slew him, if by nothing else.
+#[test]
+fn the_town_of_a_dead_orcus_is_right_above() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let gehennom = |level| Place::new(Branch::Gehennom, level);
+    s.hero.place = gehennom(14);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!climb::beneath_ghosts(&s), "while he lives");
+    s.kills.push(Kill {
+        species: Species::ORCUS,
+        turn: 9,
+        at: Spot {
+            place: gehennom(13),
+            at: Square::new(14, 4),
+        },
+    });
+    assert!(climb::beneath_ghosts(&s));
+    s.hero.place = gehennom(13);
+    assert!(!climb::beneath_ghosts(&s), "in it");
+    // He had come down after the hero.
+    s.found.town = Some(12);
+    assert!(climb::beneath_ghosts(&s));
+    s.pack.items.clear();
+    assert!(!climb::beneath_ghosts(&s), "without the Amulet");
+}

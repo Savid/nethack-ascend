@@ -20,7 +20,7 @@ use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{back, drink_letter, take_out, take_portal};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{flee, jump, shape};
+use crate::no_wishscum::{brawl, flee, jump, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
@@ -703,7 +703,8 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        let dresses = g.state.ruleset.finds_gear && (wades(&g.state) || stares(&g.state) || wary(&g.state));
+        let dresses = g.state.ruleset.finds_gear
+            && (wades(&g.state) || stares(&g.state) || wary(&g.state) || beneath_ghosts(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
@@ -847,6 +848,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     if !bound || shut || !turns || !far || beneath || beset {
         return Ok(false);
     }
+    // One that comes up beside his ghosts and no further has 25 HP among them.
+    let beside = at_stairs(s) && beneath_ghosts(s);
     let (from, place, fills, begun) = (s.depth(), s.hero.place, s.fills(), g.clock.now());
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
@@ -871,7 +874,11 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
             let end = match &t.out {
                 _ if t.died() => "died",
                 // It has some 25 HP: one that came up into a crowd is no better off.
-                Ok(_) if (up > 0 || at_stairs(s)) && s.pack.relics().amulet && s.hero.form == Some(Form::Tengu) => {
+                Ok(_)
+                    if (up > i64::from(beside) || at_stairs(s))
+                        && s.pack.relics().amulet
+                        && s.hero.form == Some(Form::Tengu) =>
+                {
                     let crowd = s.foes_in(2).count() as i64;
                     let worth = 100 * (up - 1).max(0) + i64::from(s.hero.hp) - 20 * crowd - 60 * i64::from(hunted(s));
                     if worth > 0 {
@@ -919,6 +926,99 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
 fn ghostly(s: &State, at: Option<Place>) -> bool {
     let town = at.is_some_and(|p| p.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&p.level));
     town && s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
+/// The level where it slew Orcus.
+fn slain_at(s: &State) -> Option<Place> {
+    let kill = s.kills.iter().rev().find(|k| k.species == Species::ORCUS)?;
+    Some(kill.at.place).filter(|p| p.branch == Branch::Gehennom)
+}
+
+/// Whether the level above is Orcus' town, and he is dead. Copies slay him there but for the times that he came down after the hero.
+pub fn beneath_ghosts(s: &State) -> bool {
+    let above = s.hero.place.level.saturating_sub(1);
+    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.in_branch(Branch::Gehennom);
+    climbs && slain_at(s).is_some_and(|p| town(s).unwrap_or(p.level) == above)
+}
+
+/// What it gives up where no copy came away from the stairs into that town.
+const ACROSS: &str = "across Orcus' town";
+
+/// Up into Orcus' town once he is dead, as a copy that came away from its stairs. His shades and vampires stand about those: of 193 sets of copies that began
+/// there as an arch-lich 24 came further than ten squares, nearly all of them the first set of a visit, and of 214 as a dragon four. So the copies go up
+/// from the calm below, whole, and are judged by how far they came. Says whether it did something.
+pub async fn crosses(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !beneath_ghosts(s) || !at_stairs(s) || s.is_dud(ACROSS) {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let beset = s.pressed(4);
+    // The potion takes it over at once.
+    if s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 {
+        let crosses = matches!(s.hero.form, Some(Form::Lich | Form::Xorn));
+        let changes = hands && s.chooses() && (s.morphs() || s.remakes() > 1);
+        let worn = s.hero.below(if beset { 40 } else { 70 });
+        if changes && (!crosses || worn) && shape::remake(g, Form::Lich).await? {
+            return Ok(true);
+        }
+        let s = &g.state;
+        // A xorn has its HP back one in twenty turns.
+        let least = match s.hero.form {
+            Some(Form::Xorn) => 0,
+            Some(_) => 95,
+            None => 70,
+        };
+        // A dragon that slew him waits for its own body.
+        if beset && !hands {
+            match brawl::out(g).await {
+                Err(Halt::Stopped(_)) => {}
+                fought => fought?,
+            }
+        } else if !beset && (!hands || s.hero.below(least)) {
+            g.play(Request::search(20)).await?;
+        }
+        if g.state.hero.turn > turn {
+            return Ok(true);
+        }
+        if !hands {
+            g.keys("ms").await?;
+            return Ok(true);
+        }
+    }
+    let from = g.state.depth();
+    let went = scout(g, 2 * COPIES, ACROSS, |g, t| Box::pin(cross_town(g, t))).await;
+    let over = went.is_ok() && g.state.depth() < from;
+    tracing::info!(over, ?went, form = ?g.state.hero.form, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "across Orcus' town");
+    match went {
+        Err(Halt::Stopped(_)) if !over => {
+            g.state.gives_up(ACROSS, false);
+            // Another turn has other dice.
+            g.play(Request::search(1)).await?;
+            Ok(true)
+        }
+        went => went.map(|_| true),
+    }
+}
+
+/// A copy's way from the stairs below through the town. Some go as a xorn, through its walls.
+async fn cross_town(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let here = g.state.hero.place;
+    if g.copy {
+        shifted(g, t.index).await?;
+        let other = g.state.hero.form != Some(Form::Xorn) && g.state.remakes() > 1;
+        if t.index % 4 == 1 && other {
+            shape::turn(g, Form::Xorn).await?;
+        }
+    }
+    g.keys("<").await?;
+    if g.state.hero.place == here {
+        return Err(Stop::Stuck("the stairs to Orcus' town".to_owned()).into());
+    }
+    t.apart = Some((g.state.hero.place, g.state.hero.at));
+    walk_up(g, t).await
 }
 
 /// Whether its last charge is the tengu that crosses the town of a dead Orcus, right above.
