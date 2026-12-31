@@ -397,8 +397,8 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
-    let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
-    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.found.sated && !s.pressed(1)) {
+    let wand = s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX);
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
         shape::charge(g, wand).await?;
         if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
             return Ok(true);
@@ -747,10 +747,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // A charge of it takes the hero over half a level, and a body lasts for more than one.
     let s = &g.state;
-    let spent = s
-        .pack
-        .find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0)
-        .and_then(|i| i.letter);
+    let spent = s.takes_charge(Kind::WAN_TELEPORTATION, 0);
     let fills = s.charger().is_some() && s.fills() > 2 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
     if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
         shape::charge(g, l).await?;

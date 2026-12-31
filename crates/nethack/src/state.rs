@@ -124,6 +124,8 @@ enum Use {
     /// A unicorn horn.
     Cure,
     Drop,
+    /// What a scroll of charging goes to.
+    Charge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +357,15 @@ impl State {
             self.wished = (!words.is_empty()).then(|| Wished::new(&words, self.luck()));
             return;
         }
+        let charges = |p: &str| p.contains("want to charge");
+        if self.view.prompt.as_deref().is_some_and(charges) {
+            let to = keys::decode(&step.keys).first().and_then(|l| self.pack.letter(*l));
+            self.used.extend(to.map(|i| Used {
+                id: i.id,
+                how: Use::Charge,
+            }));
+            return;
+        }
         for c in keys::commands(self, &step.keys) {
             let Command::Use {
                 verb,
@@ -396,7 +407,7 @@ impl State {
                 Use::Zap if self.found.counted.contains(&(u.id, refills, true)) => 0,
                 Use::Zap => 1,
                 Use::Apply => 0,
-                Use::Lift { .. } | Use::Cure | Use::Drop => continue,
+                Use::Lift { .. } | Use::Cure | Use::Drop | Use::Charge => continue,
             };
             self.pack.learn(|i| {
                 if i.id == u.id {
@@ -593,7 +604,10 @@ impl State {
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
                 // A blessed scroll gives it 4 at the least.
                 Said::Recharged => {
-                    let wand = self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id);
+                    // Of several it is the one that was named: a Valkyrie with three filled one of them again and again, and each time another
+                    // was counted.
+                    let named = self.used.iter().find(|u| matches!(u.how, Use::Charge)).map(|u| u.id);
+                    let wand = named.or_else(|| self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id));
                     if let Some(id) = wand {
                         *self.found.refills.entry(id).or_default() += 1;
                     }
