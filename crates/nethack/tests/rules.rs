@@ -4328,6 +4328,40 @@ fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
     assert_eq!(wish(&s), Kind::WAN_POLYMORPH);
 }
 
+/// At the Castle without the Bell a hero with paper enough and no marker wishes for that and writes its leap up to the Quest.
+#[test]
+fn a_hero_with_paper_enough_wishes_for_a_marker_and_not_for_the_leap_to_its_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: dungeon(1, 0),
+        ..State::default()
+    };
+    let place = Place::new(Branch::Doom, 26);
+    let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+    known["met"][0]["special"] = "castle".into();
+    known["met"][0]["place"] = serde_json::to_value(place).expect("a place");
+    s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+    s.hero.place = place;
+    s.reached.extend([Goal::Xl, Goal::Wand]);
+    let wand = Item {
+        spe: 8,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        wand,
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::SCR_CHARGING, 1, Bless::Uncursed),
+        item(Kind::SCR_BLANK_PAPER, 4, Bless::Uncursed),
+    ];
+    assert!(s.strands() && !s.bears_up());
+    let wish = |s: &State| s.next_wish().expect("a wish").kind;
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+    s.pack.items[3].count = 5;
+    assert_eq!(wish(&s), Kind::MAGIC_MARKER);
+    s.pack.items.push(item(Kind::MAGIC_MARKER, 1, Bless::Blessed));
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION, "it has one");
+}
+
 /// A pick-axe is no way down through Gehennom's mazes. A wand that digs is wished for behind the bodies, the ring that gives them and the way back up to the
 /// Quest, and one leap at the least, and before more of those.
 #[test]
