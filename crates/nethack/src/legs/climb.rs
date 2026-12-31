@@ -149,7 +149,7 @@ pub struct Held {
 
 impl State {
     /// Whether it takes another body here than it would, as it got no further in that.
-    pub fn held_up(&self) -> bool {
+    pub fn swaps_body(&self) -> bool {
         let here = |h: &Held| h.place == self.hero.place && h.round % 3 != 0;
         self.found.held.as_ref().is_some_and(here)
     }
