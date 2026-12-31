@@ -812,7 +812,10 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
         () if s.pack.sum(own) >= MANY => own,
         () => return Ok(false),
     };
-    if s.shifter().is_none() || !s.brews() {
+    // The last charge is a body, and in its own it takes one more to read.
+    let reader = u32::from(s.hero.form.is_none() && !s.morphs());
+    let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
+    if !spare || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
     g.state.found.tempers += 1;

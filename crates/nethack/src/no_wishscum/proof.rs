@@ -65,7 +65,8 @@ impl State {
 
     /// Whether it may still make some of its armor proof: in a body that is no human's the scroll that confuses does so (`read.c`).
     pub fn tempers(&self) -> bool {
-        let own = self.hero.form.is_none() && !self.hero.polymorphed;
+        // After the ritual its last body is for the way up.
+        let own = self.hero.form.is_none() && !self.hero.polymorphed && (!self.invoked() || self.remakes() > 1);
         let body = self.hero.form.is_some_and(Form::dresses) || own && self.chooses() && self.alters();
         self.reached.contains(&Goal::Wand) && self.found.tempers < TRIES && body && self.frail() > 0
     }
