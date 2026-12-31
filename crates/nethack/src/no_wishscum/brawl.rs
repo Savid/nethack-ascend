@@ -94,6 +94,7 @@ impl State {
         // A wand that is gone counts by itself, with its charges.
         let gone = self.burst(from).then(|| from.pack.charges(Kind::WAN_POLYMORPH) / 8);
         let burnt = 240 * (self.forfeits(from) - i64::from(gone.unwrap_or(0))).clamp(0, 3);
+        let burnt = burnt + 30 * self.zapped(from);
         let kept = kept - self.robbed_of(from);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);

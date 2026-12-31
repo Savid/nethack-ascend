@@ -316,7 +316,8 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         };
         return Some(((life(before) - life(now)).max(0) / 2 + grounded, 0));
     }
-    let mut cost = 0;
+    // More than the first copy that comes through may have paid: a way for no charge is looked for a little longer.
+    let mut cost = 30 * now.zapped(before);
     for harm in harms_between(before, now) {
         cost += match harm {
             Harm::LifeSaved | Harm::Stranded => 200,
