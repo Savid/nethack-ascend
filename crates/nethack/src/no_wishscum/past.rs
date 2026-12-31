@@ -1692,8 +1692,8 @@ fn dark(level: &Level) -> Vec<Square> {
 }
 
 /// Where to look from for the columns that nobody has seen in the upper or the lower half of a level, those at its ends first. The Amulet shows nine
-/// squares to a side, so from the middle of a part a hero that stopped a little short of it saw all but the last columns. One stairs up in seven of those
-/// below the Castle are in the three at either end, and a Knight went to and fro before some in column 3 for 225 s.
+/// squares to a side, so from the middle of a part a hero that stopped a little short of it saw all but the last columns. One stairs up in eight of those
+/// below the Castle is in columns 1 to 3 or 75 to 78, and a Knight went to and fro before some in column 3 for 225 s.
 pub fn slits(level: &Level) -> Vec<Square> {
     /// How far from its last column one is looked at: the hero stops up to three squares short of there.
     const FAR: u8 = 5;
@@ -1706,7 +1706,7 @@ pub fn slits(level: &Level) -> Vec<Square> {
         rows.clone().count() >= WALLS && rows.all(|y| solid(*x, y))
     };
     let first = (1..40).rev().find(shuts).unwrap_or(2) + 1;
-    let last = (40..79).find(shuts).unwrap_or(77) - 1;
+    let last = (40..79).find(shuts).unwrap_or(79) - 1;
     let mut found: Vec<(bool, Reverse<u8>, Square)> = Vec::new();
     for (rows, y) in [(3..=10, 5), (10..=17, 15)] {
         let blank = |x: &u8| !rows.clone().any(|y| told(*x, y));

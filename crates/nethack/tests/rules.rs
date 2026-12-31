@@ -1085,6 +1085,8 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
     // Those at an end go before wider ones in the middle, and one column in the middle is a wall.
     let some = |x: u8, y: u8| x == 3 && y > 9 || (40..46).contains(&x) && y < 11 || x == 60;
     assert_eq!(looks(&some), [(3, 15), (45, 5)]);
+    // A cavern has no such wall, and its stairs may be in column 78.
+    assert_eq!(looks(&|x, _| x > 72), [(73, 5), (73, 15)]);
     // Of a wide one its near side is looked at, as far as the sight goes.
     assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
 }
