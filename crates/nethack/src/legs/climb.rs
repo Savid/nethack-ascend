@@ -4,7 +4,6 @@
 //! all the way. A copy the Amulet was stolen from is never played.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
