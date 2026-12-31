@@ -1581,10 +1581,12 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
     // Nor are those that it made for its leaps: a Rogue gave five charges for them in the Valley, and read all three in the next fight.
     let leaps = s.in_gehennom() && !s.invoked();
+    // A shop is one for it once it has seen the keeper, and what it drinks before that is on his bill all the same.
     let fits = |i: &&Item| {
         let class = i.kind.class();
+        let mine = !i.name.contains("unpaid");
         let new = i.kind.is_unknown() || losing && !leaps && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
-        new && (class == Class::Potion || class == Class::Scroll && !blind)
+        mine && new && (class == Class::Potion || class == Class::Scroll && !blind)
     };
     let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
     let Some((l, class)) = all
