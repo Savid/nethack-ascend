@@ -373,7 +373,7 @@ impl State {
     }
 
     /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
-    fn frees(&self) -> bool {
+    pub(super) fn frees(&self) -> bool {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
@@ -673,7 +673,8 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     let relics = s.pack.relics();
     // Above Gehennom each charge is for the Planes, which take four, and copies make maps of what paper it has.
     let late = relics.amulet && !s.in_gehennom();
-    let due = (relics.candelabrum || s.invoked()) && !late;
+    // Before the Book it would be paper for the next scroll of genocide or of charging.
+    let due = (relics.book || s.invoked()) && !late;
     if g.copy || !due || s.hexed() || s.in_branch(Branch::Planes) || s.pack.sum(Item::map) > 0 {
         return Ok(false);
     }
@@ -682,12 +683,10 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     }
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let able = bodies > 1 || bodies > 0 && s.fills() > 0;
-    // Before the Book a scroll that charges is worth more bodies than the way to it leaves.
-    let many = if relics.book { 2 } else { 3 };
     let paper: Is = match s.surplus() {
         _ if s.pile() > s.reserve() => Item::sound,
         Some((is, _)) => is,
-        None if s.fills() >= many => Item::charges,
+        None if s.fills() > 1 => Item::charges,
         None => return Ok(false),
     };
     if !able || s.found.charted >= VAIN && !s.afresh() {
@@ -2220,7 +2219,8 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let early = temple && !s.invoked() && s.dungeon.vibrating() != Some(s.hero.place);
     let idle = if early { s.idle_wands() } else { Vec::new() };
     let tower = ["wizard1", "wizard2", "wizard3"].iter().any(|n| s.at_special(n));
-    if early && (idle.is_empty() || tower) {
+    // One early try, and one is left for the square's level and the way up.
+    if early && (idle.is_empty() || tower || s.found.wings > 0) {
         return Ok(false);
     }
     // An empty one still has a last charge, which copies in there wrest.
@@ -2324,7 +2324,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(?lays, ?ends, beaten, "no copy made wings");
         g.state.notes_dud("wings");
-        if beaten {
+        if beaten && !early {
             g.state.found.wings = TRIES;
         }
         return Ok(true);
