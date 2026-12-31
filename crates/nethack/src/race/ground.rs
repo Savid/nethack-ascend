@@ -147,11 +147,9 @@ struct Worth {
 /// them past Vlad's Tower they ended 2,380, and master liches 1,542 in 163.
 pub fn rid(s: &State) -> i64 {
     let gone = |of: Species| i64::from(s.hero.genocided.contains(&of));
-    let minotaurs = match s.pack.relics().amulet {
-        false => 50,
-        true if s.in_gehennom() => 15,
-        true => 0,
-    };
+    // Above Gehennom none comes any more, and yet it counts as much there: with 15 inside and none outside a save in the Valley came before one a level
+    // up. 37 lives of 8 heroes with the Amulet began in Gehennom again for that alone, and took 818 s.
+    let minotaurs = if s.pack.relics().amulet { 15 } else { 50 };
     minotaurs * gone(Species::MINOTAUR) + 15 * gone(Species::MASTER_LICH)
 }
 
