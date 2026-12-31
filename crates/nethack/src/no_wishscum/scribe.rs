@@ -374,6 +374,17 @@ impl State {
         self.pack.items.iter().filter(cure).map(|i| i.count).sum()
     }
 
+    /// The stacks of scrolls of remove curse of which nothing tells whether they are cursed, since something last cursed what it carries. A Wizard gave a
+    /// life up at the ritual with two in his pack.
+    pub fn doubtful_cures(&self) -> Vec<(u32, char)> {
+        let (when, sworn) = &self.found.stale.sworn;
+        let told = |i: &Item| i.cursed() || i.name.contains("uncursed") || i.name.contains("blessed");
+        let known = |i: &Item| *when == self.hero.cursed_turn && sworn.contains(&i.id);
+        let all = self.pack.items.iter().filter(|i| i.kind == Kind::SCR_REMOVE_CURSE);
+        let all = all.filter(|i| self.pack.relics().candelabrum && !told(i) && !known(i));
+        all.filter_map(|i| Some((i.id, i.letter?))).collect()
+    }
+
     fn cursed_horn(&self) -> Option<char> {
         self.pack.find(|i| i.kind == Kind::UNICORN_HORN && i.cursed())?.letter
     }
@@ -386,7 +397,7 @@ impl State {
     }
 
     /// Whether the second of two scrolls that charge is all it has against a relic's curse, from Vlad's Tower to the vibrating square's level, and there
-    /// while one is or may be cursed. It goes on no other wand and no pen then. The last one is no paper: the wand may need it for the zap.
+    /// while one is or may be cursed. It goes on no other wand and no pen then. The last one is paper only once nothing else is.
     pub fn hoards(&self) -> bool {
         let clean = self.dungeon.vibrating() == Some(self.hero.place) && !self.hexed();
         let due = self.pack.relics().candelabrum && !self.invoked() && !clean;
@@ -400,7 +411,8 @@ impl State {
 
     /// Whether it has something to lift a curse with, or to make that of.
     pub fn may_lift(&self) -> bool {
-        let paper = self.has_paper() || self.fills() > 1;
+        // The last one that charges too, where the wand has the zap for it.
+        let paper = self.has_paper() || self.fills() > 1 || self.fills() > 0 && self.shifter().is_some();
         let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
         let fills = self.fills() > 0 && self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
         let zaps = self.shifter().is_some() || fills;
@@ -546,7 +558,58 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !last || !shown || !reads || !s.jinxed() || !s.frees() || s.hero.below(35) {
         return Ok(false);
     }
+    try_cures(g).await?;
+    if !g.state.frees() {
+        return Ok(false);
+    }
     invoke::lift(g).await
+}
+
+/// Has copies read its scrolls of remove curse, a stack each, where nothing tells whether they are cursed: such a one frees nothing, and it needs another
+/// then. The hero reads none.
+async fn try_cures(g: &mut Game) -> Result<(), Halt> {
+    const EACH: usize = 4;
+    let s = &g.state;
+    let all = s.doubtful_cures();
+    let reads =
+        !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.form.is_none_or(Form::hands);
+    if g.copy || all.is_empty() || !reads || s.view.prompt.is_some() {
+        return Ok(());
+    }
+    let stacks = all.clone();
+    let set = g.copies(EACH * all.len(), "a scroll that frees", move |i, c| {
+        let (_, letter) = stacks[i % stacks.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            frees(c, letter).await
+        })
+    });
+    let mut votes = vec![0i32; all.len()];
+    let judge = |t: &Tried<Option<bool>>| {
+        if let Ok(Some(sound)) = t.out {
+            votes[t.index % all.len()] += if sound { 1 } else { -1 };
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    tracing::info!(?votes, text = %g.state.progress().summary, "scrolls that free, tried");
+    // Where none lived to tell it is taken for sound, and not tried again.
+    let voted = all.iter().zip(&votes).map(|((id, _), n)| (*id, *n < 0));
+    let (cursed, sound): (Vec<_>, Vec<_>) = voted.partition(|(_, bad)| *bad);
+    let cursed: Vec<u32> = cursed.into_iter().map(|(id, _)| id).collect();
+    g.state.pack.learn(|i| {
+        if cursed.contains(&i.id) {
+            i.bless = Bless::Cursed;
+        }
+    });
+    let when = g.state.hero.cursed_turn;
+    let sworn = &mut g.state.found.stale.sworn;
+    if sworn.0 != when {
+        *sworn = (when, Vec::new());
+    }
+    sworn.1.extend(sound.into_iter().map(|(id, _)| id));
+    Ok(())
 }
 
 /// Frees its unicorn horn: by a scroll with the horn in hand, which frees its rings as well, or by holy water. Copies choose. Says whether it did.
@@ -621,6 +684,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.proved = g.state.hero.cursed_turn;
         invoke::tell(g).await?;
     }
+    try_cures(g).await?;
     // Not before the vibrating square's level, where it reads it whoever stands about it ([`unhex`]): any of three relics may be cursed again on the way,
     // and the scroll is one thing. Six lines of a Monk read theirs three levels above, with liches on each.
     let calm = last && !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
@@ -661,6 +725,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         }
         if cancel(g).await? {
             return Ok(true);
+        }
+        // Eight bodies are worth less than the ritual.
+        if n == 0 && g.state.fills() > 0 && g.state.shifter().is_some() {
+            return change(g, Item::charges, 1, Kind::SCR_REMOVE_CURSE).await;
         }
     }
     if Box::pin(unhorn(g)).await? {

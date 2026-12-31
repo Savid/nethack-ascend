@@ -2975,6 +2975,49 @@ fn what_frees_a_relic_is_made_before_the_vibrating_squares_level() {
     assert_eq!((two.frees_horn(), two.barters(true)), (Some('g'), None));
 }
 
+/// A scroll of remove curse that the game does not name as sound may have been cursed with the rest of the pack, and copies read it first: once, and again
+/// after each such curse. One with nothing but cursed ones has yet the last scroll that charges.
+#[test]
+fn a_scroll_that_frees_is_tried_after_each_curse_on_the_pack() {
+    let mut s = State::default();
+    s.pack
+        .items
+        .extend(nethack::legs::RELICS.map(|k| item(k, 1, Bless::Uncursed)));
+    let scroll = |id, name: &str| Item {
+        id,
+        letter: Some('r'),
+        name: name.to_owned(),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+    };
+    let (plain, named) = (
+        scroll(7, "a scroll of remove curse"),
+        scroll(8, "an uncursed scroll of remove curse"),
+    );
+    s.pack.items.extend([plain, named]);
+    assert_eq!(s.doubtful_cures(), [(7, 'r')]);
+    s.found.stale.sworn = (None, vec![7]);
+    assert!(s.doubtful_cures().is_empty());
+    s.hero.cursed_turn = Some(900);
+    assert_eq!(s.doubtful_cures(), [(7, 'r')]);
+    // All cursed, it needs another.
+    s.pack.items[2].bless = Bless::Cursed;
+    s.pack.learn(|i| {
+        if i.kind == Kind::SCR_REMOVE_CURSE {
+            i.bless = Bless::Cursed;
+        }
+    });
+    assert!(s.jinxed() && !s.frees() && !s.may_lift());
+    let wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    s.pack.items.push(Item {
+        letter: Some('z'),
+        spe: 1,
+        ..wand
+    });
+    assert!(!s.may_lift(), "no paper");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Uncursed));
+    assert!(s.may_lift());
+}
+
 /// The second of two scrolls that charge goes on no wand of digging and no pen before the ritual, where it is all that could lift a relic's curse.
 #[test]
 fn the_second_scroll_that_charges_is_kept_for_a_relics_curse() {

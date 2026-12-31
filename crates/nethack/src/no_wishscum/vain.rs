@@ -36,6 +36,9 @@ pub struct Stale {
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,
+    /// The stacks of scrolls of remove curse that copies read and found sound, and when something had last cursed its pack then.
+    #[serde(default)]
+    pub sworn: (Option<i64>, Vec<u32>),
     /// The sets of copies that no copy came through, in this life or the ones before it.
     duds: Vec<Dud>,
 }
