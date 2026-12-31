@@ -586,6 +586,7 @@ impl State {
             Some((p, a, names)) if (*p, *a) == (place, at) => names.extend(gone),
             shed => *shed = Some((place, at, gone)),
         }
+        self.found.sought = 0;
         true
     }
 }
@@ -646,6 +647,8 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
     /// The turns till it tries again.
     const WAIT: i64 = 15;
+    /// How often it does: a Wizard went back 77 times for nothing.
+    const TRIES: u8 = 3;
     let s = &g.state;
     let Some((place, at, names)) = s.found.shed.clone() else {
         return Ok(false);
@@ -699,6 +702,10 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         // Whoever came by had it: a Rogue who had rested there for 250 turns kept going back for nothing.
         g.state.found.shed = None;
     } else {
+        g.state.found.sought += 1;
+        if g.state.found.sought >= TRIES {
+            g.state.found.shed = None;
+        }
         g.state.found.undressed = g.state.hero.turn + WAIT;
     }
     tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");

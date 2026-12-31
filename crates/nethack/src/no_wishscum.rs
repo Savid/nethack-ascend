@@ -385,6 +385,9 @@ pub struct Notes {
     /// Where a body with no hands dropped the light armor that it had on, and what that was.
     #[serde(default)]
     pub shed: Option<(Place, Square, Vec<String>)>,
+    /// How often no copy came back with any of that.
+    #[serde(default)]
+    pub sought: u8,
     /// The helmets that did a copy harm.
     #[serde(default)]
     pub hats: BTreeSet<u32>,
