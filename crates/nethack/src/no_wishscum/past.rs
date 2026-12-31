@@ -938,16 +938,16 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::emerge(g).await? {
         return Ok(true);
     }
-    reads_journal(g).await?;
+    Box::pin(reads_journal(g)).await?;
     // Before its eyes are covered, and after that too: a Barbarian stood blindfolded beside her for 46 s with six charges.
     if let Some(ray) = g.state.slays_medusa().filter(|_| !g.state.view.engulfed) {
         g.keys(ray).await?;
         g.state.found.looked_up = None;
-        reads_journal(g).await?;
+        Box::pin(reads_journal(g)).await?;
         tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
         return Ok(true);
     }
-    if veils(g).await? {
+    if Box::pin(veils(g)).await? {
         return Ok(true);
     }
     // A Samurai fought on in sets of copies from 143 HP down to 26 of 250, a turn or two each, with five of these in his pack: the turn it takes counted
@@ -955,7 +955,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     const DRINKS: i32 = 40;
     let s = &g.state;
     if s.hero.below(DRINKS) && s.renews() && s.pressed(3) && !s.view.engulfed {
-        heal(g).await?;
+        Box::pin(heal(g)).await?;
         tracing::info!(text = %g.state.progress().summary, "a drink on the way up");
         return Ok(true);
     }
@@ -1026,7 +1026,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // The map comes first: heroes became elementals on levels whose doors shut those in.
     let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
     if (hidden(&g.state) || shut_in(&g.state)) && !g.state.view.engulfed {
-        map_told(g).await;
+        Box::pin(map_told(g)).await;
     }
     if climb::flit(g).await? {
         return Ok(true);
