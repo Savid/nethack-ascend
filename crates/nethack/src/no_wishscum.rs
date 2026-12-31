@@ -310,9 +310,9 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
-    /// How often copies zapped armor that it can spare for a piece on a bare part.
+    /// How often copies zapped a magic piece of its armor for speed boots.
     #[serde(default)]
-    pub recasts: u8,
+    pub cobbled: u8,
     /// The level at which copies no longer grew by becoming a new man, and the turn.
     #[serde(default)]
     pub settled: Option<(u8, i64)>,
@@ -670,6 +670,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    const BOOTS: Wish = Wish::armor(Kind::SPEED_BOOTS);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
     // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
@@ -678,6 +679,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    // The last one waits for no zap.
+    let boots = s.wants_boots() || last && s.unshod();
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
@@ -751,6 +754,10 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 15 of 40 without. Of those that held some at
+        // the Castle 35 of 40 took the Amulet, and 324 of 507 without. They come before the ring that gives bodies for no charge, and before all that no
+        // count has shown to help: a marker, holes, more leaps than the first, mail that the first xorn bursts.
+        _ if boots => BOOTS,
         // It writes a map, what else takes it over the mazes, and the minotaurs' end.
         _ if writes => PEN,
         // Bodies for the whole way down and up again are worth more than eight holes.

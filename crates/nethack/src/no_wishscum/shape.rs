@@ -584,15 +584,26 @@ impl State {
     }
 
     /// Notes what of the light armor that it `had` on is gone from its pack: a worm, a cockatrice, a dragon, a bat and whatever else the ring makes
-    /// of it drop that where they are (`polyself.c` `break_armor`). Says whether something is.
-    pub fn sheds(&mut self, had: &[(u32, String)], (place, at): (Place, Square)) -> bool {
+    /// of it drop that where they are (`polyself.c` `break_armor`). `stood` is where it was before, and `asked`
+    /// whether it was answering a question there. Says whether something is.
+    pub fn sheds(&mut self, had: &[(u32, String)], stood: (Place, Square), asked: bool) -> bool {
+        const LEAVES: [&str; 3] = ["You materialize", "You rise up", "You fall through"];
         let gone = had.iter().filter(|(id, _)| self.pack.items.iter().all(|i| i.id != *id));
         let gone: Vec<String> = gone.map(|(_, name)| name.clone()).collect();
         // What a spell or a blast destroyed lies nowhere.
-        let turned = self.view.messages.iter().any(|m| m.contains("You turn into "));
-        if gone.is_empty() || self.view.status.is_none() || !turned {
+        let turns = |m: &String| m.contains("You turn into ");
+        let turned = self.view.messages.iter().rposition(turns);
+        let Some(n) = turned.filter(|_| !gone.is_empty() && self.view.status.is_some()) else {
             return false;
-        }
+        };
+        // That word stops a walk of several steps, so it lies on the square that the hero has come to: an Archeologist who walked back into his Quest
+        // became a worm there, and looked for his armor where he had set out. One that chose its body changed where
+        // it stood, and a blow may have knocked it from there since, or it left in the same breath.
+        let left = |m: &String| LEAVES.iter().any(|w| m.contains(w));
+        let (place, at) = match asked || self.view.messages[n..].iter().any(left) {
+            true => stood,
+            false => (self.hero.place, self.hero.at),
+        };
         match &mut self.found.shed {
             Some((p, a, names)) if (*p, *a) == (place, at) => names.extend(gone),
             shed => *shed = Some((place, at, gone)),
@@ -690,7 +701,9 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     }
     let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());
     let from = s.clone();
-    let set = g.copies(COPIES, "its armor on the floor", move |i, c| {
+    // Another try at the same moment has other dice by their number alone.
+    let tried = usize::from(s.found.sought);
+    let set = g.copies_from(tried * COPIES, COPIES, "its armor on the floor", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -701,8 +714,17 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let mut bare = false;
+    let mut ends = std::collections::BTreeMap::new();
     let judge = |t: &Tried<bool>| {
         let s = &t.state;
+        let end: String = match &t.out {
+            _ if t.died() => "died".to_owned(),
+            Ok(true) => format!("{} pieces more", held(s) - had),
+            Ok(false) if s.hero.at != at => "not there".to_owned(),
+            Ok(false) => format!("no hands for it as {:?}", s.hero.form),
+            Err(halt) => format!("{halt}").chars().take(50).collect(),
+        };
+        *ends.entry(end).or_insert(0_u32) += 1;
         // So the game says on bare floor and on stairs.
         let empty = |m: &String| m.contains("nothing here to pick up") || m.contains("solidly affixed");
         bare |= s.hero.at == at && s.view.messages.iter().any(empty);
@@ -731,7 +753,7 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         }
         g.state.found.undressed = g.state.hero.turn + WAIT;
     }
-    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
+    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, ?ends, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
     Ok(went)
 }
 
@@ -822,16 +844,58 @@ const HASTE: i64 = 50;
 /// Makes it very fast for a while, by a wand of speed monster. Says whether it zapped.
 pub async fn quicken(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let wand = |i: &Item| i.kind == Kind::WAN_SPEED_MONSTER && i.spe > 0 && !i.name.contains("unpaid");
-    let due = s.found.hasted <= s.hero.turn && hands;
-    let Some(l) = s.pack.find(wand).filter(|_| due).and_then(|i| i.letter) else {
+    let Some(l) = s.quickener().filter(|_| s.found.hasted <= s.hero.turn) else {
         return Ok(false);
     };
-    let turn = s.hero.turn;
-    g.keys(format!("z{l}.")).await?;
-    // It is not asked again soon where nothing happened.
-    g.state.found.hasted = turn + HASTE;
+    speed(g, l).await?;
+    Ok(true)
+}
+
+async fn speed(g: &mut Game, wand: char) -> Result<(), Halt> {
+    // It is not asked again soon where nothing happened. What is left of the last zap counts on (`potion.c` `speed_up`).
+    let lasts = g.state.found.hasted.max(g.state.hero.turn) + HASTE;
+    g.keys(format!("z{wand}.")).await?;
+    g.state.found.hasted = lasts;
+    Ok(())
+}
+
+impl State {
+    /// The wand that makes it very fast, where it can zap that.
+    fn quickener(&self) -> Option<char> {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let shown = !self.view.engulfed && self.view.prompt.is_none();
+        let slow = !self.pack.wearing(Kind::SPEED_BOOTS);
+        let wand = self.pack.find(|i| i.quickens() && !i.name.contains("unpaid"));
+        wand.filter(|_| hands && shown && slow).and_then(|i| i.letter)
+    }
+
+    /// Whether it is a charged wand of speed monster that is kept for its own speed: with speed boots it is a wand like any other.
+    pub fn hastens_by(&self, i: &Item) -> bool {
+        i.quickens() && !self.pack.holds(Kind::SPEED_BOOTS)
+    }
+
+    /// Whether a zap of that wand pays with the Amulet, before it sets out over a level. In each turn it moves then for two thirds of a man's speed more,
+    /// or a third where it is fast by itself, whatever body it is in (`allmain.c` `u_calc_moveamt`): for one move that is some forty in 62 turns, or
+    /// twenty. On stairs that lead up it goes at once, and hurt with a foe beside it a move is dear.
+    pub fn hurries(&self) -> bool {
+        /// Less than the way over a level takes a fast one: what is left counts on.
+        const LEFT: i64 = 25;
+        let holds = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let leaves = self.level().is_some_and(|l| l.ups().contains(&self.hero.at));
+        let beset = self.pressed(1) && self.hero.below(40);
+        let due = self.found.hasted < self.hero.turn + LEFT;
+        holds && due && !leaves && !beset && self.quickener().is_some()
+    }
+}
+
+/// Makes it very fast for the way over the next level or two, with the Amulet. Says whether it zapped.
+pub async fn hurry(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(l) = s.quickener().filter(|_| !g.copy && s.hurries()) else {
+        return Ok(false);
+    };
+    speed(g, l).await?;
+    tracing::info!(charges = g.state.pack.charges(Kind::WAN_SPEED_MONSTER), form = ?g.state.hero.form, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "very fast by its wand");
     Ok(true)
 }
 

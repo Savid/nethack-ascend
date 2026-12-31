@@ -1852,38 +1852,40 @@ fn the_sheets_of_its_leaps_are_held_back_once() {
     assert_eq!(s.charging_sheets(6, 0), 0);
 }
 
-/// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
+/// Eleven of 28 heroes with the Amulet held a wand of speed monster, and none of them zapped it on the way up.
 #[test]
-fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
-    let on = |id, name: &str, spe| Item {
-        id,
-        spe,
-        worn: Worn::ARMOR,
-        ..item(Kind::named(name).expect("a kind"), 1, Bless::Uncursed)
-    };
+fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
     let mut s = State {
         ruleset: &NO_WISHSCUM,
         ..State::default()
     };
-    s.reached.insert(Goal::Wand);
-    s.hero.ac = -20;
-    s.pack.items = vec![
-        on(2, "splint mail", 2),
-        on(3, "helmet", 0),
-        on(4, "leather gloves", 0),
-        on(5, "low boots", 0),
-        on(6, "oilskin cloak", 0),
-        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
-    ];
-    assert_eq!(s.lacking(), [Slot::Shield]);
-    assert!(s.cloth().is_none(), "each body is a charge");
-    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
-    assert_eq!(s.cloth().map(|i| i.id), Some(2));
-    s.hero.ac = -3;
-    assert!(s.cloth().is_none(), "it would stand there as one robbed of its armor");
-    s.hero.ac = -20;
-    s.pack.items.push(on(7, "small shield", 0));
-    assert!(s.cloth().is_none(), "no part is bare");
+    (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 1000);
+    s.hero.form = Some(Form::Xorn);
+    let wand = Item {
+        letter: Some('a'),
+        spe: 2,
+        ..item(Kind::WAN_SPEED_MONSTER, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand];
+    assert!(!s.hurries(), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(s.hurries());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.hurries()
+    };
+    assert!(with(|s| s.found.hasted = 1010), "what is left counts on");
+    assert!(!with(|s| s.found.hasted = 1050), "it is fast for long yet");
+    assert!(!with(|s| s.pack.items[0].spe = 0), "an empty wand");
+    assert!(!with(|s| s.hero.form = Some(Form::Dragon)), "no hands");
+    let boots = |s: &mut State| {
+        s.pack.items.push(Item {
+            worn: Worn::ARMOR,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        });
+    };
+    assert!(!with(boots), "its boots do that");
 }
 
 /// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
@@ -1894,32 +1896,16 @@ fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
         ..State::default()
     };
     s.reached.insert(Goal::Wand);
-    let helm = |spe| Item {
-        spe,
-        worn: Worn::ARMOR,
-        ..item(Kind::named("helmet").expect("a kind"), 1, Bless::Uncursed)
-    };
     let wand = |spe| Item {
         spe,
         ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
     };
     s.reached.insert(Goal::Bell);
-    s.pack.items = vec![wand(5), item(Kind::SCR_CHARGING, 6, Bless::Uncursed), helm(0)];
-    assert_eq!((s.body_floor(), s.spare_fills()), (24, 1), "one low piece");
-    s.pack.items.extend([helm(2), helm(2), helm(2)]);
-    assert_eq!(s.spare_fills(), 3, "28 bodies stay");
-    s.pack.items[0] = wand(8);
-    assert_eq!(
-        s.spare_fills(),
-        3,
-        "and with three charges more 31, as two scrolls would leave 23"
-    );
+    s.pack.items = vec![wand(8), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!((s.body_floor(), s.affords()), (24, false), "a zap would leave it 23");
     s.pack.items[0] = wand(9);
-    assert_eq!(s.spare_fills(), 4);
-    s.pack.items[1].count = 2;
-    assert_eq!((s.affords(), s.spare_fills()), (true, 0));
+    assert!(s.affords());
     s.pack.items[0] = wand(8);
-    assert!(!s.affords(), "a zap would leave it 23");
     s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
     assert_eq!((s.body_floor(), s.affords()), (13, true));
 }
@@ -1993,6 +1979,7 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
             ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
         },
         item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed),
+        item(Kind::SPEED_BOOTS, 1, Bless::Uncursed),
     ];
     for (role, kind) in [
         (Role::Samurai, Kind::GRAY_DRAGON_SCALE_MAIL),
@@ -2001,6 +1988,54 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
         s.hero.role = role;
         assert_eq!(nethack::no_wishscum::wish(&s).map(|w| w.kind), Some(kind), "{role:?}");
     }
+}
+
+/// Speed boots come right after the wand, the first leap and the ring that chooses a body.
+#[test]
+fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+    ];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    let without = |kind: Kind| {
+        let mut s = s.clone();
+        s.pack.items.retain(|i| i.kind != kind);
+        wish(&s)
+    };
+    assert_eq!(without(Kind::RIN_POLYMORPH), Some(Kind::SPEED_BOOTS));
+    assert_eq!(without(Kind::RIN_POLYMORPH_CONTROL), Some(Kind::RIN_POLYMORPH_CONTROL));
+    s.pack.items.push(Item {
+        letter: Some('k'),
+        worn: Worn::ARMOR,
+        ..item(Kind::named("kicking boots").expect("a kind"), 1, Bless::Uncursed)
+    });
+    assert_eq!(s.leather().and_then(|i| i.letter), Some('k'));
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
+    s.found.cobbled = 2;
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.found.cobbled = 0;
+    s.view.messages = vec!["You wrest one last charge.".to_owned()];
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "it is the last wish");
+    s.view.messages.clear();
+    s.pack.items.push(Item {
+        letter: Some('s'),
+        ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)
+    });
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING));
+    assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
 }
 
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
@@ -3959,6 +3994,31 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         )
     });
     assert_eq!((s.frail(), s.tempers()), (1, true));
+}
+
+/// An Archeologist walked back into his Quest, became a worm there, and looked for his speed boots where he had set out.
+#[test]
+fn armor_that_falls_off_on_a_walk_lies_where_that_ends() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let (stood, came) = (Place::new(Branch::Doom, 12), Place::new(Branch::Quest, 1));
+    let (from, to) = (Square::new(52, 17), Square::new(30, 8));
+    s.view.status = Some(Status::default());
+    s.view.messages = vec![
+        "You activated a magic portal!".to_owned(),
+        "You turn into a purple worm!".to_owned(),
+    ];
+    (s.hero.place, s.hero.at) = (came, to);
+    let had = [(7, "+3 pair of speed boots".to_owned())];
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((came, to)));
+    assert!(s.sheds(&had, (stood, from), true));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((stood, from)));
+    s.view.messages.push("You materialize on a different level!".to_owned());
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.map(|(p, at, _)| (p, at)), Some((stood, from)));
 }
 
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.

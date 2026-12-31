@@ -1272,8 +1272,11 @@ async fn retreat(c: &mut Game, castle: Castle) -> Result<(), Halt> {
 
 /// Whether a zap for speed pays now: before it lets the bridge down, or within the walls with some way to go. The run is some sixty steps.
 fn hastens(s: &State, castle: Castle, to: Square) -> bool {
+    /// The charges that are for the way up with the Amulet: some five levels of it.
+    const KEPT: u32 = 4;
     let sets_out = s.hero.at == castle.at(BANK) && s.found.bridge.tune.is_some();
-    sets_out || s.inside(castle) && s.hero.at.dist(to) > 9
+    let spare = s.pack.charges(Kind::WAN_SPEED_MONSTER) > KEPT;
+    spare && (sets_out || s.inside(castle) && s.hero.at.dist(to) > 9)
 }
 
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.

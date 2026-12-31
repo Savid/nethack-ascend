@@ -789,6 +789,17 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
     }
+    // What fell off it here would stay behind, and one vain try keeps it from there for fifteen turns, in which it leaps.
+    const SEEKS: usize = 3;
+    for _ in 0..SEEKS {
+        if g.copy || g.state.pressed(1) || !g.state.nears_shed() {
+            break;
+        }
+        g.state.found.undressed = 0;
+        if Box::pin(shape::fetch(g)).await? {
+            break;
+        }
+    }
     while g.state.obeyed().is_none()
         && let Some(kind) = g.state.unwritten()
     {

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, proof, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -657,22 +657,18 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         let beset = bare && near(&g.state, 1);
         // What it holds for a bare part goes on first, a shield too: that is one more piece for the scrolls.
-        if !beset && g.state.gears_up() && Box::pin(loot::don(g)).await? {
-            return Ok(());
-        }
-        if !beset && Box::pin(scribe::recast(g)).await? {
+        if !beset && (Box::pin(loot::lace(g)).await? || g.state.gears_up() && Box::pin(loot::don(g)).await?) {
             return Ok(());
         }
         // Before the Quest and all that wears it down there.
         if !beset && Box::pin(shape::mature(g, false)).await? {
             return Ok(());
         }
-        // Its armor before the rest of its paper goes for bodies, and after what its leaps take.
+        // What its leaps take comes before the rest of its paper goes for bodies. Scrolls of enchant armor that it finds it reads
+        // once it has bodies enough.
         if !beset
             && (Box::pin(scribe::outfit(g)).await?
-                || Box::pin(proof::harden(g)).await?
                 || loot::enchants(g).await?
-                || scribe::inscribe(g).await?
                 || scribe::plate(g).await?
                 || scribe::stock(g).await?)
         {
@@ -692,13 +688,14 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
-    let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
+    let clads = g.state.unlaced().is_some()
+        || g.state.in_gehennom() && g.state.pack.relics().candelabrum
         || g.state.invoked() && !g.state.pack.relics().amulet
         || g.state.gears_up();
     if Box::pin(shape::fetch(g)).await? {
         return Ok(());
     }
-    if clads && Box::pin(loot::don(g)).await? {
+    if loot::lace(g).await? || clads && Box::pin(loot::don(g)).await? {
         return Ok(());
     }
     if scribe::unhex(g).await? {
