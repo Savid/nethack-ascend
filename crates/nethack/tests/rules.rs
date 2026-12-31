@@ -1688,6 +1688,43 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
+/// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
+#[test]
+fn a_hero_whose_luck_is_soon_mended_fights_before_he_wishes() {
+    let fights = |luck, x, stone: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (9..=19).map(|x| format!("[{},{FLOOR}]", Square::new(x, 9).cell()));
+        let land = land.collect::<Vec<_>>().join(",");
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{{"x":9,"y":9,"dn":0,"dl":26}},"land":[{land}]"#),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("soldier"),
+            name: "soldier".to_owned(),
+            glyph: '@',
+            at: Square::new(x, 9),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.hero.favor.luck = luck;
+        if stone {
+            s.pack.items.push(Item {
+                name: "a gray stone".to_owned(),
+                ..item(Kind::LOADSTONE, 1, Bless::Uncursed)
+            });
+        }
+        s.fights_first()
+    };
+    assert_eq!([10, 12, 17].map(|x| fights(-1, x, false)), [true, true, false]);
+    assert_eq!([0, -2, -5].map(|luck| fights(luck, 10, false)), [false; 3]);
+    assert!(!fights(-1, 10, true));
+}
+
 /// The Wizard stole a Knight's Bell and Candelabrum. He got the Bell back, left the other on the floor and went to the square 43 times without it: the Bell
 /// was with a thief, so nobody asked for the Candelabrum, and once it was back the save before lacked both.
 #[test]
