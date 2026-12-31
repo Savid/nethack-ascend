@@ -1778,6 +1778,39 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// Heroes came to the Valley with both rings, two scrolls of charging unread and two pieces of light armor under +3.
+#[test]
+fn scrolls_that_charge_are_paper_for_armor_where_rings_are_the_bodies() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let helm = |spe| Item {
+        spe,
+        worn: Worn::ARMOR,
+        ..item(Kind::named("helmet").expect("a kind"), 1, Bless::Uncursed)
+    };
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        wand(5),
+        item(Kind::SCR_CHARGING, 3, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        helm(0),
+    ];
+    assert_eq!(s.spare_fills(), 0, "each body is a charge");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!(s.spare_fills(), 1, "one low piece");
+    s.pack.items.push(helm(2));
+    s.pack.items.push(helm(2));
+    assert_eq!(s.spare_fills(), 2, "one stays");
+    s.pack.items[0] = wand(3);
+    assert_eq!(s.spare_fills(), 1, "with few charges two stay");
+}
+
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
 #[test]
 fn a_helm_of_opposite_alignment_shuts_the_quest() {

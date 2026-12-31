@@ -275,11 +275,34 @@ impl State {
     }
 
     /// Whether it has bodies enough to zap at its paper for anything but more of them. Those that made none of it armor came to the Valley with 21 in the
-    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least.
+    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least. Both rings of polymorph
+    /// are bodies for no charge, and with them half of that will do.
     fn affords(&self) -> bool {
         const KEPT: u32 = 16;
         const FILL: u32 = 6;
-        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+        let kept = if self.morphs() { KEPT / 2 } else { KEPT };
+        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > kept
+    }
+
+    /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
+    pub fn low_pieces(&self) -> u32 {
+        const LOW: i16 = 3;
+        let low = |i: &&Item| i.on() && loot::clings(i) && i.spe < LOW;
+        self.pack.items.iter().filter(low).count() as u32
+    }
+
+    /// The scrolls of charging that are paper for those pieces, till the ritual: with both rings of polymorph a body takes no charge. Heroes came to the
+    /// Valley with two of them unread and two pieces under +3. Of 46 there 13 of the 18 with ten to twenty bodies in the wand and in such scrolls took the
+    /// Amulet, 11 of the 16 with more and 4 of the 12 with fewer.
+    pub fn spare_fills(&self) -> u32 {
+        const BODIES: u32 = 12;
+        const FILL: u32 = 8;
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        if !self.morphs() || charges < 2 || !self.reached.contains(&Goal::Wand) || self.invoked() {
+            return 0;
+        }
+        let kept = BODIES.saturating_sub(charges - 1).div_ceil(FILL).max(1);
+        self.fills().saturating_sub(kept).min(self.low_pieces())
     }
 
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
@@ -873,10 +896,15 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
-    let most = if s.booked() { 4 } else { 2 };
+    let most = match () {
+        () if s.booked() => 4,
+        // Its armor gets the rest where both rings are its bodies.
+        () if s.gears_up() && s.morphs() && s.affords() => 1,
+        () => 2,
+    };
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
     // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
-    let more = s.fills() >= most && s.wants_bodies();
+    let more = s.fills() >= most.max(2) && s.wants_bodies() && !(s.gears_up() && s.morphs());
     // What armor left for a cursed relic goes for bodies only where no scroll is left that charges.
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
@@ -1059,7 +1087,22 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         }
         false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
     };
-    if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
+    let few = known || s.in_shop() || s.found.plated >= GEARS;
+    if g.copy || few || s.shifter().is_none() || !s.brews() {
+        return Ok(false);
+    }
+    // Where no paper is left for it, scrolls of charging are that.
+    let fills = s.spare_fills();
+    let there = if gears {
+        s.sets_out() || s.in_branch(Branch::Quest)
+    } else {
+        s.in_gehennom()
+    };
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    if armed && !(due && able) && fills > 0 && whole && there && !way && !s.pressed(2) {
+        return change(g, Item::charges, fills, Kind::SCR_ENCHANT_ARMOR).await;
+    }
+    if !due || !able {
         return Ok(false);
     }
     if !armed {
