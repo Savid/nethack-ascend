@@ -1572,6 +1572,33 @@ fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
     );
 }
 
+/// A Ranger left her helm of +4 and her cloak behind for a leap, with a pick and a mattock on her.
+#[test]
+fn a_leap_leaves_gold_and_what_digs_behind_before_the_armor() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(Item {
+        worn: Worn::WIELDED,
+        ..item(Kind::DWARVISH_MATTOCK, 1, Bless::Uncursed)
+    });
+    s.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::GOLD_PIECE, 158, Bless::Uncursed));
+    let first = |s: &State, over: u32| {
+        let thing = nethack::no_wishscum::loot::burden(s, s.pack.weight() - over);
+        thing.map(|(i, _)| i.kind)
+    };
+    assert_eq!(first(&s, 40), Some(Kind::DWARVISH_MATTOCK), "its one pick still digs");
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!(first(&s, 40), Some(Kind::PICK_AXE), "the lightest that is enough");
+    s.pack.items[2].count = 4779;
+    assert_eq!(first(&s, 40), Some(Kind::GOLD_PIECE));
+    s.pack.items[0].artifact = Some(Artifact::Excalibur);
+    s.pack.items.remove(1);
+    assert_eq!(first(&s, 60), Some(Kind::GOLD_PIECE), "the sword stays in hand");
+}
+
 /// A lich cursed a Priest's candles when all of his paper had gone into armor.
 #[test]
 fn armor_leaves_two_sheets_for_what_frees_a_relic() {

@@ -1988,9 +1988,60 @@ pub fn first_down(s: &State, most: u32, spare: impl Fn(&&Item) -> bool) -> Optio
     heavy.or_else(enough).or_else(|| all().max_by_key(|i| i.weight()))
 }
 
+/// The gold that does for those who let it by for some: each asks for a share of what it has (`minion.c` `demon_talk`).
+const TOLL: u32 = 100;
+
+/// Whether it can put a weapon out of its hands that nothing asks it to keep.
+fn unwields(s: &State, i: &Item) -> bool {
+    let bare = Item {
+        worn: Worn::default(),
+        ..i.clone()
+    };
+    i.worn.has(Worn::WIELDED) && i.kind.class() == Class::Weapon && !i.cursed() && !kept(s, &bare)
+}
+
+/// What a leap down Gehennom takes before the light armor, and how much it weighs: gold past the toll, the weapon in hand, and the pick where a wand
+/// digs or the Book is in the pack. A Ranger left his helm of +4 and his cloak of +3 behind with a pick and a mattock on him, which weigh 220, and
+/// a Wizard hers with 48 of gold.
+pub fn burden(s: &State, most: u32) -> Option<(&Item, u32)> {
+    let over = s.pack.weight().saturating_sub(most);
+    let digs = s.pack.relics().book || s.pack.charges(Kind::WAN_DIGGING) > 0;
+    let goes = |i: &&Item| match i.kind {
+        Kind::GOLD_PIECE => i.count >= 2 * TOLL,
+        k if k.digs() => digs && !i.on() && !i.cursed(),
+        _ => unwields(s, i),
+    };
+    let weighs = |i: &&Item| match i.kind {
+        Kind::GOLD_PIECE => i.weight() - TOLL / 100,
+        _ => i.weight(),
+    };
+    let all = || s.pack.items.iter().filter(&goes).map(|i| (i, weighs(&i)));
+    let enough = all().filter(|(_, w)| *w >= over).min_by_key(|(_, w)| *w);
+    enough.or_else(|| all().max_by_key(|(_, w)| *w))
+}
+
+/// Drops such a thing. Says whether its pack is lighter.
+async fn unload(g: &mut Game, i: &Item) -> Result<bool, Halt> {
+    let had = g.state.pack.weight();
+    let Some(l) = i.letter else { return Ok(false) };
+    if unwields(&g.state, i) {
+        g.keys(r"w-\e").await?;
+    }
+    let count = match i.kind {
+        Kind::GOLD_PIECE => (i.count - TOLL).to_string(),
+        _ => String::new(),
+    };
+    match g.keys(format!(r"d{count}{l}\e")).await {
+        Err(Halt::Refused(_)) => {}
+        went => went?,
+    }
+    Ok(g.state.pack.weight() < had)
+}
+
 /// Drops what it can spare till its pack weighs no more than `most`, and where it `leaps` also what it would go on with otherwise. Says whether it
 /// does.
 pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
+    let mut vain = false;
     while g.state.pack.weight() > most {
         let s = &g.state;
         let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
@@ -2018,6 +2069,12 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             }
         };
         let heavy = first_down(s, most, spare);
+        let before = leaps && !vain && s.in_gehennom() && heavy.is_none_or(lasts);
+        if let Some((i, _)) = burden(s, most).filter(|_| before) {
+            let i = i.clone();
+            vain = !unload(g, &i).await?;
+            continue;
+        }
         let had = s.pack.weight();
         let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
@@ -2074,7 +2131,8 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     let spare = |i: &&Item| {
         let held = i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) || welded && i.slot() == Some(Slot::Gloves);
         let used = match i.kind.class() {
-            Class::Amulet | Class::Ring | Class::Coin => true,
+            Class::Coin => i.count < 2 * TOLL,
+            Class::Amulet | Class::Ring => true,
             Class::Potion => i.cursed(),
             _ => matches!(
                 i.kind,
@@ -2094,16 +2152,18 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     });
     let keys = |i: &&Item| {
         let l = i.letter?;
-        let count = if i.count > 1 {
-            i.count.to_string()
-        } else {
-            String::new()
+        let count = match i.count {
+            1 => String::new(),
+            n if i.kind == Kind::GOLD_PIECE => (n - TOLL).to_string(),
+            n => n.to_string(),
         };
+        let frees = unwields(s, i);
         let off = i.on().then(|| format!(r"T{l}\e"));
+        let off = off.or_else(|| frees.then(|| r"w-\e".to_owned()));
         let drops = format!(r"d{count}{l}\e");
         // What the line keeps it passes over, and has it on: heroes asked to drop the same thing up to 86 times in a game, and waited ten turns each time.
         let refused = |k: &String| guard::refuse(s, &Request::keys(k.as_str())).is_some();
-        let kept = refused(&drops) || off.as_ref().is_some_and(refused);
+        let kept = !frees && refused(&drops) || off.as_ref().is_some_and(refused);
         (!kept).then(|| (i.name.clone(), off, drops))
     };
     let spares: Vec<_> = spares.iter().filter_map(keys).collect();
