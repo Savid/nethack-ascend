@@ -649,6 +649,11 @@ impl Pack {
             .map_or(String::new(), |l| self.takes_off(l))
     }
 
+    /// Whether it has the two rings that give it one body after another for no charge, which take both hands.
+    pub fn gives_bodies(&self) -> bool {
+        self.ring(Kind::RIN_POLYMORPH) && self.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
     /// The hand that a ring goes on while a cursed weapon holds the other: the left one, but for the one hero in ten that is left-handed.
     pub fn ring_hand(&self) -> Option<Worn> {
         let weapon = self.wielded().filter(|i| i.cursed())?;

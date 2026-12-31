@@ -917,8 +917,12 @@ async fn sort_amulets(g: &mut Game) -> Result<(), Halt> {
 
 /// Wears these rings and no other, as far as they are held and curses allow.
 pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
+    // One hand of a hero that lives by the rings that give it bodies is for the one that says into what, and none is for free action: a Monk who had put
+    // on two others for a crossing had no body by his rings for the rest of his 172 s.
+    let s = &g.state;
+    let bodies = s.ruleset.finds_gear && !s.in_branch(Branch::Planes) && s.pack.gives_bodies();
     for &kind in wanted {
-        if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) {
+        if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) || bodies && kind == Kind::RIN_FREE_ACTION {
             continue;
         }
         // To read beside a monster costs more than the ring is worth.
@@ -949,6 +953,7 @@ pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
             .filter(|i| !i.cursed() && !wanted.iter().take_while(|k| **k != kind).any(|k| *k == i.kind))
             // Without it a hero who eats nothing starves.
             .filter(|i| g.state.fasts().is_none_or(|w| w.wish.kind != i.kind))
+            .filter(|i| !(bodies && i.kind == Kind::RIN_POLYMORPH_CONTROL))
             // The one on the hand of a cursed weapon stays.
             .filter(|i| !(gripped && i.worn.has(Worn::RIGHT_RING)))
             // Beside monsters the guard keeps this one on.
