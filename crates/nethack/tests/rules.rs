@@ -1723,6 +1723,7 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
         item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
         item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
         Item {
+            letter: Some('d'),
             spe: 4,
             ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
         },
