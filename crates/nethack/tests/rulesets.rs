@@ -1048,6 +1048,58 @@ fn a_bare_head_gets_the_helmet_in_the_pack() {
     }
 }
 
+/// Before the Valley a hero becomes a new man as long as that makes it stronger: by the two rings for no charge, and by the wand while that holds bodies
+/// enough. A level lost since asks for it again.
+#[test]
+fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
+    let item = |id, letter, kind: Kind, spe, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let ring = |bless| item(1, 'a', Kind::RIN_POLYMORPH, 0, bless, Worn::default());
+    let wand = |spe| item(1, 'a', Kind::WAN_POLYMORPH, spe, Bless::Uncursed, Worn::default());
+    let below: &[Goal] = &[Goal::Wand, Goal::Valley];
+    // With a level lost since no copy grew, or none.
+    for (means, form, reached, vain, grows) in [
+        (ring(Bless::Uncursed), None, &below[..1], None, true),
+        (ring(Bless::Uncursed), Some(Form::Lich), &below[..1], None, true),
+        (ring(Bless::Uncursed), Some(Form::Worm), &below[..1], None, false),
+        (ring(Bless::Cursed), None, &below[..1], None, false),
+        (ring(Bless::Uncursed), None, &below[..0], None, false),
+        (ring(Bless::Uncursed), None, below, None, false),
+        (ring(Bless::Uncursed), None, &below[..1], Some(100 + 8 * 14), false),
+        (ring(Bless::Uncursed), None, &below[..1], Some(100 + 8 * 15), true),
+        (wand(8), None, &below[..1], None, true),
+        (wand(4), None, &below[..1], None, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.form) = (100, 100, 14, form);
+        s.view.status = Some(Default::default());
+        s.reached.extend(reached.iter().copied());
+        s.found.tempered = vain;
+        let control = item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, 0, Bless::Blessed, Worn::RIGHT_RING);
+        s.pack.items = vec![means, control];
+        let had = &s.pack.items[0];
+        assert_eq!(s.outgrows(), grows, "{had:?} {form:?} {reached:?} {vain:?}");
+    }
+}
+
 /// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
 /// that is closed first. An answer to a question goes to that question.
 #[test]

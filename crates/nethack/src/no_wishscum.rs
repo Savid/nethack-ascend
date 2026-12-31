@@ -297,6 +297,9 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
+    /// What its level and HP counted for as no copy grew by becoming a new man.
+    #[serde(default)]
+    pub tempered: Option<i64>,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,
