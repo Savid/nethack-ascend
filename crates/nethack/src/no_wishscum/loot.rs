@@ -244,12 +244,15 @@ impl State {
         self.gears_up() && PARTS.contains(&slot) && !bars && !self.pack.items.iter().any(has)
     }
 
+    /// Those parts.
+    pub fn lacking(&self) -> Vec<Slot> {
+        let parts = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak];
+        parts.into_iter().filter(|s| self.lacks_piece(*s)).collect()
+    }
+
     /// Whether it looks for a piece, or for food to have in the Valley, among what fell at the Castle and lies about.
     pub fn wants_gear(&self) -> bool {
-        let bare = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak]
-            .iter()
-            .any(|s| self.lacks_piece(*s));
-        bare || self.gears_up() && (self.larder() < MEALS || self.rations() == 0)
+        !self.lacking().is_empty() || self.gears_up() && (self.larder() < MEALS || self.rations() == 0)
     }
 
     /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.

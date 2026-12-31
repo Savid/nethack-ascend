@@ -660,6 +660,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if !beset && g.state.gears_up() && Box::pin(loot::don(g)).await? {
             return Ok(());
         }
+        if !beset && Box::pin(scribe::recast(g)).await? {
+            return Ok(());
+        }
         // Before the Quest and all that wears it down there.
         if !beset && Box::pin(shape::mature(g, false)).await? {
             return Ok(());

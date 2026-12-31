@@ -297,6 +297,9 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
+    /// How often copies zapped armor that it can spare for a piece on a bare part.
+    #[serde(default)]
+    pub recasts: u8,
     /// The level at which copies no longer grew by becoming a new man, and the turn.
     #[serde(default)]
     pub settled: Option<(u8, i64)>,

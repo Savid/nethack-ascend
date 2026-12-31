@@ -2764,6 +2764,127 @@ async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option
     Ok(goes_on(c, new).await?.then_some(new))
 }
 
+impl State {
+    /// The armor that it can spare for a part it has nothing for, once both rings are its bodies: a second piece for a part, or its suit, which the next xorn
+    /// bursts and no hero has had on past the Sanctum. The best enchanted, as what a zap makes of it is enchanted as well.
+    pub fn cloth(&self) -> Option<&Item> {
+        if !self.gears_up() || !self.morphs() || self.lacking().is_empty() {
+            return None;
+        }
+        let items = || self.pack.items.iter();
+        let bound = self.pack.armor(Slot::Cloak).is_some_and(Item::cursed);
+        let spare = |i: &&Item| {
+            let slot = i.slot();
+            let twin = !i.on() && items().any(|o| o.id != i.id && o.slot() == slot && o.on() && loot::clings(o));
+            // Without it no life of one that stands so well counts as robbed.
+            let suit = slot == Some(Slot::Suit) && (!i.on() || !bound && self.hero.ac + i.ac() <= 0);
+            let dear = i.kind.is_unknown() || i.name.contains("dragon") || i.shields_magic() || i.artifact.is_some();
+            i.kind.class() == Class::Armor && !i.cursed() && !i.name.contains("unpaid") && !dear && (twin || suit)
+        };
+        items().filter(spare).max_by_key(|i| (i.spe, !i.on()))
+    }
+}
+
+/// Makes a piece of light armor for a bare part out of armor that it can spare, by one zap: armor becomes armor of any part and keeps its enchantment
+/// (`zap.c` `poly_obj`). Of 28 heroes that came up out of the Sanctum 13 had no shield. A light one is some 15 in 1,000 of plain armor, so copies zap and put
+/// on what came of it, and the hero zaps only as one did that has it on. Says whether it did something.
+pub async fn recast(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 3;
+    let s = &g.state;
+    let Some((piece, name)) = s.cloth().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 2 && s.fills() > 0;
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(3) && !s.in_shop() && !s.hero.below(40);
+    if g.copy || !spare || !dresses || !free || s.found.recasts >= TRIES {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.recasts += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let bare = g.state.lacking();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let judge = |t: &Tried<Option<char>>| match t.out {
+        Ok(Some(_)) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let (had, bare) = (had.clone(), bare.clone());
+        let set = g.copies_from(sets * COPIES, COPIES, "another piece of armor", move |i, c| {
+            let (had, bare) = (had.clone(), bare.clone());
+            Box::pin(async move {
+                c.copy = true;
+                refit(c, i, piece, &had, &bare).await
+            })
+        });
+        best = set.best(judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.mars();
+    }
+    let left = g.state.lacking();
+    tracing::info!(%name, made, sets, ms, ?bare, ?left, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a piece for a bare part");
+    Ok(true)
+}
+
+/// One copy's zap at that piece, and the letter of what it has on a bare part after it.
+async fn refit(c: &mut Game, i: usize, piece: char, had: &[u32], bare: &[Slot]) -> Result<Option<char>, Halt> {
+    let cloak = c.state.pack.armor(Slot::Cloak).and_then(|i| i.letter);
+    let suit = c.state.pack.letter(piece).is_some_and(Item::on);
+    let over = cloak.filter(|_| suit);
+    if let Some(l) = over
+        && !takes_off(c, l).await?
+    {
+        return Ok(None);
+    }
+    if !takes_off(c, piece).await? {
+        return Ok(None);
+    }
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[piece]).await?;
+    if c.state.pack.letter(piece).is_some() {
+        return Ok(None);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let fits = |i: &Item| {
+        let part = i.slot().is_some_and(|s| bare.contains(&s));
+        part && !had.contains(&i.id) && loot::clings(i) && !i.cursed()
+    };
+    let Some((new, slot)) = c.state.pack.find(fits).and_then(|i| Some((i.letter?, i.slot()))) else {
+        return Ok(None);
+    };
+    if slot == Some(Slot::Shield) && c.state.pack.wielded().is_some_and(|w| w.kind.two_handed()) {
+        c.keys(r"w-\e").await?;
+    }
+    goes_on(c, new).await?;
+    if let Some(l) = over {
+        goes_on(c, l).await?;
+    }
+    let worn = |l: char| c.state.pack.letter(l).is_some_and(|i| i.on() && !loot::hampers(i));
+    Ok((worn(new) && over.is_none_or(worn)).then_some(new))
+}
+
 /// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
 const CLASPS: usize = 3;
 

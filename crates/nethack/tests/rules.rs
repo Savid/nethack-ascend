@@ -1778,6 +1778,40 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
+#[test]
+fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
+    let on = |id, name: &str, spe| Item {
+        id,
+        spe,
+        worn: Worn::ARMOR,
+        ..item(Kind::named(name).expect("a kind"), 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    s.hero.ac = -20;
+    s.pack.items = vec![
+        on(2, "splint mail", 2),
+        on(3, "helmet", 0),
+        on(4, "leather gloves", 0),
+        on(5, "low boots", 0),
+        on(6, "oilskin cloak", 0),
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+    ];
+    assert_eq!(s.lacking(), [Slot::Shield]);
+    assert!(s.cloth().is_none(), "each body is a charge");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!(s.cloth().map(|i| i.id), Some(2));
+    s.hero.ac = -3;
+    assert!(s.cloth().is_none(), "it would stand there as one robbed of its armor");
+    s.hero.ac = -20;
+    s.pack.items.push(on(7, "small shield", 0));
+    assert!(s.cloth().is_none(), "no part is bare");
+}
+
 /// Heroes came to the Valley with both rings, two scrolls of charging unread and two pieces of light armor under +3.
 #[test]
 fn scrolls_that_charge_are_paper_for_armor_where_rings_are_the_bodies() {
