@@ -258,8 +258,8 @@ impl State {
         match self.pile().saturating_sub(self.reserve()) {
             0 if self.fills() >= MANY => Some((Item::charges, 1)),
             0 if self.pile() > 1 => Some((Item::sound, 1)),
-            // Copies make maps of their own.
-            0 if self.pack.sum(Item::map) > 0 => Some((Item::map, 1)),
+            // Copies make maps of their own, while there is paper. From the Book on there is none, and it keeps the one it has ([`atlas`]).
+            0 if self.pack.sum(Item::map) > 0 && !self.pack.relics().book => Some((Item::map, 1)),
             0 => None,
             n => Some((Item::sound, n.min(LEAST))),
         }
@@ -578,6 +578,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if g.state.spares_ink() && ink::purge(g).await? {
         return Ok(true);
     }
+    if Box::pin(atlas(g)).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
@@ -641,6 +644,36 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if up { curse(g).await } else { Ok(false) }
 }
 
+/// Has one map with it on the way up, by ink or by a zap at one sheet. Copies read it on each level, and the hero keeps it. 77 of 85 heroes took the
+/// Amulet with none, most as they had laid it down for a charge. Where no copy had a map either, a level of Gehennom took 43 seconds, 26 of them for
+/// looks through the rock, and 10 to 15 with one: it went faster so in 17 games of 17 that had both. Says whether it did something.
+async fn atlas(g: &mut Game) -> Result<bool, Halt> {
+    const MAP: Kind = Kind::SCR_MAGIC_MAPPING;
+    let s = &g.state;
+    let relics = s.pack.relics();
+    let due = relics.candelabrum || s.invoked();
+    if g.copy || !due || s.hexed() || s.in_branch(Branch::Planes) || s.pack.sum(Item::map) > 0 {
+        return Ok(false);
+    }
+    if s.writes(MAP) {
+        return ink::write(g, MAP).await;
+    }
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    let able = bodies > 1 || bodies > 0 && s.fills() > 0;
+    // Before the Book a scroll that charges is worth more bodies than the way to it leaves.
+    let many = if relics.book { 2 } else { 3 };
+    let paper: Is = match s.surplus() {
+        _ if s.pile() > s.reserve() => Item::sound,
+        Some((is, _)) => is,
+        None if s.fills() >= many => Item::charges,
+        None => return Ok(false),
+    };
+    if !able || s.found.charted >= VAIN && !s.afresh() {
+        return Ok(false);
+    }
+    change(g, paper, 1, MAP).await
+}
+
 /// Makes scrolls of charging of its old and blank ones by one zap, the last charge too: each of them gives the wand more. Heroes came to the
 /// Castle's wand with seven blank ones, went to the Quest with them, and had one left and no such scroll in the Valley. Says whether it
 /// did something.
@@ -662,7 +695,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     };
     // Once Vlad's stairs are found the map that led there is worth a charge or more: ten of eighteen heroes came down from him with one, and with
     // an empty wand.
-    let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
+    let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.pack.relics().book && s.fills() == 0;
     let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
     let pile = s.pack.sum(is).saturating_sub(writes);
     let afresh = s.afresh();
