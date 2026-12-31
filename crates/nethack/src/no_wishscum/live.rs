@@ -666,6 +666,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         {
             return Ok(());
         }
+        // Before its wishes most have no charge to spare for it.
+        if !beset && g.state.lacks_bore() && scribe::rearm(g).await? {
+            return Ok(());
+        }
         shape::refill(g).await?;
         shape::sound(g).await?;
     }

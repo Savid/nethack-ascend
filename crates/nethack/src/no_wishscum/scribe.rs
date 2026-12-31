@@ -2370,6 +2370,14 @@ impl State {
         let all = self.pack.items.iter().filter(full).filter(idle);
         all.filter_map(|i| i.letter).collect()
     }
+
+    /// Whether it goes down to Vlad's Tower with no charge to dig by. A pick-axe is none: it takes twenty turns for each floor of Gehennom. Of 100 heroes
+    /// 48 came to the Valley with such charges, and 81 in 100 of those had the Amulet within ten minutes; of the others, nearly all with a pick-axe, 46.
+    pub fn lacks_bore(&self) -> bool {
+        let r = self.pack.relics();
+        let due = self.reached.contains(&Goal::Wand) && !r.candelabrum && !r.amulet && !self.invoked();
+        self.ruleset.finds_gear && due && self.digger().is_none()
+    }
 }
 
 /// Makes wands that dig, teleport or put to sleep of its idle ones by one zap at them all, before it wishes for any: 40 in 1,000 dig, 45 teleport and 50
@@ -2377,16 +2385,15 @@ impl State {
 /// four of no use. Copies engrave with each new one and zap it, and the hero goes on as the one that got the most. Says whether it did something.
 pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 4;
-    const TRIES: u8 = 2;
-    /// Fewer bring too little for the charge.
-    const FEWEST: usize = 2;
-    /// A full wand that digs and one that teleports, for a hero with neither.
-    const GOOD: i64 = 240;
     let s = &g.state;
     let old = s.idle_wands();
+    // Fewer than two bring too little for the charge, but where nothing else digs: of 256 copies some ten make that of one wand. Good enough is a full
+    // wand that digs and one that teleports, for a hero with neither, or with nothing that digs a wand with four charges for that.
+    let (fewest, tries, good) = if s.lacks_bore() { (1, 4, 190) } else { (2, 2, 240) };
     // The next one is the ring's, and the last a body.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.shifter().is_some() && s.charges();
-    if g.copy || !spare || old.len() < FEWEST || s.found.rearmed >= TRIES || !s.brews() || s.pressed(1) {
+    let fills = if old.len() < 2 { s.fills() > 1 } else { s.charges() };
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.shifter().is_some() && fills;
+    if g.copy || !spare || old.len() < fewest || s.found.rearmed >= tries || !s.brews() || s.pressed(1) {
         return Ok(false);
     }
     if let Some(went) = to_floor(g).await? {
@@ -2441,7 +2448,7 @@ pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
             })
         });
         set.better(&mut best, &mut judge).await;
-        if best.as_ref().is_some_and(|(worth, _)| *worth >= GOOD) {
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= good) {
             break;
         }
     }
@@ -2474,6 +2481,7 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
     };
     let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let holds = |s: &State, kinds: &[Kind]| kinds.iter().any(|k| s.pack.charges(*k) > 0);
+    let bore = if c.state.lacks_bore() { 150 } else { 60 };
     let (digs, hops, lulls) = (
         holds(&c.state, &[Kind::WAN_DIGGING]),
         holds(&c.state, &[Kind::WAN_TELEPORTATION]),
@@ -2505,7 +2513,7 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
         }
         // What a full one is worth for each charge, and what the first of its kind is besides.
         let (each, first) = match kind {
-            Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { 60 }),
+            Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { bore }),
             Some(Kind::WAN_TELEPORTATION) => (10, if hops { 0 } else { 60 }),
             Some(Kind::WAN_SLEEP | Kind::WAN_DEATH) => (6, if lulls { 0 } else { 30 }),
             Some(Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_LIGHTNING) => (2, 0),

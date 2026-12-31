@@ -3439,6 +3439,36 @@ fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
     assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
 }
 
+/// A pick-axe is no way down through Gehennom's mazes. A wand that digs is wished for behind the bodies, the ring that gives them and the way back up to the
+/// Quest, and before more leaps.
+#[test]
+fn a_hero_with_a_pick_axe_wishes_for_a_wand_that_digs_before_more_leaps() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let wand = |kind, spe| Item {
+        spe,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let one = |kind| item(kind, 1, Bless::Uncursed);
+    s.pack.items = vec![
+        wand(Kind::WAN_POLYMORPH, 8),
+        one(Kind::PICK_AXE),
+        one(Kind::SCR_CHARGING),
+    ];
+    s.pack.items.push(one(Kind::RIN_POLYMORPH_CONTROL));
+    let wish = |s: &State| s.next_wish().expect("a wish").kind;
+    assert!(s.lacks_bore());
+    assert_eq!(wish(&s), Kind::RIN_POLYMORPH);
+    s.pack.items.push(one(Kind::RIN_POLYMORPH));
+    assert_eq!(wish(&s), Kind::WAN_DIGGING);
+    s.pack.items.push(wand(Kind::WAN_DIGGING, 4));
+    assert!(!s.lacks_bore());
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+}
+
 #[test]
 fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
     let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);
