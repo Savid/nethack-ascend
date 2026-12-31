@@ -356,6 +356,10 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         // Above that town it has no potion left, and one that comes there with few HP dies of who is about.
         if climb::beneath_orcus(before) && !climb::beneath_orcus(now) {
             cost += 2 * (60 - share(before, now)).max(0);
+            // One in a small body is whole and frail all the same, and a new one is worth its charge there.
+            if now.hero.hp < climb::FRAIL {
+                cost += 60;
+            }
         }
         // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
         if now.depth() < before.depth() {
