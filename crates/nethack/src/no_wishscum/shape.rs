@@ -2407,6 +2407,29 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Has copies try on the way up which of the rings that take the hand of the one that gives bodies come off again, once and after each curse that it heard
+/// of since. One that was cursed in the pack went on for a hop, and there was no new body after that. It takes no turn.
+pub async fn tries_rings(g: &mut Game) -> Result<(), Halt> {
+    const TAKE_IT: [Kind; 2] = [Kind::RIN_TELEPORT_CONTROL, Kind::RIN_LEVITATION];
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let due = s.found.tested.is_none_or(|t| s.hero.cursed_turn > Some(t));
+    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.pack.gives_bodies();
+    if g.copy || !climbs || !due || !shown || !hands || s.pressed(2) || s.greasy() || s.ring_bound() {
+        return Ok(());
+    }
+    let doubtful = |i: &&Item| TAKE_IT.contains(&i.kind) && !i.on() && !i.cursed();
+    let rings: Vec<char> = s.pack.items.iter().filter(doubtful).filter_map(|i| i.letter).collect();
+    g.state.found.tested = Some(s.hero.turn);
+    if rings.is_empty() {
+        return Ok(());
+    }
+    let sound = sound_rings(g, rings.clone()).await?;
+    tracing::info!(?rings, ?sound, text = %g.state.progress().summary, "which rings come off again");
+    Ok(())
+}
+
 /// Those of the rings that come off again, as a copy for each sees that puts it on. None where the ring on its other hand does not.
 pub(super) async fn sound_rings(g: &mut Game, rings: Vec<char>) -> Result<Vec<char>, Halt> {
     let all = rings.clone();

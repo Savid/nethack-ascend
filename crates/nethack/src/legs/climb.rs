@@ -122,6 +122,11 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         .is_some_and(|l| l.ups().is_empty() || l.ups().iter().any(near))
 }
 
+/// Whether it knows the stairs up and its feet take it there.
+pub fn afoot(s: &State) -> bool {
+    s.level().is_some_and(|l| !l.ups().is_empty()) && open(s, None)
+}
+
 /// The body it goes up in where no rock is in its way. An air elemental, four times as fast, never had more HP than it came with. A lich has
 /// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {

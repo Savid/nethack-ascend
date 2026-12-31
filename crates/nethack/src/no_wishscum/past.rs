@@ -971,7 +971,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.unclad() && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    shape::tries_rings(g).await?;
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
+        return Ok(true);
+    }
+    if Box::pin(scribe::frees_hand(g)).await? {
         return Ok(true);
     }
     // Before the scrolls of charging: on the cursed paper that he had a Caveman wrote two of those, which empty a wand, and had no ink left.
@@ -1621,6 +1625,8 @@ impl State {
 
 /// The squares from the middle of a part of a level at which it sees that.
 const NEAR: u8 = 3;
+/// How far to each side the Amulet shows the level (`detect.c` `do_vicinity_map`).
+const SIGHT: u8 = 9;
 
 /// One move of a look through rock: to the square nearest `mid`, and there a wait.
 async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
@@ -1743,8 +1749,10 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
         },
         went => went?,
     }
+    // What the Amulet shows it comes with no word where the things there were known already, and a thing on the stairs passes for floor: the copies of a
+    // Healer stood beside the only stairs up of a maze for 190 s, and told him that there were none.
     let saw = |m: &String| m.contains("sense your surroundings");
-    if c.state.view.messages.iter().any(saw) {
+    if c.state.hero.at.dist(mid) <= SIGHT || c.state.view.messages.iter().any(saw) {
         bare(c).await?;
     }
     Ok(())
@@ -1824,7 +1832,7 @@ fn mids() -> impl Iterator<Item = Square> {
 /// often it is looked at: a Barbarian went to the same corner of one 26 times, for 74 s.
 pub fn combs(s: &mut State) {
     let (place, at) = (s.hero.place, s.hero.at);
-    let blank = s.level().map_or(Vec::new(), slits);
+    let blank = s.level().map_or(Vec::new(), |l| [slits(l), slits(&l.own())].concat());
     let combed = s.found.combed.get_or_insert_with(|| (place, Vec::new()));
     if combed.0 != place {
         *combed = (place, Vec::new());
@@ -1903,10 +1911,12 @@ pub fn slits(level: &Level) -> Vec<Square> {
 }
 
 /// The places to look about from, but for those that it has `combed`: the parts that nobody has seen, then the columns. With all of that seen something lies
-/// on the stairs, or shuts them in.
+/// on the stairs, and a copy that passed took it for floor: then those that the hero itself has not seen.
 pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
     let left = |q: &Square| !combed.contains(q);
-    let mut all = [dark(level), slits(level), mids().collect()].into_iter();
+    let own = level.own();
+    let edges = [slits(level), dark(&own)].concat();
+    let mut all = [dark(level), edges, slits(&own), mids().collect()].into_iter();
     all.find_map(|some| {
         let some: Vec<Square> = some.into_iter().filter(left).collect();
         (!some.is_empty()).then_some(some)

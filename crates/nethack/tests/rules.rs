@@ -1019,6 +1019,40 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
     assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
 }
 
+/// The ground under a thing is told as floor. Copies had passed the stairs up of a Healer's maze, under what lay there, and with all of it known he went
+/// round its middle for 190 s.
+#[test]
+fn what_only_copies_saw_is_looked_at_once_all_is_known() {
+    // The symbol of a wall.
+    const WALL: u8 = 1;
+    let sees = |turn: i64, from: u8| {
+        let cells = (0..CELLS).map(Square::of_cell);
+        let seen = cells.filter(|q| (from..=74).contains(&q.x) && (2..=18).contains(&q.y));
+        let land = seen.map(|q| {
+            let edge = q.x == 2 || q.x == 74 || q.y == 2 || q.y == 18;
+            format!("[{},{},1]", q.cell(), if edge { WALL } else { FLOOR })
+        });
+        let land: Vec<String> = land.collect();
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+        view(turn, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")))
+    };
+    let mut hero = State::default();
+    hero.take(sees(5, 9));
+    let mut copy = hero.clone();
+    copy.take(sees(6, 2));
+    let looks = |s: &State| {
+        let all = past::unseen(s.level().expect("the level"), &[]);
+        all.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()
+    };
+    let near = vec![(8, 5), (8, 15)];
+    assert_eq!(looks(&hero), near);
+    assert_eq!(looks(&copy).len(), 8, "it has seen all of it itself");
+    Arc::make_mut(&mut hero.dungeon).recall(&copy.dungeon);
+    let level = hero.level().expect("the level");
+    assert_eq!(level.terrain(Square::new(5, 10)), Terrain::Floor);
+    assert_eq!(looks(&hero), near);
+}
+
 /// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
 #[test]
 fn stairs_that_are_none_are_told_of_no_more() {
@@ -4597,6 +4631,111 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
         s.pack.items.push(amulet.clone());
         assert_eq!(s.freer(), reads.then_some('r'), "{what}");
     }
+}
+
+/// A Ranger's ring of teleport control was cursed on the hand for 379 s, and the scroll that frees no more than what is worn does for that.
+#[test]
+fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let bound = Item {
+        worn: Worn::RIGHT_RING,
+        ..item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Cursed)
+    };
+    let scroll = Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![bound, scroll, item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    // Whether it is blessed only its name tells, and such a one spoils what lifts by its curse or may show a portal by one.
+    let uncursed = "an uncursed scroll of remove curse";
+    let mapped = |name: &str| Item {
+        name: name.to_owned(),
+        ..item(Kind::SCR_GOLD_DETECTION, 1, Bless::Uncursed)
+    };
+    for (spoils, held) in [
+        (true, item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed)),
+        (true, mapped("a scroll of gold detection")),
+        (false, mapped("an uncursed scroll of gold detection")),
+    ] {
+        s.pack.items.push(held);
+        let plain = std::mem::take(&mut s.pack.items[1].name);
+        assert_eq!((s.dreads_cure(), s.freer()), (spoils, (!spoils).then_some('r')));
+        s.pack.items[1].bless = Bless::Blessed;
+        assert_eq!(s.freer(), (!spoils).then_some('r'), "blessed");
+        (s.pack.items[1].bless, s.pack.items[1].name) = (Bless::Uncursed, uncursed.to_owned());
+        assert_eq!(s.freer(), Some('r'), "by its name");
+        s.pack.items[1].name = plain;
+        s.pack.items.pop();
+    }
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!((s.bodiless(), s.freer()), (false, None));
+    s.take(says(
+        5,
+        "You sit on the opulent throne.  You feel like you need some help.",
+    ));
+    assert!(s.hero.cursed_turn.is_some());
+}
+
+/// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
+#[test]
+fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {
+    const WALL: u8 = 1;
+    let refused = |other: Kind, spins: bool, shut: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (17..24).flat_map(|x| (8..13).map(move |y| (x, y)));
+        let land = land.map(|(x, y)| {
+            let ground = if shut && x == 22 { WALL } else { FLOOR };
+            format!("[{},{ground}]", Square::new(x, y).cell())
+        });
+        let land: Vec<String> = land.collect();
+        let up = Square::new(23, 10).cell();
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(
+                r#""whole":1,"hero":{hero},"land":[{}],"ways":[{{"i":{up},"up":1}}]"#,
+                land.join(",")
+            ),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("ogre king"),
+            name: "ogre king".to_owned(),
+            glyph: 'O',
+            at: Square::new(20, 12),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.pack.items = vec![
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+            Item {
+                letter: Some('a'),
+                worn: Worn::LEFT_RING,
+                ..item(other, 1, Bless::Uncursed)
+            },
+            Item {
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+            },
+        ];
+        if spins {
+            s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+        }
+        nethack::guard::refuse(&s, &Request::keys("Ra")).is_some()
+    };
+    let (acts, floats) = (Kind::RIN_FREE_ACTION, Kind::RIN_LEVITATION);
+    assert!(refused(acts, false, false) && !refused(acts, true, false));
+    assert!(refused(floats, false, false) && !refused(floats, true, false));
+    assert!(refused(floats, true, true), "its feet do not take it to the stairs");
 }
 
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
