@@ -1277,11 +1277,14 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
     let place = c.state.hero.place;
     // It eats and prays with no copies alone: a Valkyrie went with one that had looked for 1,989 turns, and was fainting as she had found the way.
     let least = c.state.hero.hunger.max(Hunger::Hungry);
+    // The map of some levels is known before anyone walks there, and grows by nothing that is found.
+    let shut = c.state.walled_off();
     for n in 0..100 {
-        let more = move |s: &State| s.mapped() > known + 8;
+        let more = move |s: &State| s.mapped() > known + 8 || shut && s.hero.place == place && !s.walled_off();
         match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
             Ok(()) => return Ok(Looked::Found),
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
+            Err(_) if shut && index % 8 == 6 => reveal(c).await?,
             Err(_) => brawl::unbars(c, index).await?,
         }
         let faints = c.state.hero.hunger > least || c.state.hero.hunger >= Hunger::Fainting;
@@ -1292,10 +1295,14 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
     Ok(Looked::Nothing(searched))
 }
 
+/// Whether it is a wand that shows hidden doors. Its name doesn't always tell that it is empty: a Healer's copies asked for one 508 times, and
+/// were refused.
+pub(super) fn shows(i: &crate::state::Item) -> bool {
+    i.kind == Kind::WAN_SECRET_DOOR_DETECTION && i.spe > 0
+}
+
 /// Zaps a wand that shows hidden doors, where it holds one.
-async fn reveal(c: &mut Game) -> Result<(), Halt> {
-    // Its name doesn't always tell that it is empty: a Healer's copies asked for one 508 times, and were refused.
-    let shows = |i: &crate::state::Item| i.kind == Kind::WAN_SECRET_DOOR_DETECTION && i.spe > 0;
+pub(super) async fn reveal(c: &mut Game) -> Result<(), Halt> {
     match c.state.pack.find(shows).and_then(|i| i.letter) {
         Some(l) => c.keys(format!("z{l}")).await,
         None => Ok(()),

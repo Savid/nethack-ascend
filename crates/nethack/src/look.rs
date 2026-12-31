@@ -988,7 +988,7 @@ impl State {
 
     /// A square to search from, drawn by how likely a turn there is to find a hidden way: every wall may hide a door, the more so
     /// the more unseen ground lies behind it, and a corridor that ends goes on. A turn finds what is beside it 1 time in 7.
-    fn hides(&self, searched: &[u8], draw: &mut impl FnMut(usize) -> usize) -> Option<Square> {
+    pub(crate) fn hides(&self, searched: &[u8], draw: &mut impl FnMut(usize) -> usize) -> Option<Square> {
         const END: f64 = 6.0;
         let level = self.level()?;
         let ways = Reach::new(level, self.hero.at, &self.way(&[]));
@@ -1005,9 +1005,11 @@ impl State {
                         let (dx, dy) = (x - i16::from(from.x), y - i16::from(from.y));
                         let behind = (1..=9i16).flat_map(|n| (-3..=3i16).map(move |w| (n, w)));
                         let blank = |(n, w): &(i16, i16)| unseen(x + dx * n + dy * w, y + dy * n + dx * w);
-                        // The map of a level that is the same in every game shows ground that no way leads to yet.
+                        // The map of a level that is the same in every game shows ground that no way leads to yet, stairs too. A
+                        // Wizard searched every wall about those of his third Quest level for 8,000 turns, but the one beside them.
                         let apart = Square::on_map(x + dx, y + dy);
-                        let apart = apart.is_some_and(|q| level.terrain(q) == Terrain::Floor && !open(q));
+                        let ground = |q| matches!(level.terrain(q), Terrain::Floor | Terrain::Stairs);
+                        let apart = apart.is_some_and(|q| ground(q) && !open(q));
                         if apart && self.ruleset.finds_gear {
                             1.0
                         } else if unseen(x + dx, y + dy) {

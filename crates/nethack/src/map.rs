@@ -1913,6 +1913,41 @@ mod tests {
         assert_eq!(level.up(), Some(up));
     }
 
+    /// Of the four walls about the stairs of the Wizard's third Quest level one has a hidden door, any of them.
+    #[test]
+    fn a_door_may_be_hidden_right_beside_the_stairs() {
+        let entry = Spot {
+            place: Place::new(Branch::Quest, 3),
+            at: Square::new(3, 17),
+        };
+        let mut level = Level::blank(entry, 18, "a level".to_owned());
+        let laid = published::fitting("Wiz-loca", entry.at, |_| None).swap_remove(0);
+        for i in 0..CELLS {
+            level.cells[i] = Cell::drawn(laid.terrain(Square::of_cell(i)));
+        }
+        let down = published::places(&[laid], "down")[0];
+        let beside = |dir| (down.step(dir, 1), down.step(dir, 2));
+        let of = |s: Option<Square>, is| s.is_some_and(|s| level.terrain(s) == is);
+        let sides = [Dir::H, Dir::L].map(beside);
+        let side = sides.iter().find(|s| of(s.0, Terrain::Wall) && of(s.1, Terrain::Floor));
+        let (Some(wall), Some(at)) = *side.expect("a wall beside the stairs") else {
+            panic!("off the map");
+        };
+        let mut s = crate::state::State {
+            ruleset: &crate::ruleset::NO_WISHSCUM,
+            ..Default::default()
+        };
+        (s.hero.place, s.hero.at) = (entry.place, at);
+        let mut dungeon = Dungeon::new("a dungeon".to_owned());
+        dungeon.enter(entry.place, 18);
+        dungeon.levels.insert(entry.place, Arc::new(level));
+        s.dungeon = Arc::new(dungeon);
+        // All the others have been searched for long.
+        let mut searched = vec![200; CELLS];
+        searched[wall.cell()] = 0;
+        assert!(s.hides(&searched, &mut |_| 0).is_some_and(|q| q.beside(wall)));
+    }
+
     /// A hero with the Amulet looked for the Castle's stairs up in all parts of its level, from the end where they never are, and fell through its trap
     /// doors ten times.
     #[test]
