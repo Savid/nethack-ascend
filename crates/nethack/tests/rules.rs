@@ -2096,6 +2096,89 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// A Ranger did the ritual and began ten lives in a row, 324 s, from the save after it, with no charge, no scroll and no way to the Amulet. The one from four
+/// seconds before had a charge, a teleport and a scroll. With something to teleport by the save after the ritual is as good as ever, and none goes back to
+/// before a wish.
+#[test]
+fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
+    let stood = |turn, invoked: bool, charges: i16, jumps: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, 20);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.reached.extend([Goal::Candelabrum, Goal::Book]);
+        let relics = [
+            Kind::BELL_OF_OPENING,
+            Kind::CANDELABRUM_OF_INVOCATION,
+            Kind::SPE_BOOK_OF_THE_DEAD,
+        ];
+        let charged = |kind, spe| Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend(relics.map(|k| charged(k, 7)));
+        s.pack.items.push(charged(Kind::WAN_POLYMORPH, charges));
+        s.pack.items.push(charged(Kind::WAN_TELEPORTATION, jumps));
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+            s.reached.extend([Goal::Square, Goal::Invocation]);
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Whether each of four lives in a row begins after the ritual, the first after the game that did the ritual.
+    let begins = |old: State, new: State| {
+        let (before, after) = (PointId(1), PointId(2));
+        let mut run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(new.clone(), 1, 1))]),
+            points: BTreeMap::from([(before, point(&old)), (after, point(&new))]),
+        };
+        let mut from = Vec::new();
+        for n in 1..=4 {
+            let to = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+            from.push(to == after);
+            let mut line = game(new.clone(), 1, 1);
+            line.origin = Origin::Restored { point: to, after: None };
+            line.born = run.now;
+            run.now += Duration::from_secs(60);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n + 1), line);
+        }
+        from
+    };
+    let old = stood(900, false, 1, 1);
+    assert_eq!(begins(old.clone(), stood(1000, true, 0, 0)), [false; 4], "nothing left");
+    assert_eq!(
+        begins(old.clone(), stood(1000, true, 3, 0)),
+        [true, true, false, false],
+        "bodies"
+    );
+    assert_eq!(begins(old.clone(), stood(1000, true, 0, 3)), [true; 4], "a teleport");
+    assert_eq!(
+        begins(stood(900, false, 0, 0), stood(1000, true, 0, 0)),
+        [true; 4],
+        "no older one has more"
+    );
+    let mut wished = stood(1000, true, 0, 0);
+    wished.hero.wishes = 1;
+    assert_eq!(begins(old, wished), [true; 4], "a wish between them");
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
