@@ -611,6 +611,13 @@ impl State {
                     }
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
+                Said::Plain(what) => {
+                    let mut all = self.pack.items.iter().filter(|i| i.name.contains(what));
+                    // Of two nobody tells which it was.
+                    if let (Some(one), None) = (all.next(), all.next()) {
+                        self.found.toneless.insert(one.id);
+                    }
+                }
                 // A blessed scroll gives it 4 at the least.
                 Said::Recharged => {
                     // Of several it is the one that was named: a Valkyrie with three filled one of them again and again, and each time another

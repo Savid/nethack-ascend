@@ -92,6 +92,8 @@ pub struct Record<'a> {
     lines: BTreeMap<i64, usize>,
     /// How many seats play on from it now.
     live: BTreeMap<PointId, usize>,
+    /// The games that Asmodeus ended.
+    unpaid: usize,
 }
 
 /// How good a point is, compared in order.
@@ -166,6 +168,7 @@ impl<'a> Record<'a> {
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
+            unpaid: 0,
         };
         let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
@@ -175,6 +178,7 @@ impl<'a> Record<'a> {
             {
                 *r.lines.entry(taken).or_default() += 1;
             }
+            r.unpaid += usize::from(matches!(&g.end, Some(End::Died(how)) if how.contains("Asmodeus")));
             let failed = g.end.as_ref().is_some_and(bad);
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
@@ -334,6 +338,19 @@ impl<'a> Record<'a> {
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
+    /// Whether its hero has nothing to pay Asmodeus with, who has ended some games for it, and a save of the same climb has. He lets by whoever has gold
+    /// (`minion.c` `demon_talk`), and a Samurai whose last piece was gone died of him 76 times in 174 s, five seconds up from a save with 208.
+    fn broke(&self, p: &State) -> bool {
+        const TIMES: usize = 3;
+        let below = |s: &State| {
+            let lair = s.dungeon.special("asmodeus").map_or(2, |his| his.level);
+            let climbs = s.pack.relics().amulet && s.in_branch(Branch::Gehennom);
+            climbs && s.hero.place.level >= lair && s.killed(Species::ASMODEUS).is_none()
+        };
+        let pays = |q: &State| q.amulet_at == p.amulet_at && below(q) && q.gold() > 0;
+        self.unpaid >= TIMES && p.gold() == 0 && below(p) && self.ready().any(|(_, q)| pays(&q.state))
+    }
+
     /// Whether line after line from its level comes to nothing.
     fn stuck(&self, s: &State) -> bool {
         let row = self.stuck.get(&(level(s), s.reached.len()));
@@ -398,7 +415,7 @@ impl<'a> Record<'a> {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };
             return Worth {
-                vain: Reverse(self.hopeless(p) || p.misses_him()),
+                vain: Reverse(self.hopeless(p) || p.misses_him() || self.broke(p)),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),

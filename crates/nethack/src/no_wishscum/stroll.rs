@@ -11,7 +11,7 @@ use crate::legs::planes::crossed;
 use crate::legs::{climb, sanctum};
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
-use crate::moves::{clear, heal};
+use crate::moves::clear;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -24,7 +24,7 @@ use crate::text::Conditions;
 /// The share of its HP under which copies go first again, with nothing to drink and with a potion that makes it whole.
 const FLOOR: i32 = 50;
 const DEEP: i32 = 20;
-/// The share under which it drinks that.
+/// The share under which it drinks what it holds.
 const LOW: i32 = 40;
 /// The turns of blows from all about it that it can take before it is down to that.
 const TURNS: f64 = 10.0;
@@ -180,7 +180,7 @@ impl State {
     }
 
     /// Whether it has a potion at hand that gives it all its own HP back.
-    fn renews(&self) -> bool {
+    pub fn renews(&self) -> bool {
         let whole = |i: &Item| i.kind == Kind::POT_FULL_HEALING && !i.cursed();
         self.hero.form.is_none() && self.pack.find(whole).is_some()
     }
@@ -235,12 +235,6 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     const VAIN: u16 = 20;
     if g.copy || g.state.view.prompt.is_some() || g.state.view.status.is_none() || !g.state.walks() {
         return Ok(false);
-    }
-    // Whoever is about: a Samurai fought on in sets of copies from 143 HP down to 26 of 250, a turn or two each, with five of these in his pack.
-    if g.state.hero.below(LOW) && g.state.renews() {
-        heal(g).await?;
-        tracing::info!(text = %g.state.progress().summary, "a drink on the way up");
-        return Ok(true);
     }
     if !g.state.strolls() {
         tracing::info!(bleeds = ?g.state.bleeds(), foes = %g.state.about(), text = %g.state.progress().summary, "copies go first");

@@ -161,7 +161,9 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
         }
     }
     // She came down by holes and jumps, and has seen few stairs.
-    look_about(g, "the stairs up", |s| s.level().and_then(Level::up).is_some()).await?;
+    if !shored(&g.state) {
+        look_about(g, "the stairs up", |s| s.level().and_then(Level::up).is_some()).await?;
+    }
     let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
     scout(g, n, "stairs up", |g, t| Box::pin(walk_up(g, t))).await?;
     Ok(())
@@ -1046,6 +1048,14 @@ fn spans(s: &State, to: Square) -> bool {
     let way = aloft(s, &boulders);
     let onward = |level: &Level| toward(level, s.hero.at, to, &way?).map(|_| ());
     s.level().and_then(onward).is_some()
+}
+
+/// Whether its feet take it nowhere on a level whose stairs up it has not seen, and that ring does. Who looks about never puts it on: a Barbarian
+/// stood behind the Castle's trap doors for 195 s with one in his pack.
+fn shored(s: &State) -> bool {
+    let any = Square::new(40, 10);
+    let unseen = s.level().is_some_and(|l| l.up().is_none());
+    s.ruleset.finds_gear && unseen && s.brink(any, 1).is_none() && spans(s, any)
 }
 
 /// One move to the stairs up, or up them, or in search of them.
