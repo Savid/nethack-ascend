@@ -232,6 +232,17 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
             }
+            // Walls of water let through who does not breathe, and wash what it reads blank. So it reads one of those that leave the level first.
+            Err(Halt::Stopped(Stop::NoWay(_))) if !g.copy && g.state.kept_dry() => {
+                let on = g.state.depth() + if aim == Aim::Up { -1 } else { 1 };
+                let last = g.state.dungeon.vibrating() == Some(place);
+                if !last && !g.state.keeps_leap() && Box::pin(jump::leap(g, on)).await? {
+                    return Err(Stop::Alone.into());
+                }
+                g.state.found.awash = Some(place);
+                g.state.found.foiled = None;
+                tracing::info!(blanks = g.state.blanks(), text = %g.state.progress().summary, "through walls of water");
+            }
             // Rock bars no xorn from stairs that it knows of, or out of a cell with nothing unseen about it, where it has nothing that digs and no
             // wings lead there. Nor where its digs came to nothing: a Wizard stood in one on the Wizard's Tower's first level for 200 s, whose
             // floor and walls no pick opens, with a cursed pick-axe in the pack and five charges.
@@ -337,7 +348,10 @@ async fn strike_up(g: &mut Game) -> Result<(), Halt> {
     let begun = g.state.hero.turn;
     while sunk(&g.state) && g.state.hero.turn < begun + TURNS {
         let (s, at, turn) = (&g.state, g.state.hero.at, g.state.hero.turn);
-        let dry = |q: Square| s.level().is_some_and(|l| l.terrain(q) == Terrain::Floor);
+        let dry = |q: Square| {
+            let ground = |l: &Level| matches!(l.terrain(q), Terrain::Floor | Terrain::Ice);
+            s.level().is_some_and(ground)
+        };
         let foe = |q: Square| s.monster_at(q).is_some_and(|m| !s.spare(m));
         // It sees who swims beside it, and nobody on the shore.
         let aims: Vec<(Dir, bool)> = at
@@ -365,8 +379,12 @@ async fn strike_up(g: &mut Game) -> Result<(), Halt> {
             if !sunk(&g.state) {
                 break;
             }
-            let empty = |m: &String| m.contains("attack nothing") || m.contains("attack the water");
-            if !g.state.view.messages.iter().any(empty) {
+            let says = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+            // One blow in three goes astray down there and tells nothing (`mkmaze.c` `water_friction`).
+            if says("turbulence affects") {
+                continue;
+            }
+            if !says("attack nothing") && !says("attack the water") {
                 held += 1;
             } else if dry {
                 free = free.or(Some(dir));
@@ -477,6 +495,25 @@ pub fn dry(i: &Item) -> bool {
 }
 
 impl State {
+    /// Whether nothing but walls of water shuts it off from a part of its level in Gehennom, which its body goes through, and it has not begun to.
+    pub fn kept_dry(&self) -> bool {
+        let Some(level) = self.level() else { return false };
+        let place = self.hero.place;
+        let may = self.ruleset.finds_gear && self.in_gehennom() && !self.pack.relics().amulet && self.breathless();
+        let way = self.way(&[]);
+        if !may || way.wet || self.found.awash == Some(place) || level.squares(Terrain::WaterWall).next().is_none() {
+            return false;
+        }
+        let reached = |wet| {
+            let reach = Reach::new(level, self.hero.at, &Way { wet, ..way });
+            level
+                .squares(Terrain::Floor)
+                .filter(|q| reach.cost(*q).is_some())
+                .count()
+        };
+        reached(true) > reached(false)
+    }
+
     /// Whether it leaps to a level below that it goes to.
     fn leaps_on(&self, depth: i16) -> bool {
         // It needs another body where it lands.

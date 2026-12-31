@@ -248,6 +248,9 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// The maze in Gehennom whose walls of water it goes through, as no dry way leads on.
+    #[serde(default)]
+    pub awash: Option<Place>,
     /// How it gets on to the stairs up of its level, with the Amulet.
     #[serde(default)]
     pub held: Option<climb::Held>,

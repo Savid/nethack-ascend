@@ -440,6 +440,61 @@ fn who_keeps_dry_goes_round_water() {
     assert!(!s.may_become("arch-lich") && !s.may_become("human") && s.may_become("xorn"));
 }
 
+/// A level of Gehennom's mazes all of floor, but for the squares that a wall of water stands on, with an arch-lich on it.
+fn lich_among(walls: impl Fn(Square) -> bool, at: Square) -> State {
+    let land: Vec<String> = (0..CELLS)
+        .map(|c| format!("[{c},{},1]", if walls(Square::of_cell(c)) { 48 } else { 19 }))
+        .collect();
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":12,"dep":38}}"#, at.x, at.y);
+    s.take(view(
+        1,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    s.hero.form = Some(Form::Lich);
+    (s.hero.hp, s.hero.hp_max) = (110, 110);
+    s
+}
+
+/// It has no other way on, and what the water washes blank it had better read first.
+#[test]
+fn an_arch_lich_goes_through_walls_of_water_where_no_dry_way_leads_on() {
+    let at = Square::new(78, 3);
+    let mut s = lich_among(|q| q.x == 77, at);
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed));
+    assert!(s.kept_dry() && !s.way(&[]).wet);
+    s.found.awash = Some(s.hero.place);
+    assert!(!s.kept_dry() && s.way(&[]).wet && s.way(&[]).dry);
+    let level = s.level().expect("a level");
+    let path = route(level, at, Square::new(75, 3), &s.way(&[])).expect("a way");
+    assert_eq!(path.len(), 3);
+    // A body that breathes drowns in there, and hurt it waits.
+    s.hero.form = None;
+    assert!(!s.way(&[]).wet);
+    (s.hero.form, s.hero.hp) = (Some(Form::Lich), 40);
+    assert!(!s.way(&[]).wet);
+    // Round the end of a wall it stays dry.
+    let open = lich_among(|q| q.x == 77 && q.y < 15, at);
+    assert!(!open.kept_dry());
+}
+
+/// Whoever stands about such a wall is not seen from in it: it strikes them and climbs out before it does anything else, and is saved elsewhere.
+#[test]
+fn an_arch_lich_in_one_wall_of_water_is_under_water() {
+    let at = Square::new(25, 13);
+    let mut s = lich_among(|q| q == at, at);
+    assert!(s.submerged());
+    s.hero.form = None;
+    assert!(!s.submerged());
+    // In a maze of them it is on its way.
+    let maze = lich_among(|q| q.x == 25, at);
+    assert!(!maze.submerged());
+}
+
 /// What nobody named tells itself by the words of who fumbles, and comes off again.
 #[test]
 fn a_hero_that_stumbles_knows_its_gloves() {

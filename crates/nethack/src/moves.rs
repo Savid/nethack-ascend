@@ -147,7 +147,13 @@ impl State {
         let last = self.in_gehennom() && self.dungeon.vibrating() == Some(self.hero.place) && !self.invoked();
         // In one of those already there is no other way out.
         let whole = !self.hero.below(50) || self.underfoot() == Terrain::WaterWall;
-        last && whole && self.breathless() && self.pack.relics().book && !self.soaks()
+        whole && self.breathless() && (last && self.pack.relics().book && !self.soaks() || self.awash())
+    }
+
+    /// Whether it goes through the walls of water of a maze before that, whatever they wash blank, as no dry way on was found there. An arch-lich
+    /// without the Book stood outside the last wall of one, whole and alone, for 270 s.
+    fn awash(&self) -> bool {
+        self.in_gehennom() && self.found.awash == Some(self.hero.place) && !self.pack.relics().amulet
     }
 
     /// Whether it goes through the Castle's moat as an arch-lich with the Amulet, on the bottom as a xorn does: it breathes as little (`trap.c` `drown`).
@@ -176,8 +182,17 @@ impl State {
 
     /// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
     pub fn submerged(&self) -> bool {
-        let deep = matches!(self.underfoot(), Terrain::Water | Terrain::Raised) && !self.hero.floats();
-        self.ruleset.finds_gear && deep && self.breathless() && !self.way(&[]).wet
+        let deep = match self.underfoot() {
+            Terrain::Water | Terrain::Raised => !self.hero.floats() && !self.way(&[]).wet,
+            // One such wall alone leads nowhere, and nobody who stands about it is seen from in there (`vision.c` `vision_recalc`). A Tourist as an
+            // arch-lich stood in one two squares from the vibrating square for 361 s, with three foes that he had no name for beside him.
+            Terrain::WaterWall => {
+                let through = self.burrows() && (self.pack.relics().amulet || self.invoked());
+                self.in_gehennom() && !through && self.level().is_some_and(|l| !l.watery())
+            }
+            _ => false,
+        };
+        self.ruleset.finds_gear && deep && self.breathless()
     }
 
     /// What its body crosses.
@@ -195,7 +210,7 @@ impl State {
                 || self.fords()
                 || watery && self.breathless(),
             // Water washes scrolls blank, and makes water of the potion that is kept for Orcus: the first time dilutes it, the second spoils it.
-            dry: self.climbs_gehennom(),
+            dry: self.climbs_gehennom() || self.awash(),
             bold: watery,
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
