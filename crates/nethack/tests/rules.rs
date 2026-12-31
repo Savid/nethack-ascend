@@ -2833,6 +2833,45 @@ fn the_last_charge_is_for_orcus_where_no_potion_is_left() {
     assert!(!s.keeps_for_town(), "without the ring");
 }
 
+/// The last good scroll of charging waits for the Plane of Earth, but not where a hero with no other body would be lost.
+#[test]
+fn the_last_scroll_of_charging_is_for_the_planes() {
+    let mut s = hall(19);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    (wand.letter, wand.spe) = (Some('w'), 0);
+    let mut scroll = item(Kind::SCR_CHARGING, 1, Bless::Blessed);
+    scroll.letter = Some('c');
+    s.pack.items.extend([wand, scroll]);
+    assert!(
+        s.keeps_scroll() && s.charger().is_none() && !s.charges(),
+        "with the ring"
+    );
+    assert_eq!(s.fills(), 1, "it is there all the same");
+    s.pack.items.last_mut().expect("the scroll").count = 2;
+    assert_eq!(s.charger(), Some('c'), "one of two");
+    s.pack.items.last_mut().expect("the scroll").count = 1;
+    let climbs = s.hero.place;
+    s.hero.place = Place::new(Branch::Planes, 1);
+    assert_eq!(s.charger(), Some('c'), "on the Planes");
+    s.hero.place = climbs;
+
+    s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    let line = s.clone();
+    assert!(s.keeps_scroll(), "without a body, but not lost yet");
+    for _ in 0..3 {
+        assert!(s.keeps_scroll());
+        s.holds_on(&line);
+    }
+    assert_eq!(s.charger(), Some('c'), "after three lives");
+    s.pack
+        .items
+        .iter_mut()
+        .for_each(|i| i.spe = i16::from(i.kind == Kind::WAN_POLYMORPH));
+    assert!(s.keeps_scroll(), "a charge is left");
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!s.keeps_scroll(), "on the way down");
+}
+
 /// Copies look for him above though the hero fell past his town, till he is dead or known to be elsewhere.
 #[test]
 fn orcus_may_be_above_a_hero_that_fell_past_his_town() {

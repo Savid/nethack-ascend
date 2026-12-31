@@ -6,10 +6,10 @@ use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Spot, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::vlad::DEEPEST;
-use crate::legs::{climb, stock};
+use crate::legs::{climb, planes, stock};
 use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
@@ -65,7 +65,8 @@ impl State {
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
-        (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
+        // Nor is a wand dust that the scroll it keeps is for.
+        (self.shifter().is_none() && calm && !self.charges() && !self.keeps_scroll() && due()).then_some(l)
     }
 
     /// Whether its armor comes off for a body that would burst it, or it gets nowhere with that on. A Ranger with the Bell took his cloak off
@@ -190,10 +191,28 @@ impl State {
         self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
     }
 
-    /// A scroll that charges a wand, or the card that does.
+    /// Whether the one good scroll of charging that it has left waits for the Plane of Earth. Of 6 heroes that came there with a charge 5 stood on the
+    /// Astral Plane, and of 18 with none 4. Till then it spends the charges that are in its wand and wears the ring. It reads the scroll sooner only where
+    /// it has no other body and would be lost: ill, on Medusa's level, shut in, or where three lives in a row ended.
+    pub fn keeps_scroll(&self) -> bool {
+        const SHUT_IN: u8 = 3;
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_branch(Branch::Planes);
+        if !climbs || self.fills() != 1 || self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_none() {
+            return false;
+        }
+        let bored = |(p, _, _, n): (Place, Square, i64, u8)| p == self.hero.place && n >= SHUT_IN;
+        let shut_in = self.found.bored.is_some_and(bored);
+        let lost = self.hero.is(ILL) || climb::by_medusa(self) || shut_in || climb::kills(self);
+        self.alters() || !lost
+    }
+
+    /// A scroll that charges a wand and is not [kept](State::keeps_scroll), or the card that does.
     pub fn charger(&self) -> Option<char> {
         if let Some(card) = self.card() {
             return Some(card);
+        }
+        if self.keeps_scroll() {
+            return None;
         }
         let blind = self.hero.is(Conditions::BLIND);
         let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
@@ -2988,6 +3007,8 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
 /// the Bell looked for the stairs of four levels for as long as the Quest had taken her.
 pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     const FEW: i16 = 1;
+    /// The charges that it has left on Earth, or fewer, as it reads the scroll that it kept for the Planes.
+    const EARTHLY: i16 = 3;
     let s = &g.state;
     let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
     let low = |kind: Kind, most: i16| {
@@ -3014,6 +3035,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
     // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
+        true if s.depth() == planes::EARTH && s.wand_refills() <= 3 => EARTHLY,
         true if s.depth() <= 1 => FEW,
         true if valley => 1,
         true => 0,

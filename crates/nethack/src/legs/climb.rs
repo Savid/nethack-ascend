@@ -668,6 +668,12 @@ pub fn beneath_medusa(s: &State) -> bool {
     may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
 }
 
+/// Whether three lives in a row ended on the level that it stands on, on its way up through Gehennom.
+pub fn kills(s: &State) -> bool {
+    let here = |h: &Held| h.place == s.hero.place && h.deadly;
+    s.found.held.as_ref().is_some_and(here)
+}
+
 /// Whether one that finds its gear stands on Medusa's own level with the Amulet.
 pub fn by_medusa(s: &State) -> bool {
     s.ruleset.finds_gear && s.pack.relics().amulet && s.dungeon.special("medusa") == Some(s.hero.place)
