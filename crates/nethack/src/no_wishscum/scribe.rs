@@ -2195,7 +2195,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     // Before the ritual its scrolls are the way there, and lift the curses that spoil it.
     let able = able && s.foes_in(1).count() < 2 && s.invoked();
-    if !able || s.found.piles >= PILES || !s.chooses() {
+    if !able || s.found.piles >= PILES || !s.chooses() && !s.stays() {
         return Ok(false);
     }
     if soak(g).await? {
