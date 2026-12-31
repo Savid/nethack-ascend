@@ -1658,7 +1658,8 @@ impl Level {
             };
             !ROOMS.holds(s) || band.contains(&s.x)
         };
-        !MAZE.holds(s) && self.place.branch != Branch::Planes
+        // Rooms reach further out: a Barbarian with the Amulet stood in the wall over one on Dlvl 11, one step from it, for 183 s.
+        !MAZE.holds(s) && self.place.branch == Branch::Gehennom
             || self.firm.contains(&(s.cell() as u16))
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
