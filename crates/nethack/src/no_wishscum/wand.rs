@@ -32,8 +32,8 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     if !g.state.pressed(3) {
         mend(g, 60).await?;
     }
-    // A wand that digs or teleports need not be wished for where a zap makes it, nor what keeps magic off.
-    if Box::pin(scribe::coat(g)).await? || scribe::rearm(g).await? {
+    // A wand that digs or teleports need not be wished for where a zap makes it, nor what keeps magic off, nor speed boots.
+    if Box::pin(scribe::coat(g)).await? || Box::pin(scribe::cobble(g)).await? || scribe::rearm(g).await? {
         return Ok(true);
     }
     match unlucky(g).await? {

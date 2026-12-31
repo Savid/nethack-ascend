@@ -298,6 +298,9 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
+    /// How often copies zapped a magic piece of its armor for speed boots.
+    #[serde(default)]
+    pub cobbled: u8,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,
