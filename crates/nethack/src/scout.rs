@@ -176,7 +176,7 @@ impl Trail {
             let bare = g.state.swore(Conduct::Nudist);
             let crowd = g.state.in_branch(Branch::Planes) || bare && g.state.invoked();
             let hurries = (g.state.ruleset.finds_gear || bare) && crowd && g.state.view.prompt.is_none();
-            let lines = g.state.scrawl(self.waits.into());
+            let lines = g.state.scrawl(g.state.own_lines(self.waits.into()));
             let named = !hurries && live::parted(g, self.waits.into()).await?;
             if named {
                 // It has its dice.

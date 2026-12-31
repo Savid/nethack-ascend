@@ -51,13 +51,29 @@ impl State {
         // potion broke on a hero as it wrote, was named "E-n ::::", and five seats of its race stood before a bag it never came
         // out of again.
         let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
-        let struck = self.pressed(1);
-        let lines: String = if self.ruleset.finds_gear && (struck || self.invoked()) {
-            quick(n, struck).map(line).collect()
+        let lines: String = if self.scrawls_quick() {
+            quick(n, self.pressed(1)).map(line).collect()
         } else {
             (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
         };
         self.written(&lines)
+    }
+
+    /// Whether it tells a number in the dust by a few short lines.
+    pub fn scrawls_quick(&self) -> bool {
+        self.ruleset.finds_gear && (self.pressed(1) || self.invoked())
+    }
+
+    /// The number that a copy writes in place of `n` in a life begun again from a save: its first line has as many letters as lives have begun there, up
+    /// to ten. With the same lines in each life the best copy was the same as well, and all that came after it: a Priest with nothing to slip on at a
+    /// naming died the same death 18 times, by the same water elemental.
+    pub fn own_lines(&self, n: usize) -> usize {
+        const TURN: usize = 10;
+        match usize::from(self.course.nth) {
+            0 => n,
+            nth if self.scrawls_quick() => nth % TURN + TURN * n,
+            _ => n,
+        }
     }
 
     /// The keys of one line of `n` letters, as many as fit on it, which takes one turn beside a foe: the hand stops after that, and the letters

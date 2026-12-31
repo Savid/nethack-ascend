@@ -551,6 +551,10 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     if parted(c, i).await? {
         return Ok(());
     }
+    // A few lines tell any number there, and one request holds them.
+    if c.state.scrawls_quick() && c.state.scrawl(1).is_some() {
+        return c.play(c.state.shifted(c.state.own_lines(i), r"\e")).await;
+    }
     let mut left = i;
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
@@ -562,7 +566,7 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
         left -= n;
         if c.state.fidgets() && c.state.scrawl(n).is_none() {
             // In the rock it can but wait, a turn for each.
-            dice::fidget(c, n % 211).await?;
+            dice::fidget(c, (n + 67 * usize::from(c.state.course.nth)) % 211).await?;
         } else {
             c.play(c.state.shifted(n, r"\e")).await?;
         }
