@@ -4328,10 +4328,9 @@ fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
     assert_eq!(wish(&s), Kind::WAN_POLYMORPH);
 }
 
-/// A pick-axe is no way down through Gehennom's mazes. A wand that digs is wished for behind the bodies, the ring that gives them and the way back up to the
-/// Quest, and one leap at the least, and before more of those.
+/// With a pick-axe a hero wishes for two leaps before a wand that digs, and with nothing to dig with for that wand first.
 #[test]
-fn a_hero_wishes_for_one_leap_then_for_a_wand_that_digs_and_then_for_more() {
+fn a_hero_with_a_pick_axe_wishes_for_its_leaps_before_a_wand_that_digs() {
     let mut s = State {
         ruleset: &NO_WISHSCUM,
         ..State::default()
@@ -4350,19 +4349,15 @@ fn a_hero_wishes_for_one_leap_then_for_a_wand_that_digs_and_then_for_more() {
     ];
     s.pack.items.push(one('d', Kind::RIN_POLYMORPH_CONTROL));
     let wish = |s: &State| s.next_wish().expect("a wish").kind;
-    assert!(s.lacks_bore());
     assert_eq!(wish(&s), Kind::RIN_POLYMORPH);
     s.pack.items.push(one('e', Kind::RIN_POLYMORPH));
     assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
-    // Paper that it can make a leap of is for that first.
-    s.pack.items.push(one('g', Kind::SCR_BLANK_PAPER));
-    assert!(!s.lacks_bore());
-    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
-    assert!(s.lacks_bore());
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed));
     assert_eq!(wish(&s), Kind::WAN_DIGGING);
-    s.pack.items.push(wand('f', Kind::WAN_DIGGING, 4));
-    assert!(!s.lacks_bore());
-    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+    s.pack
+        .items
+        .retain(|i| ![Kind::PICK_AXE, Kind::SCR_TELEPORTATION].contains(&i.kind));
+    assert_eq!(wish(&s), Kind::WAN_DIGGING);
 }
 
 #[test]
