@@ -18,7 +18,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, drink_letter, take_out};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{flee, jump, shape};
+use crate::no_wishscum::{flee, jump, loot, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
@@ -501,6 +501,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let (from, place, fills, begun) = (s.depth(), s.hero.place, s.fills(), g.clock.now());
+    let light = loot::light(s);
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
@@ -530,7 +531,9 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
                     if worth > 0 {
                         // A scroll of charging that burnt or was cursed on the way is eight bodies, and worth a level.
                         let lost = i64::from(fills.saturating_sub(s.fills()));
-                        return Verdict::Worth((worth - 100 * lost).max(1));
+                        // And its light armor is what it goes on in up there.
+                        let bared = shape::PIECE * (light - loot::light(s)).max(0);
+                        return Verdict::Worth((worth - 100 * lost - bared).max(1));
                     }
                     "up in a crowd"
                 }
@@ -561,7 +564,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         let wait = if barred { 10_000 } else { 40 };
         g.state.found.grounded = Some((place, g.state.hero.turn + wait));
     }
-    tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
+    let laid = light - loot::light(&g.state);
+    tracing::info!(went, light, laid, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
     Ok(went)
 }
 
