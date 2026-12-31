@@ -4491,6 +4491,61 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
     }
 }
 
+/// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
+#[test]
+fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {
+    const WALL: u8 = 1;
+    let refused = |other: Kind, spins: bool, shut: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (17..24).flat_map(|x| (8..13).map(move |y| (x, y)));
+        let land = land.map(|(x, y)| {
+            let ground = if shut && x == 22 { WALL } else { FLOOR };
+            format!("[{},{ground}]", Square::new(x, y).cell())
+        });
+        let land: Vec<String> = land.collect();
+        let up = Square::new(23, 10).cell();
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(
+                r#""whole":1,"hero":{hero},"land":[{}],"ways":[{{"i":{up},"up":1}}]"#,
+                land.join(",")
+            ),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("ogre king"),
+            name: "ogre king".to_owned(),
+            glyph: 'O',
+            at: Square::new(20, 12),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.pack.items = vec![
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+            Item {
+                letter: Some('a'),
+                worn: Worn::LEFT_RING,
+                ..item(other, 1, Bless::Uncursed)
+            },
+            Item {
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+            },
+        ];
+        if spins {
+            s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+        }
+        nethack::guard::refuse(&s, &Request::keys("Ra")).is_some()
+    };
+    let (acts, floats) = (Kind::RIN_FREE_ACTION, Kind::RIN_LEVITATION);
+    assert!(refused(acts, false, false) && !refused(acts, true, false));
+    assert!(refused(floats, false, false) && !refused(floats, true, false));
+    assert!(refused(floats, true, true), "its feet do not take it to the stairs");
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
