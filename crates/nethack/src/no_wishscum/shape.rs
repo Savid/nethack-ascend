@@ -85,14 +85,7 @@ impl State {
 
     /// The same in any body: whether it has that ring, and nothing cursed keeps it off.
     pub fn has_say(&self) -> bool {
-        const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
-        let p = &self.pack;
-        // Nothing takes it past a cursed weapon for two hands, or a cursed ring beside a cursed weapon, but a scroll.
-        let bound = |hand| {
-            let both = p.wielded().is_some_and(|w| w.kind.two_handed());
-            both || p.items.iter().any(|i| i.worn.has(hand) && i.cursed())
-        };
-        p.ring(CONTROL) && (p.wearing(CONTROL) || !p.ring_hand().is_some_and(bound) || p.all().any(lifts))
+        self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
     }
 
     /// The body that it takes for this one. A ring of silver falls off whoever becomes a vampire (`polyself.c` `polymon`, `artifact.c`
