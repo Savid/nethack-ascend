@@ -213,12 +213,34 @@ impl State {
         self.weapon_of(|i| !(by && i.iron()))
     }
 
+    /// Whether a lord of demons who takes gold to let it by may come to it, and is an enemy at once for what this is: whoever wields Excalibur or
+    /// Demonbane he asks for none (`minion.c` `demon_talk`). A Samurai with 208 gold pieces died of Asmodeus 36 times. With no gold, or once one of
+    /// them strikes at it, that is no matter.
+    pub fn provokes(&self, i: &Item) -> bool {
+        // From the level below on, as he may stand where the stairs lead.
+        let near = |name: &str, first: u8, last: u8, lord: Species| {
+            let level = self.hero.place.level;
+            let there = match self.dungeon.special(name) {
+                Some(p) => (p.level..=p.level + 1).contains(&level),
+                None => (first..=last + 1).contains(&level),
+            };
+            there && self.killed(lord).is_none()
+        };
+        let sword = i.artifact == Some(Artifact::Excalibur) || i.name.contains("Demonbane");
+        let gold = || self.pack.sum(|i| i.kind == Kind::GOLD_PIECE) > 0;
+        let lords = [Species::ASMODEUS, Species::BAALZEBUB];
+        let due = || near("asmodeus", 2, 7, Species::ASMODEUS) || near("baalz", 6, 9, Species::BAALZEBUB);
+        let angry = || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords));
+        self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry()
+    }
+
     fn weapon_of(&self, may: impl Fn(&Item) -> bool) -> Option<&Item> {
         if self.martial() {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
-        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i);
+        let fit =
+            |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i) && !self.provokes(i);
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
             .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
@@ -1909,7 +1931,18 @@ impl State {
             .items
             .iter()
             .any(|o| o.id < i.id && o.kind == i.kind && o.look == i.look);
+        let climbs = self.pack.relics().amulet;
         match i.kind.class() {
+            // With its eyes covered it gets by Medusa on the way up. Heroes with a full pack threw that out first, and were stone 122 times.
+            Class::Tool if matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL) && !i.cursed() && self.passes_medusa() => 0,
+            // What it crosses her sea by, moves by and is whole again by.
+            Class::Ring if climbs && matches!(i.kind, Kind::RIN_LEVITATION | Kind::RIN_FREE_ACTION) && !twin => 0,
+            Class::Scroll
+                if climbs && matches!(i.kind, Kind::SCR_REMOVE_CURSE | Kind::SCR_TELEPORTATION) && !i.cursed() =>
+            {
+                0
+            }
+            Class::Potion if heals(i.kind) => 0,
             Class::Gem | Class::Other => 9,
             Class::Weapon | Class::Armor | Class::Spellbook => 8,
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
@@ -1935,6 +1968,15 @@ impl State {
             _ if twin => 2,
             _ => 0,
         }
+    }
+}
+
+impl State {
+    /// Whether Medusa may still be on its way up: she lives, and it is not above her level with the Amulet.
+    fn passes_medusa(&self) -> bool {
+        let level = self.dungeon.special("medusa").map_or(21, |p| p.level);
+        let behind = self.pack.relics().amulet && self.in_branch(Branch::Doom) && self.hero.place.level < level;
+        self.ruleset.finds_gear && self.killed(Species::MEDUSA).is_none() && !behind
     }
 }
 
@@ -2374,9 +2416,13 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
 pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     let s = &g.state;
     let welded = s.pack.items.iter().any(|i| i.cursed() && i.worn.has(Worn::WIELDED));
+    // A Samurai laid down all twelve of his wafers to be light enough for a stair, and starved three minutes on.
+    const MEALS: u32 = 2;
+    let snack = |i: &Item| i.kind.class() == Class::Food && i.kind.info().weight <= 10;
     let spare = |i: &&Item| {
         let held = i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) || welded && i.slot() == Some(Slot::Gloves);
         let used = match i.kind.class() {
+            Class::Food if snack(i) => i.count <= MEALS,
             Class::Coin => i.count < 2 * TOLL,
             Class::Amulet | Class::Ring => true,
             Class::Potion => i.cursed(),
@@ -2402,6 +2448,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
         let count = match i.count {
             1 => String::new(),
             n if i.kind == Kind::GOLD_PIECE => (n - TOLL).to_string(),
+            n if snack(i) => (n - MEALS).to_string(),
             _ if s.excess(i) > 0 => s.excess(i).to_string(),
             n => n.to_string(),
         };

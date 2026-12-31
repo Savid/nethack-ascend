@@ -157,6 +157,11 @@ impl Trail {
             && turn > self.before.hero.turn
             && let Some(worth) = toll(&self.before, &g.state).map(|(cost, paper)| -i64::from(left) - cost - paper)
         {
+            // In a crowd that nobody gets through the first moment was the best by that, for it had lost the fewest HP: a Valkyrie with 280 of them went
+            // on by a turn or two for each set. One that has the HP for it is as far on as it has killed.
+            const KILL: i64 = 5;
+            let kills = g.state.kills.len().saturating_sub(self.before.kills.len()) as i64;
+            let worth = worth + if self.before.sturdy() { KILL * kills } else { 0 };
             let ran = Ran {
                 worth,
                 steps: g.log().len(),

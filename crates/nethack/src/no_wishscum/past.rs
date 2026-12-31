@@ -717,6 +717,30 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Covers its eyes on the stairs that lead up to Medusa, where nothing else keeps it from her gaze, and bares them once she is behind it. Says whether it
+/// did either.
+async fn veils(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    let at_stairs = s.level().is_some_and(|l| l.ups().contains(&s.hero.at));
+    let beneath = at_stairs && climb::beneath_medusa(s);
+    let turn = s.hero.turn;
+    let dead = !s.minds_medusa();
+    let keys = match s.folded() {
+        Some(fold) if (dead || !beneath && !climb::by_medusa(s)) && !fold.cursed() => {
+            fold.letter.map(|l| s.pack.takes_off(l))
+        }
+        None if (beneath || climb::by_medusa(s)) && !s.faces_medusa() => s.fold().map(|l| format!("P{l}")),
+        _ => None,
+    };
+    let Some(keys) = keys.filter(|_| hands) else {
+        return Ok(false);
+    };
+    g.keys(keys).await?;
+    tracing::info!(on = g.state.folded().is_some(), said = ?g.state.view.messages, text = %g.state.progress().summary, "what covers its eyes");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Up with the Amulet, through the rock where it can: nothing but the Wizard follows it there. Says whether there was anything to do.
 pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -735,7 +759,24 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         let place = s.hero.place;
         Arc::make_mut(&mut g.state.dungeon).knows_shore(place);
     }
+    // Asmodeus and Baalzebub ask for gold of who has no such sword in hand, and are gone for good with it.
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    if hands && s.pack.wielded().is_some_and(|w| !w.cursed() && s.provokes(w)) {
+        let other = s.weapon().and_then(|i| i.letter).unwrap_or('-');
+        g.keys(format!(r"w{other}\e")).await?;
+        tracing::info!(%other, held = ?g.state.pack.wielded().map(|i| &i.name), text = %g.state.progress().summary, "a sword that lords of demons hate is put away");
+    }
     if climb::emerge(g).await? {
+        return Ok(true);
+    }
+    // Before its eyes are covered, and after that too: a Barbarian stood blindfolded beside her for 46 s with six charges.
+    if let Some(ray) = g.state.slays_medusa().filter(|_| !g.state.view.engulfed) {
+        g.keys(ray).await?;
+        tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
+        return Ok(true);
+    }
+    if veils(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -748,7 +789,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.unclad() && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
-    if loot::dine(g).await? || loot::warded(g).await? {
+    if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
     // Before the scrolls of charging: on the cursed paper that he had a Caveman wrote two of those, which empty a wand, and had no ink left.
@@ -768,6 +809,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
     if below && sanctum::blink(g).await? {
+        return Ok(true);
+    }
+    if below && Box::pin(sanctum::unshut(g)).await? {
         return Ok(true);
     }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? {
@@ -873,7 +917,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
     let spare = s.remakes() > 3 && s.fills() > 1;
-    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
+    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 || s.hopper().is_some();
+    let hops = hops && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
@@ -996,7 +1041,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(turns)).await?;
         return Ok(true);
     }
-    climb::peek(g).await?;
+    // From afar each copy has the whole way to the stairs before it, and a strong hero walks there first.
+    if !g.state.sturdy() || g.state.level().and_then(Level::up) == Some(g.state.hero.at) {
+        climb::peek(g).await?;
+    }
     if climb::through(g).await? {
         return Ok(true);
     }
@@ -1066,7 +1114,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             Ok(true)
         }
         Err(Halt::Stopped(_)) => Ok(false),
-        went => went.map(|()| g.state.hero.turn > turn),
+        // A stair takes a quick one no turn, and passed for nothing done: the bare climb then looked over the next level in copies.
+        went => went.map(|()| g.state.hero.turn > turn || g.state.hero.place != from.0),
     }
 }
 

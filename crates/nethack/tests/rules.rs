@@ -1645,6 +1645,31 @@ fn a_leap_leaves_gold_and_what_digs_behind_before_the_armor() {
     assert_eq!(first(&s, 60), Some(Kind::GOLD_PIECE), "the sword stays in hand");
 }
 
+/// Asmodeus took no gold of a Samurai with Excalibur in hand, and was the end of 36 of her lives.
+#[test]
+fn a_sword_that_demon_lords_hate_is_no_weapon_by_their_lairs() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Samurai;
+    let sword = Item {
+        artifact: Some(Artifact::Excalibur),
+        worn: Worn::WIELDED,
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let katana = item(Kind::KATANA, 1, Bless::Uncursed);
+    s.pack.items = vec![sword, katana, item(Kind::GOLD_PIECE, 208, Bless::Uncursed)];
+    let holds = |s: &State| s.weapon().map(|i| i.kind);
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    assert_eq!(holds(&s), Some(Kind::KATANA));
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "neither of them lives there");
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    s.pack.items.pop();
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "nothing to pay with");
+}
+
 /// A lich cursed a Priest's candles when all of his paper had gone into armor.
 #[test]
 fn armor_leaves_two_sheets_for_what_frees_a_relic() {
@@ -3309,14 +3334,18 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
     };
     let mut s = State::default();
     s.take(view(5, &format!(r#"{said},"inv":[{},{}]"#, named(1), bag(""))));
-    s.take(view(6, r#""less":[1]"#));
+    // Something else has its letter now, which would tell it from the others.
+    let dagger = Kind::DAGGER.0;
+    let other =
+        |n: u32| format!(r#"{{"n":{n}0,"let":"{n}","name":"a dagger","cls":")","kind":{dagger},"look":{dagger}}}"#);
+    s.take(view(6, &format!(r#""less":[1],"inv":[{}]"#, other(1))));
     // Both come back in one row, and the first is taken for what the thief had.
     s.take(view(7, &format!(r#""inv":[{},{}]"#, named(2), named(3))));
     assert_eq!(real(&s), [2]);
     s.take(view(8, &format!(r#""less":[2],"inv":[{}]"#, bag(&named(2)))));
     assert_eq!(real(&s), [3]);
     // One that comes back alone may be of plastic too: then the thief still has the real one.
-    s.take(view(9, r#""less":[3]"#));
+    s.take(view(9, &format!(r#""less":[3],"inv":[{}]"#, other(3))));
     s.take(view(10, &format!(r#""inv":[{}]"#, named(4))));
     assert_eq!(real(&s), [4]);
     s.take(view(
@@ -3324,6 +3353,15 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
         &format!(r#""less":[4],"inv":[{}]"#, bag(&[named(2), named(4)].join(","))),
     ));
     assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    // With its letter free the real one comes back under that, and what comes under another is of plastic.
+    let mut s = State::default();
+    s.take(view(5, &format!(r#"{said},"inv":[{}]"#, named(1))));
+    s.take(view(6, r#""less":[1]"#));
+    s.take(view(7, &format!(r#""inv":[{}]"#, named(2))));
+    assert!(real(&s).is_empty() && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    let back = named(3).replace(r#""let":"3""#, r#""let":"1""#);
+    s.take(view(8, &format!(r#""inv":[{back}]"#)));
+    assert_eq!(real(&s), [1]);
 }
 
 /// Heroes carried gloves, shields and cloaks to the Castle beside bare hands, for nobody had told them what those were.
@@ -3557,6 +3595,127 @@ fn no_iron_strikes_a_pudding() {
     assert!(s.leaves_pudding(there));
     s.hero.form = Some(Form::Vampire);
     assert!(!s.leaves_pudding(there));
+}
+
+/// A Valkyrie of 280 HP and AC -35 stood on one square for 176 s, a turn or two for each set of copies, among what took two HP a turn from her.
+#[test]
+fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 5);
+    s.hero.at = Square::new(20, 8);
+    let sword = Item {
+        letter: Some('a'),
+        worn: Worn::WIELDED,
+        artifact: Some(Artifact::Excalibur),
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let foe = |name: &str, x: u8| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'X',
+        at: Square::new(x, 8),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    for (who, x, hp, ac, armed, walks) in [
+        ("silver dragon", 21, 280, -35, true, true),
+        // Not down where so many turns of its blows are too much, nor with bare skin.
+        ("silver dragon", 21, 150, -35, true, false),
+        ("silver dragon", 21, 280, 5, true, false),
+        ("silver dragon", 25, 150, -35, true, true),
+        ("Orcus", 21, 280, -35, true, true),
+        ("Orcus", 21, 180, -35, true, false),
+        ("cockatrice", 21, 280, -35, true, true),
+        ("cockatrice", 21, 280, -35, false, false),
+        ("master mind flayer", 22, 280, -35, true, false),
+        ("master mind flayer", 24, 280, -35, true, true),
+        ("Asmodeus", 22, 280, -35, true, false),
+        ("black dragon", 27, 280, -35, true, false),
+    ] {
+        (s.hero.hp, s.hero.hp_max, s.hero.ac) = (hp, 289, ac);
+        s.pack.items = vec![amulet.clone()];
+        s.pack.items.extend(armed.then(|| sword.clone()));
+        s.view.monsters = vec![foe(who, x)];
+        assert_eq!(s.strolls(), walks, "{who} at {x}, {hp} HP, AC {ac}");
+    }
+    // With a potion that makes it whole it goes on further down, and drinks on the way.
+    s.view.monsters = vec![foe("silver dragon", 21)];
+    s.pack.items.push(sword);
+    s.hero.hp = 110;
+    assert!(!s.strolls());
+    s.pack.items.push(Item {
+        letter: Some('p'),
+        ..item(Kind::POT_FULL_HEALING, 1, Bless::Blessed)
+    });
+    assert!(s.strolls());
+    s.view.monsters.clear();
+    assert!(s.strolls());
+    // Medusa's gaze is death to it, but with its eyes covered.
+    let fold = item(Kind::BLINDFOLD, 1, Bless::Uncursed);
+    s.pack.items.push(Item {
+        letter: Some('f'),
+        ..fold
+    });
+    assert!(!s.faces_medusa() && s.fold() == Some('f'));
+    s.hero.conditions = Conditions::BLIND;
+    assert!(s.faces_medusa() && s.strolls());
+    s.pack.items.remove(0);
+    assert!(!s.strolls());
+}
+
+/// A Samurai with the Amulet had thirteen scrolls of teleportation cursed at one stroke, and never read the blessed scroll that frees them.
+#[test]
+fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let hops = |n: u32| item(Kind::SCR_TELEPORTATION, n, Bless::Cursed);
+    let free = |bless: Bless| Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, bless)
+    };
+    let on = |kind: Kind| Item {
+        worn: Worn::LEFT_RING,
+        ..item(kind, 1, Bless::Cursed)
+    };
+    let gain = item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed);
+    let gold = item(Kind::SCR_GOLD_DETECTION, 1, Bless::Cursed);
+    for (what, held, reads) in [
+        ("many", vec![hops(13), free(Bless::Blessed)], true),
+        ("one", vec![hops(1), free(Bless::Blessed)], false),
+        (
+            "a scroll that frees what is worn alone",
+            vec![hops(13), free(Bless::Uncursed)],
+            false,
+        ),
+        ("a ring", vec![on(Kind::RIN_FREE_ACTION), free(Bless::Blessed)], true),
+        (
+            "a ring that a curse does no harm",
+            vec![on(Kind::RIN_POLYMORPH_CONTROL), free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what lifts by its curse",
+            vec![hops(13), gain, free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what shows a portal by its curse",
+            vec![hops(13), gold, free(Bless::Blessed)],
+            false,
+        ),
+    ] {
+        s.pack.items = held;
+        assert_eq!(s.freer(), None, "{what}, with no Amulet");
+        s.pack.items.push(amulet.clone());
+        assert_eq!(s.freer(), reads.then_some('r'), "{what}");
+    }
 }
 
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
