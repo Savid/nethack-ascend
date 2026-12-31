@@ -3142,6 +3142,7 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
     // What he carries stops the spell whole.
     s.pack.items.push(Item {
         artifact: Some(Artifact::Quest),
+        name: "a credit card named the Platinum Yendorian Express Card".to_owned(),
         ..item(Kind::CREDIT_CARD, 1, Bless::Uncursed)
     });
     assert_eq!((s.frail(), s.tempers()), (0, false));
