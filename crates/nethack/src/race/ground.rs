@@ -126,6 +126,19 @@ struct Worth {
     turn: i64,
 }
 
+/// What the kinds are worth to a hero that finds its gear that it has read out of the world, each beside a floor of its Quest as 20 or a level of the
+/// climb as 10. A Healer went back to a save before her scroll of genocide, and minotaurs then ended 38 of her lines. In 25 of 278 games that still had
+/// them past Vlad's Tower they ended 2,380, and master liches 1,542 in 163.
+pub fn rid(s: &State) -> i64 {
+    let gone = |of: Species| i64::from(s.hero.genocided.contains(&of));
+    let minotaurs = match s.pack.relics().amulet {
+        false => 50,
+        true if s.in_gehennom() => 15,
+        true => 0,
+    };
+    minotaurs * gone(Species::MINOTAUR) + 15 * gone(Species::MASTER_LICH)
+}
+
 fn moment(s: &State) -> (Place, i64) {
     (s.hero.place, s.hero.turn)
 }
@@ -427,6 +440,7 @@ impl<'a> Record<'a> {
             } else {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };
+            let stock = stock + rid(p);
             return Worth {
                 vain: Reverse(self.hopeless(p) || p.misses_him()),
                 worn: Reverse(false),
