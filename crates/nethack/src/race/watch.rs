@@ -15,7 +15,8 @@ use crate::legs::book::DRUMMER;
 use crate::legs::climb;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
-use crate::map::TrapKind;
+use crate::map::route::Reach;
+use crate::map::{Level, TrapKind};
 use crate::push::gloves;
 use crate::rules::Offer;
 use crate::state::{Bless, Deed, Item, Prop, State};
@@ -836,6 +837,30 @@ impl State {
         let there = self.found.balked == BALKED && sanctum::inside(self);
         if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
             return Some("every copy of its way to the Amulet dies".to_owned());
+        }
+        // Without it no feet cross Medusa's sea on the way up, nor does a scroll there, and a Barbarian searched beside her stairs for 200 s.
+        let sea = self
+            .dungeon
+            .special("medusa")
+            .filter(|_| r.amulet && self.in_branch(Branch::Doom));
+        let ups = self.level().map(Level::ups).unwrap_or_default();
+        let over = || {
+            let way = self.way(&[]);
+            let reach = self.level().map(|l| Reach::new(l, h.at, &way));
+            ups.iter()
+                .any(|up| reach.as_ref().is_some_and(|r| r.cost(*up).is_some()))
+        };
+        let behind = sea.is_some_and(|hers| h.place.level > hers.level || h.place == hers && !over());
+        let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION;
+        let ferried = h.floats()
+            || self.alters()
+            || self.pack.charges(Kind::WAN_COLD) > 0
+            || self
+                .pack
+                .all()
+                .any(|i| ring(i) || i.kind == Kind::POT_LEVITATION || climb::lifts(i));
+        if self.ruleset.finds_gear && behind && h.form.is_none() && self.robbed.iter().any(ring) && !ferried {
+            return Some("robbed of its way over Medusa's sea".to_owned());
         }
         // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
         let bitten = h.lycanthrope && !self.pack.relics().amulet;
