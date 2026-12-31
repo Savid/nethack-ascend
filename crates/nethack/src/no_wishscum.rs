@@ -320,6 +320,9 @@ pub struct Notes {
     /// Valkyrie's copies came back with her helm, and the arch-lich that she was a turn later left it there.
     #[serde(skip)]
     pub undressed: i64,
+    /// The same of its speed boots alone.
+    #[serde(skip)]
+    pub unlaced: i64,
     /// Its zaps at old scrolls for its way to the Quest and back down.
     #[serde(default)]
     pub hauled: u8,
@@ -715,17 +718,17 @@ pub fn wish(s: &State) -> Option<Wish> {
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     // The last one waits for no zap.
     let boots = s.wants_boots() || last && s.unshod();
+    let below = s.invoked() && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let rises = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges();
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
+        // They serve it on all of the way up, and the potions for two levels. With one of those left the wish would else be for charges, of which it has some,
+        // but the ring that gives it bodies for none comes first. Cursed for its Luck they are as fast.
+        _ if below && bodies && s.wants_shoes() && !(rises && s.lacks_spin()) => BOOTS,
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
         // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
-        _ if s.invoked()
-            && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
-            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
-        {
-            RISES
-        }
+        _ if below && bodies && !rises => RISES,
         // Below 0 Luck all that is asked for blessed or uncursed comes cursed (`objnam.c` `readobjnam`): that takes charges out of a wand, and a
         // wand of polymorph, the ring and these scrolls do what they are for all the same.
         _ if s.luck() < 0 => match () {

@@ -988,6 +988,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
+    // Before it goes anywhere: they are for all of the way.
+    if Box::pin(loot::lace(g)).await? {
+        return Ok(true);
+    }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
     if below && sanctum::blink(g).await? {
