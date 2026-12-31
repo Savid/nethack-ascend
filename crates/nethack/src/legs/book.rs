@@ -193,9 +193,11 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     let mut sides = SIDES;
     sides.sort_by_key(near);
     let mut stood = 0;
+    // Those of the other side reach no further. On his own level they are tried all the same: a Ranger went back to the two above him, one of them out
+    // of reach and the other at the end of it, for 260 sets of copies.
+    let his = g.state.at_special("wizard1");
     for at in sides.concat() {
-        // Those of the other side reach no further.
-        if stood == 2 {
+        if stood == 2 && !his {
             break;
         }
         // Lava and walls lie about his tower, and rock is the way round them.
