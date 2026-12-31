@@ -1323,6 +1323,14 @@ impl Level {
             || self.place.branch == Branch::Gehennom && (4..=7).contains(&self.place.level) && at_edge() && wet()
     }
 
+    /// Whether it is a maze whose walls are of water: one cold maze in four of Gehennom's is (`hellfill.lua`).
+    pub fn watery(&self) -> bool {
+        /// The squares of such walls that are enough to tell. In the other cold mazes one stands here and there.
+        const WALLS: usize = 12;
+        let walls = self.squares(Terrain::WaterWall).count();
+        self.place.branch == Branch::Gehennom && walls >= WALLS && walls > self.squares(Terrain::Wall).count()
+    }
+
     /// The column to look about for the stairs up of a lair in Gehennom, by its own file (`juiblex.lua`, `asmodeus.lua`, `baalz.lua`, `orcus.lua`), which
     /// any player can read. All but Juiblex's lie turned over as often as not. The stairs down tell it, or what was seen of the lair, or else the end at
     /// which the hero came in: whoever falls into one, or rises into it through the floor, comes down where the stairs up are. In Orcus' town copies looked

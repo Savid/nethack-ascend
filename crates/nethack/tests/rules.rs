@@ -24,6 +24,7 @@ use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
+use nethack::race::ground::ahead;
 use nethack::race::watch::{Bare, Course};
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
@@ -367,6 +368,66 @@ fn holy_water_cures_a_chaotic_hero_too() {
         s.take(says(2, cured));
         assert!(!s.hero.lycanthrope, "{cured}");
     }
+}
+
+/// A Barbarian whose last potion for Orcus water spoiled was called back from the stairs up to the save that still held it, five times.
+#[test]
+fn a_potion_that_water_spoiled_calls_nobody_back() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 20);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    s.take(says(4, "You hear water falling on coins."));
+    let mut saved = s.clone();
+    saved.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(ahead(&saved, &s));
+    s.take(says(5, "Your potion of gain level dilutes."));
+    assert!(ahead(&saved, &s));
+    s.take(says(6, "Your potion of gain level dilutes further."));
+    assert!(!ahead(&saved, &s));
+    // One that got higher does so still.
+    saved.hero.place.level = 18;
+    assert!(ahead(&saved, &s));
+}
+
+/// A maze with walls of water: nobody goes through them who can go round, and no xorn is made where there is no rock.
+#[test]
+fn who_keeps_dry_goes_round_water() {
+    // The symbols of floor and of such a wall.
+    let drawn = |c: usize| {
+        let at = Square::of_cell(c);
+        if at.x == 40 && at.y < 16 { 48 } else { 19 }
+    };
+    let land: Vec<String> = (0..CELLS).map(|c| format!("[{c},{},1]", drawn(c))).collect();
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":38,"y":5,"dn":1,"dl":3,"dep":28}"#;
+    s.take(view(
+        1,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    let level = s.dungeon.level(Place::new(Branch::Gehennom, 3)).expect("a level");
+    let steps = |way: Way| route(level, Square::new(38, 5), Square::new(42, 5), &way).map(|p| p.len());
+    let wades = Way {
+        wet: true,
+        ..Way::default()
+    };
+    assert_eq!(steps(wades), Some(4));
+    assert!(steps(Way { dry: true, ..wades }).is_some_and(|n| n > 20));
+    s.hero.form = Some(Form::Xorn);
+    assert!(!s.in_watery_maze() && !s.swaps_body());
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(s.in_watery_maze() && s.swaps_body());
+    assert_eq!(climb::body(&s), Form::Vampire);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 3;
+    s.pack.items.push(wand);
+    assert_eq!(climb::body(&s), Form::Lich);
 }
 
 /// A cursed scroll of remove curse says the same as any, and lifts nothing. What the hero read before it tells nothing of this one.
