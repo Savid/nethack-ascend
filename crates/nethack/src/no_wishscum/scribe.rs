@@ -113,13 +113,6 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
     }
 
-    /// Those that no wand of polymorph is left to take: the eighth charge bursts each (`read.c` `recharge`). They are paper like any other.
-    fn beyond(&self) -> u32 {
-        const EACH: u32 = 7;
-        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH).count() as u32;
-        self.fills().saturating_sub(EACH * wands.max(1) + 1)
-    }
-
     /// How many scrolls of charging it has lost since `from`, past the Castle's wand: burnt, cursed, stolen or left behind. Each is eight bodies.
     /// What it read fills a wand, and what turned blank one zap makes anew.
     pub fn forfeits(&self, from: &State) -> i64 {
@@ -919,112 +912,61 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
-/// Makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph: a stack stays a stack, and what it does not read
-/// is paper to the next zap as before. On its way to the Castle it does so with a wand that it found, and [`loot::enchants`] keeps enough paper: of
-/// 217 heroes 63 had such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand it does so for the
-/// light armor that stays on through its changes: 46 heroes with the Candelabrum held four points of that in the middle, and of 15 who were
-/// given twenty points more after the ritual 12 came out of Gehennom, and six of the same 15 without. Its leaps come first: with two scrolls of
-/// teleportation or more at the Book 11 heroes of 11 came to the Amulet, and 18 of 39 with fewer. Says whether it did something.
+/// On its way to the Castle it makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph that it found: a stack stays a
+/// stack, and what it does not read is paper to the next zap as before. [`loot::enchants`] keeps enough of it: of 217 heroes 63 had such a wand at Dlvl
+/// 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand its paper and its charges are for bodies, for leaps and for what
+/// the ritual takes, and none is for points: of 80 heroes the 40 with three pieces of +3 came no further up with the Amulet than the 40 without. Says
+/// whether it did something.
 pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     /// It keeps ten on its way there, so with fewer there is little to read.
     const PAPER: u32 = 12;
     /// The pieces that gain two or three points each.
     const PIECES: usize = 3;
-    /// Zaps on its way to the Castle, and in all, and while it gears up with the Castle's wand.
-    const TRIES: [u8; 2] = [2, 4];
-    const GEARS: u8 = 12;
-    /// What it brings each piece to then: at five the next goes up in smoke four times in five.
-    const MOST: i16 = 5;
+    /// Zaps on its way to the Castle.
+    const TRIES: u8 = 2;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
     if Box::pin(coat(g)).await? || Box::pin(cobble(g)).await? {
         return Ok(true);
     }
+    if g.state.reached.contains(&Goal::Wand) {
+        return provide(g).await;
+    }
     let s = &g.state;
-    let armed = s.reached.contains(&Goal::Wand);
-    // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
-    let hardens = armed && s.tempers();
-    let gears = s.gears_up();
-    let short = |i: &Item| i.spe < if gears { MOST } else { 2 } || hardens && i.frail();
-    let gains = |i: &&Item| i.on() && i.slot().is_some() && short(i) && (!armed || loot::clings(i));
-    let plain = s.pack.items.iter().filter(gains).count();
+    let plain = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2;
+    let plain = s.pack.items.iter().filter(plain).count();
     // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
     let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
-    let tries = if gears { GEARS } else { TRIES[usize::from(armed)] };
-    let due = s.found.plated < tries && !known && !s.in_shop();
-    let fits = if gears { Form::hands } else { Form::dresses };
-    let whole = s.hero.form.map_or(!s.hero.polymorphed, fits);
-    let able = match armed {
-        // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
-        true => {
-            let relics = s.pack.relics();
-            if gears {
-                // What takes it up to the Quest and back comes first. The rest is for its armor, and one scroll that charges is enough beside that.
-                let way = !s.lacks_way().is_empty() && s.batch().is_some();
-                let calm = !s.pressed(2) && !s.in_shop();
-                let bound = s.sets_out() || s.in_branch(Branch::Quest);
-                let rich = s.affords() && s.shifter().is_some() && s.brews();
-                if let Some(kind) = s.lacks_kit()
-                    && !g.copy
-                    && whole
-                    && calm
-                    && bound
-                    && rich
-                    && !way
-                    && s.pile() > s.leap_sheets()
-                {
-                    return change(g, Item::sound, 1, kind).await;
-                }
-                // With four pieces at three points a charge is too much for a sheet or two.
-                const GOOD: i16 = 3;
-                const MANY: u32 = 3;
-                let good = |i: &&Item| i.on() && loot::clings(i) && i.spe >= GOOD;
-                let few = if s.pack.items.iter().filter(good).count() >= 4 {
-                    MANY
-                } else {
-                    1
-                };
-                let paper = s.pile() >= few + s.leap_sheets();
-                whole && rich && paper && plain > 0 && calm && bound && !way
-            } else {
-                let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
-                let spare =
-                    whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
-                // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
-                let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
-                spare && leaps && (s.sets_out() || s.in_gehennom())
-            }
-        }
-        false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
-    };
+    let due = s.found.plated < TRIES && !known && !s.in_shop();
+    let own = !s.hero.polymorphed && s.hero.form.is_none();
+    let able = own && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4);
     if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
-    if !armed {
-        // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
-        shape::sound(g).await?;
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
-            return Ok(false);
-        }
+    // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
+    shape::sound(g).await?;
+    if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
+        return Ok(false);
     }
-    // The way up to the Quest and down again comes before it too.
-    if armed && haul(g).await? {
-        return Ok(true);
-    }
-    // On its way there ten stay unread, and are paper as before.
+    // Ten stay unread, and are paper as before.
+    let n = g.state.pile();
+    change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
+}
+
+/// Makes the scrolls of its kit that it has yet to have before the Valley, one of one sheet each. Says whether it did something.
+async fn provide(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let kept = match armed {
-        true if gears => s.leap_sheets(),
-        true => s.withholds() + s.leap_sheets(),
-        false => 0,
-    };
-    let n = s.pile().saturating_sub(kept);
-    if armed && !gears && n < LEAST {
-        return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    // What takes it up to the Quest and back comes first.
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    let calm = !s.pressed(2) && !s.in_shop();
+    let bound = s.sets_out() || s.in_branch(Branch::Quest);
+    let rich = s.affords() && s.shifter().is_some() && s.brews();
+    let due = !g.copy && whole && calm && bound && rich && !way && s.pile() > s.leap_sheets();
+    match s.lacks_kit().filter(|_| due) {
+        Some(kind) => change(g, Item::sound, 1, kind).await,
+        None => Ok(false),
     }
-    // One of them becomes the scroll that confuses.
-    let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
-    change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
 }
 
 /// Makes a scroll that confuses for the reader of those of enchant armor, of one sheet that is for nothing else, or of one of three of those. Says
