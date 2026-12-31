@@ -262,9 +262,24 @@ impl State {
     /// Whether its last charge is for Orcus, as it has no potion to come over his town by: copies slay him from the stairs below as a dragon or a cockatrice.
     /// A Samurai spent four between Dlvl 47 and 43 and never left the stairs of the town in 18 lives. Only with the ring, which gives it its other bodies.
     pub fn keeps_for_town(&self) -> bool {
+        if self.keeps_for_planes() {
+            return true;
+        }
         let lacks = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 && !self.charges();
         let last = self.pack.charges(Kind::WAN_POLYMORPH) == 1 && self.morphs();
         self.pack.relics().amulet && lacks && last && climb::beneath_orcus(self) && !climb::in_town(self)
+    }
+
+    /// Whether its last charges are for the Planes: out of Gehennom the ring gives it its bodies, or it goes on in its own. Of 49 climbs that came to Earth 16
+    /// of 21 with a body in hand stood on the Astral Plane within six minutes, and four of 28 with none; and the levels above the Castle went by no
+    /// faster with charges in the wand than without. Medusa's sea takes wings, and the stairs below her a body of stone.
+    pub fn keeps_for_planes(&self) -> bool {
+        /// What those that came to the Astral Plane spent on the way over the others.
+        const BODIES: u32 = 3;
+        let climbs = self.pack.relics().amulet && self.in_branch(Branch::Doom) && self.depth() > 1;
+        let hers = climb::by_medusa(self) || climb::stares(self);
+        let few = (1..=BODIES).contains(&self.pack.charges(Kind::WAN_POLYMORPH));
+        climbs && few && !hers && self.morphs()
     }
 
     /// Whether a zap or the ring may make that of it here. Inside of the rock a xorn becomes nothing else with the Amulet, but a tengu, whose copies are at
