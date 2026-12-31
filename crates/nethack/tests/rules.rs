@@ -1028,6 +1028,39 @@ fn no_paper_goes_into_charges_that_no_wand_can_take() {
     assert_eq!(s.chargeable(), None);
 }
 
+/// Of three wands of polymorph one was filled again and again and another was counted, so that the full one burst in its copies and the third stayed
+/// empty.
+#[test]
+fn a_charge_counts_for_the_wand_that_was_named() {
+    let wand = |id: u32| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.pack.items = vec![wand(1), wand(2), wand(3)];
+    s.found.refills.insert(1, 5);
+    for turn in 5..12 {
+        s.view.prompt = Some("What do you want to charge? [bcd or ?*]".to_owned());
+        s.does(&Request::keys("c").json());
+        s.take(says(turn, "Your wand of polymorph glows blue for a moment."));
+    }
+    let counted = |s: &State| s.found.refills.iter().map(|(id, n)| (*id, *n)).collect::<Vec<_>>();
+    assert_eq!(counted(&s), [(1, 5), (2, 7)]);
+    let held: Vec<i16> = s.pack.items.iter().map(|i| i.spe).collect();
+    assert_eq!(held, [0, 4, 0]);
+    // The next goes to the third, which was never charged, and no wish for another wand is due till all are worn.
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), Some('d'));
+    assert!(!s.worn_wand());
+    // One with charges to lose waits for the empty one.
+    s.pack.items[2].spe = 3;
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), Some('b'));
+    s.found.refills.insert(3, 7);
+    assert!(s.worn_wand());
+    s.found.refills.insert(1, 7);
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), None);
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]

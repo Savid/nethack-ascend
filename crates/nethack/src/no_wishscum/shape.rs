@@ -168,7 +168,7 @@ impl State {
     /// Whether its wand of polymorph was charged so often that the next charge or the one after it is the last. No zap makes another
     /// of it (`zap.c` `poly_obj`), so that takes a wish.
     pub fn worn_wand(&self) -> bool {
-        self.wand_refills() >= 5 || self.found.sated
+        self.wand_refills() >= 5
     }
 
     fn wand_refills(&self) -> u8 {
@@ -189,19 +189,24 @@ impl State {
     /// The wand that it makes scrolls of charging for and that can take one: that of polymorph, or else an empty one that digs, on the way down, or that
     /// teleports, on the way up through Gehennom. The eighth charge bursts each of them (`read.c` `recharge`).
     pub fn chargeable(&self) -> Option<char> {
-        let of = |kind: Kind, most: i16| {
-            let wands = self.pack.items.iter().filter(|i| i.kind == kind && i.spe <= most);
-            let takes = wands.filter(|i| self.refilled(i) < BURSTS);
-            takes.min_by_key(|i| self.refilled(i)).and_then(|i| i.letter)
-        };
         let up = self.pack.relics().amulet;
         let picks = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
         let digs = self.reached.contains(&Goal::Wand) && !up && !picks;
         // One charge makes the scroll, and with fewer than two left none goes into that wand (`past.rs`).
         let hops = up && self.in_gehennom() && self.pack.charges(Kind::WAN_POLYMORPH) > 2;
-        let body = of(Kind::WAN_POLYMORPH, i16::MAX).filter(|_| !self.found.sated);
-        body.or_else(|| of(Kind::WAN_DIGGING, 0).filter(|_| digs))
-            .or_else(|| of(Kind::WAN_TELEPORTATION, 0).filter(|_| hops))
+        self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX)
+            .or_else(|| self.takes_charge(Kind::WAN_DIGGING, 0).filter(|_| digs))
+            .or_else(|| self.takes_charge(Kind::WAN_TELEPORTATION, 0).filter(|_| hops))
+    }
+
+    /// Of its wands of a kind with `most` charges or fewer the one that the next goes to: one that does not burst for certain, first of those that are as
+    /// good as empty, and then the one that was charged least often.
+    pub fn takes_charge(&self, kind: Kind, most: i16) -> Option<char> {
+        let wands = self.pack.items.iter().filter(|i| i.kind == kind && i.spe <= most);
+        let takes = wands.filter(|i| self.refilled(i) < BURSTS);
+        takes
+            .min_by_key(|i| (i.spe > 1, self.refilled(i)))
+            .and_then(|i| i.letter)
     }
 
     /// Whether the one charge it has left is the one that Vlad falls to, or makes scrolls of charging of its old ones. In the Quest it may
@@ -1251,11 +1256,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
             }
         });
         // It fills an empty wand before it wrests the last charge and is left with dust and three scrolls.
-        let wand = g
-            .state
-            .pack
-            .find(|i| i.kind == Kind::WAN_POLYMORPH)
-            .and_then(|i| i.letter);
+        let wand = g.state.takes_charge(Kind::WAN_POLYMORPH, 0);
         if let Some(l) = wand.filter(|_| lost) {
             charge(g, l).await?;
             if g.state.shifter().is_some() {
@@ -2553,7 +2554,6 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         let shifts = |i: &&Item| i.kind == Kind::WAN_POLYMORPH && burst && !cursed;
         if let Some(id) = g.state.pack.letter(wand).filter(shifts).map(|i| i.id) {
             g.state.found.refills.insert(id, BURSTS);
-            g.state.found.sated |= g.state.wand_refills() >= BURSTS;
         }
         g.state.found.unfilled = (!lived).then_some(turn);
         if card {
@@ -2679,12 +2679,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
     let low = |kind: Kind, most: i16| {
         // Of two wands the one that it charged less often, once both are as low.
-        let wands = || s.pack.items.iter().filter(|i| i.kind == kind);
-        let all = wands().all(|i| i.spe <= most);
-        wands()
-            .filter(|_| all)
-            .min_by_key(|i| s.refilled(i))
-            .and_then(|i| i.letter)
+        let all = s.pack.items.iter().all(|i| i.kind != kind || i.spe <= most);
+        s.takes_charge(kind, most).filter(|_| all)
     };
     const PAPER: u32 = 3;
     let calm = !g.copy && !s.pressed(1);
@@ -2730,7 +2726,6 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         wands.find(|i| more && i.spe == 0 && s.refilled(i) < 2)?.letter
     };
     let body = body.or_else(|| second().filter(|_| calm));
-    let body = body.filter(|_| !s.found.sated);
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
         None => Ok(()),
