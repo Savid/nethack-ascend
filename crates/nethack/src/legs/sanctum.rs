@@ -610,7 +610,9 @@ pub async fn blink(g: &mut Game) -> Result<bool, Halt> {
 /// through: teleport to the temple as an arch-lich, or get there on foot, and take it off the high priest. All or nothing, so the hero stands above
 /// till one of them did. Says whether it did.
 pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
-    const SETS: usize = 6;
+    /// Of 92 calls that came off 75 did so by the fourth set. A success took 30 seconds of the first sets and 130 of the fourth, and 400 of those from
+    /// there on, which had three fifths of all the time.
+    const SETS: usize = 4;
     const COPIES: usize = 64;
     /// How often a copy teleports, as long as what it does so by lasts.
     const BLINKS: usize = 6;
@@ -659,9 +661,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     };
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
-    // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
-    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
-    for n in 0..if jumps { 2 * SETS } else { SETS } {
+    for n in 0..SETS {
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
             Box::pin(async move {
