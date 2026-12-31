@@ -882,6 +882,45 @@ fn a_fed_hero_eats_a_ration_long_after_the_last() {
     }
 }
 
+/// From the Castle's wand on a hero wants three meals in its pack, as little lies about after that. What does not keep is none.
+#[test]
+fn a_hero_with_the_wand_wants_three_meals() {
+    let food = |kind: Kind, count: u32| Item {
+        id: 1,
+        letter: Some('f'),
+        kind,
+        look: String::new(),
+        count,
+        bless: Bless::Uncursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    for (wand, kind, count, lacks) in [
+        (true, Kind::FOOD_RATION, 2, true),
+        (true, Kind::FOOD_RATION, 3, false),
+        (true, Kind::EGG, 3, true),
+        (false, Kind::FOOD_RATION, 1, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        if wand {
+            s.reached.insert(nethack::kit::Goal::Wand);
+        }
+        s.pack.items = vec![food(kind, count)];
+        assert_eq!(s.lacks_meals(), lacks, "{wand} {count} {kind}");
+        assert!(!s.stocks_up(), "away from the Castle");
+    }
+}
+
 /// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
 /// that is closed first. An answer to a question goes to that question.
 #[test]

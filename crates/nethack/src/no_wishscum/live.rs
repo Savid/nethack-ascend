@@ -690,6 +690,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if first && wand::wish(g).await? {
         return Ok(());
     }
+    // Two in three of the soldiers that fell about it had a ration (`makemon.c` `m_initinv`), and a hero that faints on its way up is struck down by whatever is there.
+    if !g.copy && g.state.stocks_up() && loot::gather(g).await? {
+        return Ok(());
+    }
     // It leaves the army behind before it fights what comes to the chest.
     let leaves = g.state.grants() && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if leaves && jump::up(g).await? {

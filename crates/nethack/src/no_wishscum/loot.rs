@@ -277,7 +277,7 @@ impl State {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
                 match self.larder() {
                     // Whoever has nothing to eat takes a ration however much it carries.
-                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    n if light && self.hero.load <= Load::Burdened && (n < 2 || self.lacks_meals()) => 50,
                     _ if light && self.hero.load == Load::Free => 10,
                     _ => 0,
                 }
@@ -349,6 +349,22 @@ impl State {
         self.pack.sum(light)
     }
 
+    /// Whether it has the Castle's wand and few meals. From there on it goes some 7,000 turns to the first level again, and next to nothing that it can
+    /// eat lies on the way. With the Amulet it stops for none.
+    pub fn lacks_meals(&self) -> bool {
+        const MEALS: u32 = 3;
+        self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet && self.larder() < MEALS
+    }
+
+    /// Whether it goes for what the Castle's soldiers fell with before it leaves with the wand. Of 99 heroes that took the Amulet 58 had killed soldiers on
+    /// three squares or more within ten steps, and 86 came to the Amulet with no ration.
+    pub fn stocks_up(&self) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let able = self.hero.reaches_floor() && self.hero.form.is_none_or(Form::hands) && !self.hero.polymorphed;
+        let calm = !self.pressed(4) && !self.hero.below(40);
+        shown && able && calm && self.at_castle() && self.lacks_meals() && self.fallen().is_some()
+    }
+
     /// Where one fell that may have carried something. Its corpse lies on top of that, and the map shows no more: heroes walked past two in
     /// three of the bugles that officers dropped, past the pick-axes of dwarves, and starved beside dead soldiers, half of whom have rations
     /// (`makemon.c` `m_initinv`).
@@ -356,7 +372,7 @@ impl State {
         /// How far it goes for less than a bugle.
         const NEAR: u32 = 10;
         let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
-        if done && self.larder() > 0 {
+        if done && self.larder() > 0 && !(self.at_castle() && self.lacks_meals()) {
             return None;
         }
         let level = self.level()?;
