@@ -2617,7 +2617,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     };
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
-    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
+    // On the way up none is read into that wand: a Wizard's held eight charges at the Castle that he never used, and both of his wands of polymorph none.
+    let bores = !digs && !s.pack.relics().amulet && spare;
+    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
     let second = || {
