@@ -197,6 +197,7 @@ impl State {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        crate::map::Dungeon::treads(&mut self.dungeon, self.hero.place, self.hero.at);
         // One that it wrests is dust as it should be. The watch looks once a turn, and the next message had covered this one by then: heroes
         // who had just had their last wish were taken for robbed of it, and sent back.
         if self.view.messages.iter().any(|m| m.contains("turns to dust")) {

@@ -279,6 +279,7 @@ impl State {
             self.shown.met = Some(place);
             Arc::make_mut(&mut self.dungeon).met(place);
         }
+        crate::map::Dungeon::treads(&mut self.dungeon, self.hero.place, self.hero.at);
         self.count(row.t);
     }
 
