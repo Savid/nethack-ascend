@@ -43,7 +43,17 @@ impl State {
     /// Whether it goes on in its own body and changes shape only in an emergency, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
     /// wand of polymorph is a tool then, for old scrolls and idle things.
     pub fn stays(&self) -> bool {
-        self.ruleset.own_body && !self.found.lets
+        self.ruleset.own_body && !self.found.lets && !self.seeks_amulet()
+    }
+
+    /// Whether it is on its way from the ritual to the Amulet, which a hero of its own body goes in whatever body brings it there. In the Sanctum an
+    /// arch-lich alone teleports (`teleport.c` `noteleport_level`), and of 54,464 copies that went down there 6 lifted the Amulet, all of them among the
+    /// 22,285 that had teleported. A Valkyrie with three scrolls for that and five charges stood above it in her own body for 35 lives.
+    fn seeks_amulet(&self) -> bool {
+        let there = |p: Option<Place>| p == Some(self.hero.place);
+        self.invoked()
+            && !self.pack.relics().amulet
+            && (there(self.dungeon.vibrating()) || there(self.dungeon.bottom(Branch::Gehennom)))
     }
 
     /// The wand that changes it.
@@ -1056,16 +1066,6 @@ impl State {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let wand = self.shifter().is_some() || self.charges() || self.pack.items.iter().any(empty);
         self.stays() && self.has_say() && wand
-    }
-
-    /// Whether its copies may go to the altar of the Sanctum as an arch-lich, which teleports there where the level bars it to all others (`teleport.c`
-    /// `noteleport_level`). That is a place it does not come to otherwise: a Valkyrie with three such scrolls and five charges stood above it for 35 lives,
-    /// and of four that came there in no lich's body none had the Amulet.
-    pub fn leaps_as_lich(&self) -> bool {
-        let jumps = |i: &Item| {
-            i.kind == Kind::WAN_TELEPORTATION && i.spe > 0 || i.kind == Kind::SCR_TELEPORTATION && !i.cursed()
-        };
-        self.bears_change() && self.hero.form != Some(Form::Lich) && self.pack.items.iter().any(jumps)
     }
 
     /// Whether a zap can make a man of it again: it says so by the ring, and without that one zap in five does, whatever else it would become (`polyself.c`

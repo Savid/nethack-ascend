@@ -2541,7 +2541,10 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     // the next one takes with it what lies there (`dokick.c` `ship_object`): one wand by itself stays in two copies of three. A crowd
     // comes to it there that does not go away.
     let steps = temple && s.on_steps();
-    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && (steps || !s.pressed(3));
+    // One of its own body makes it as well: a Priest came to the ritual with seven charges, nine old wands and nothing to teleport by, and none of his 384
+    // copies came to the temple.
+    let says = s.chooses() || s.bears_change();
+    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && says && (steps || !s.pressed(3));
     let at = s.hero.at;
     let bare = s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16));
     // For one that is in a good body already even the last charge is well spent so.

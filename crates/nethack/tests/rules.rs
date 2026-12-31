@@ -5218,29 +5218,25 @@ fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
     assert!(own.reverts(), "beside the stairs");
 }
 
-/// In the Sanctum an arch-lich alone teleports, so its copies become one for that, if it holds what they teleport by.
+/// From the ritual to the Amulet it goes in whatever body brings it there, as the others do, and before and after that in its own.
 #[test]
-fn a_hero_of_its_own_body_leaps_to_the_altar_as_a_lich() {
-    let leaps = |ruleset, scroll: Bless, change: fn(&mut State)| {
-        let mut s = changer(ruleset);
-        s.pack.items.push(item(Kind::SCR_TELEPORTATION, 3, scroll));
-        change(&mut s);
-        s.leaps_as_lich()
-    };
-    assert!(leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, |_| {}));
-    assert!(
-        !leaps(&NO_WISHSCUM, Bless::Uncursed, |_| {}),
-        "the other rules never ask"
-    );
-    assert!(
-        !leaps(&NO_WISHSCUM_OWN, Bless::Cursed, |_| {}),
-        "that one leads off the level"
-    );
-    assert!(!leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, |s| s.hero.form = Some(Form::Lich)));
-    let ringless = |s: &mut State| s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
-    assert!(!leaps(&NO_WISHSCUM_OWN, Bless::Uncursed, ringless));
+fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
+    let mut s = changer(&NO_WISHSCUM_OWN);
+    (s.hero.hp, s.hero.hp_max) = (20, 100);
+    let place = Place::new(Branch::Gehennom, 20);
+    s.hero.place = place;
+    let mut dungeon = Dungeon::new("r".into());
+    dungeon.deepest(place);
+    s.dungeon = Arc::new(dungeon);
+    assert!(s.stays() && !s.chooses(), "before the ritual");
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(!s.stays() && s.chooses() && s.remakes() > 0 && !s.perishes());
+    let mut higher = s.clone();
+    higher.hero.place.level -= 1;
+    assert!(higher.stays(), "on another level");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(s.stays() && !s.chooses(), "with the Amulet");
 }
-
 /// It is itself again once it is calm, while a charge is left for the next time.
 #[test]
 fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {

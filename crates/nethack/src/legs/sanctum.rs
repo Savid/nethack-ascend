@@ -700,7 +700,12 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
-    let says = s.stays() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
+    let says = s.ruleset.own_body && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
+    // One of its own body goes up in its mail, which a worm's and a xorn's body burst.
+    let mailed = |s: &State| s.ruleset.own_body && s.pack.holds(Kind::GRAY_DRAGON_SCALE_MAIL);
+    let mail = mailed(s);
+    // Those of a life before count for a win and not for this set.
+    let jumped = s.found.crossed + s.found.strayed;
     let mut judge = |t: &Tried<Option<Step>>| {
         let s = &t.state;
         let lifts = matches!(t.out, Ok(Some(_))) || s.pack.relics().amulet || stock::asked(s);
@@ -711,7 +716,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             Ok(_) => "stands",
             Err(halt) => &format!("{halt:?}").chars().take(50).collect::<String>(),
         };
-        let jumps = s.found.crossed + s.found.strayed;
+        let jumps = (s.found.crossed + s.found.strayed).saturating_sub(jumped);
         let end = format!(
             "{end} jumps {} in {} {}",
             jumps.min(3),
@@ -736,15 +741,16 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         } else {
             0
         };
-        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light - ring)
+        Verdict::Worth(
+            i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light
+                - ring
+                - if mail && !mailed(s) { 200 } else { 0 },
+        )
     };
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
-    // In its own body nobody jumps there: the first set goes as it is, and those after it as an arch-lich, where it holds what that takes.
-    let lends = g.state.leaps_as_lich();
-    let covets = !g.state.stays() || g.state.hero.form == Some(Form::Lich) || lends;
-    let jumps = covets && (g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION));
+    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
     for n in 0..if jumps { 2 * SETS } else { SETS } {
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
@@ -753,9 +759,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 let holds = c.state.pack.holds(Kind::WAN_TELEPORTATION) || c.state.pack.holds(Kind::SCR_TELEPORTATION);
                 let rich = c.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
-                if lends && n > 0 {
-                    shape::freely(c, |c| Box::pin(shape::turn(c, Form::Lich))).await?;
-                } else if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
+                if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
                 }
                 // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
