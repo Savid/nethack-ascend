@@ -14,6 +14,7 @@ pub mod lake;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod proof;
 pub mod quest;
 pub mod ready;
 pub mod scribe;
@@ -360,6 +361,12 @@ pub struct Notes {
     /// How often it laid its paper down on its way to the Castle, to make scrolls of enchant armor of it.
     #[serde(default)]
     pub plated: u8,
+    /// How often it made a scroll that confuses to have its armor proof, or no copy had any of it so.
+    #[serde(default)]
+    pub tempers: u8,
+    /// Whether the scroll that confuses which it holds is for that, and not for a leap.
+    #[serde(default)]
+    pub dazing: bool,
     /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
     #[serde(default)]
     pub unread: i64,

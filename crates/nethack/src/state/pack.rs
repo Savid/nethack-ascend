@@ -183,7 +183,8 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && self.kind == Kind::SKELETON_KEY
     }
 
-    fn stops_magic(&self) -> bool {
+    /// Whether it keeps magic from whoever carries it.
+    pub fn stops_magic(&self) -> bool {
         // The Orb of Detection does, and the Orb of Fate does not.
         let orb = || self.kind == Kind::CRYSTAL_BALL && self.name.contains("Detection");
         self.guards() && (matches!(self.kind, Kind::MIRROR | Kind::CREDIT_CARD) || orb())
