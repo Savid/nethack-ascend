@@ -353,7 +353,10 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
     let s = &g.state;
     let calm = !s.pressed(2) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
-    if s.in_gehennom() && s.leaps_yet() && calm && !g.copy && s.chooses() {
+    // With a cursed one of polymorph on the other hand each of the two takes the other off.
+    let mut rings = s.pack.items.iter().filter(|i| i.kind == Kind::RIN_POLYMORPH);
+    let bound = rings.any(|i| i.on() && i.cursed());
+    if s.in_gehennom() && s.leaps_yet() && calm && !g.copy && s.chooses() && !bound {
         for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL] {
             match put_on(g, kind).await {
                 Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
@@ -2905,7 +2908,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         low(Kind::WAN_POLYMORPH, 0).filter(|_| s.shifter().is_none() && s.charges())
     };
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
-    let spare = s.fills() > 1 && !s.pressed(3);
+    // Without the scroll that frees a relic there is no ritual, and all but one of these are the paper for it.
+    let cursed = s.jinxed() && !s.frees() && !s.invoked();
+    let spare = s.fills() > 1 && !s.pressed(3) && !cursed;
     // With a pick-axe it takes the third scroll: two are for bodies.
     let bores = !digs && spare || s.lacks_bore() && spare && s.fills() > 2;
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
@@ -2916,7 +2921,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         let more = spare && wands.clone().count() > 1;
         wands.find(|i| more && i.spe == 0 && s.refilled(i) < 2)?.letter
     };
-    let body = body.or_else(|| s.fledges().filter(|_| calm));
+    let body = body.or_else(|| s.fledges().filter(|_| calm && !cursed));
     let body = body.or_else(|| second().filter(|_| calm));
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
