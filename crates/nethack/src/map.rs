@@ -882,6 +882,16 @@ pub enum Terrain {
     Cloud,
 }
 
+impl Terrain {
+    /// Whether what keeps a xorn out there is rock, or a wall that it took the square for: not open floor, and not water.
+    pub fn firms(self) -> bool {
+        !matches!(
+            self,
+            Terrain::Floor | Terrain::Water | Terrain::WaterWall | Terrain::Raised | Terrain::Lava
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Door {
     None,

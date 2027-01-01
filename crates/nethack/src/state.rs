@@ -72,7 +72,7 @@ pub struct State {
     /// The square that its last blow went to.
     #[serde(skip)]
     pub blow: Option<Square>,
-    /// Whether it is shut in on the Plane of Air by what an air elemental can do nothing to ([`planes::hems`](crate::legs::planes)).
+    /// Whether it is shut in on the Plane of Air or Fire by what an air elemental can do nothing to ([`planes::hems`](crate::legs::planes)).
     #[serde(skip)]
     pub hemmed: bool,
     /// Shared with the other seats of its dungeon until one learns something.

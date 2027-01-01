@@ -2751,6 +2751,22 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         }
         assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
     }
+    // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
+    let body = |turn: i64, hp: i32| {
+        let mut s = stood(plane(-3), turn, 11, 0);
+        s.hero.hp = hp;
+        s
+    };
+    let (came, shut) = (body(1300, 78), body(1380, 35));
+    assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
+    assert_eq!(begins(&shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    assert_eq!(after(2, &shut, &[&whole, &shut]), 2, "a long way back");
+    assert_eq!(begins(&shut, &[&valley, &worn, &shut]), 3, "no good one");
+    for lives in 3..5 {
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
+        assert_eq!(after(lives, &shut, &[&whole, &shut]), 1, "to Dlvl 10");
+    }
     // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
     let reels = |depth: i16, turn: i64| {
         let mut s = stood(plane(depth), turn, 120, 0);
@@ -2992,7 +3008,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
     };
     const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
     let race = race(&NO_WISHSCUM);
-    let begins = |end: End, wishes| {
+    let after = |end: End, wishes, secs| {
         let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
         let mut run = Archive {
             now: Duration::from_secs(600),
@@ -3010,7 +3026,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
                 after: None,
             };
             line.born = run.now;
-            run.now += Duration::from_secs(30);
+            run.now += Duration::from_secs(secs);
             line.ended = Some(run.now);
             line.end = Some(end.clone());
             run.games.insert(GameId(n), line);
@@ -3021,12 +3037,17 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
         }
         from
     };
+    let begins = |end: End, wishes| after(end, wishes, 30);
     let shut = || End::Restore("shut in for good".to_owned());
     let back = begins(shut(), 0);
     assert_eq!(back[3..], [1, 1], "{back:?}");
     assert!(!back[..3].contains(&1), "{back:?}");
     assert!(!begins(shut(), 1).contains(&1));
     assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+    // Stone comes again where it comes at once.
+    let stone = || End::Restore("turning to stone with no cure at hand".to_owned());
+    assert!(after(stone(), 0, 2).contains(&1));
+    assert!(!after(stone(), 0, 30).contains(&1));
 }
 
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
@@ -5133,7 +5154,9 @@ fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
     };
     assert_eq!(on(4, -2, true), Form::Dragon);
     assert_eq!(on(4, -2, false), Form::Air);
-    assert_eq!(on(3, -3, true), Form::Air, "on Fire");
+    assert_eq!(on(3, -3, true), Form::Dragon, "on Fire");
+    assert_eq!(on(3, -3, false), Form::Air);
+    assert_eq!(on(2, -4, true), Form::Air, "on Water");
 }
 
 /// A Samurai stood four looks long on one square of Air as a dragon, with somebody turned to dust in each, and his life was ended as one shut in.
@@ -5189,6 +5212,9 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     // A xorn with the Amulet goes through on purpose.
     maze.hero.form = Some(Form::Xorn);
     assert!(!maze.submerged());
+    let wades = |x| maze.way(&[]).wades(maze.level().expect("a level"), Square::new(x, 12));
+    assert!(wades(25), "its step into one takes an `m`");
+    assert!(!wades(24));
 }
 
 /// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.

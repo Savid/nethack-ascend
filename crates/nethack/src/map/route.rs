@@ -57,6 +57,13 @@ const TRAP: u32 = 8;
 const BAD_TRAP: u32 = 40;
 
 impl Way<'_> {
+    /// Whether it goes into water there, which takes an `m` before the step: nobody steps into water that it sees without one (`hack.c`
+    /// `swim_move_danger`).
+    pub fn wades(&self, level: &Level, to: Square) -> bool {
+        let wall = level.terrain(to) == Terrain::WaterWall;
+        self.wet && (wall || !self.floats && drowns(level.terrain(to)))
+    }
+
     /// What a trap on the way adds, `None` for one never stepped on.
     fn trap(&self, t: Trap) -> Option<u32> {
         if self.floats && t.kind.on_ground() {
