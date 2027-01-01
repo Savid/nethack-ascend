@@ -2759,7 +2759,8 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     };
     let (came, shut) = (body(1300, 78), body(1380, 35));
     assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
-    assert_eq!(after(2, &shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    assert_eq!(begins(&shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    assert_eq!(after(2, &shut, &[&whole, &shut]), 2, "a long way back");
     for lives in 3..5 {
         assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
         assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
