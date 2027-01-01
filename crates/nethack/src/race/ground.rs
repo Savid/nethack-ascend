@@ -510,8 +510,8 @@ impl<'a> Record<'a> {
     }
 
     /// Whether a point on the Plane of Air is left for any other, as lives from it have ended there again and again. In the crowd that shut a hero in other
-    /// dice change little: in 117 recorded games 22 of 294 first lives from such saves came past it, 4 of 123 second and third ones, and none of the 109
-    /// after them, in 355 s. Of the lives that came in by the portal once more one in four did.
+    /// dice change little: in 117 recorded games 22 of 300 first lives from such saves came past it, 5 of 131 second and third ones, and none of the 135
+    /// after them, in 370 s. Of the lives that came in by the portal once more one in four did.
     fn penned(&self, id: PointId, p: &State) -> bool {
         const LIVES: usize = 3;
         let ended = self.failed.get(&id).is_some_and(|n| *n >= LIVES);
