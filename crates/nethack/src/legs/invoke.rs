@@ -455,6 +455,7 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     let Some((l, blessed)) = scroll(&g.state).and_then(|i| Some((i.letter?, i.bless == Bless::Blessed))) else {
         return Ok(false);
     };
+    let read = scroll(&g.state).map(|i| i.id);
     let relic = |i: &Item| RELICS.contains(&i.kind);
     let bound = g
         .state
@@ -467,12 +468,12 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     g.keys(format!("r{l}")).await?;
     tracing::info!(blessed, said = ?g.state.view.messages, "lifted the curse of the relics");
     let spoiled = g.state.view.messages.iter().any(|m| m.contains("scroll disintegrates"));
-    // Those that lay with it are cursed as well.
-    g.state.pack.learn(|i| {
-        if spoiled && i.kind == Kind::SCR_REMOVE_CURSE && i.letter == Some(l) {
-            i.bless = Bless::Cursed;
-        }
-    });
+    // Those that lay with it are cursed as well, and so are those in older saves.
+    if let Some(id) = read.filter(|_| spoiled) {
+        let of = (id, g.state.hero.cursed_turn, true);
+        g.state.found.cures.push(of);
+        g.state.hears_cures(&[of]);
+    }
     // Nothing tells which of them it was: with one scroll for all of them it goes on.
     if !blessed && !spoiled {
         g.state.hero.cursed_turn = None;

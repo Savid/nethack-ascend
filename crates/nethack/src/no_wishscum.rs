@@ -218,6 +218,10 @@ pub struct Notes {
     /// The turn that its copies last tried on, with the Amulet, which of its rings come off again.
     #[serde(default)]
     pub tested: Option<i64>,
+    /// The stacks of scrolls of remove curse that its copies read, by their numbers, each with the turn of the last curse that it had heard of then, and
+    /// whether it was cursed itself.
+    #[serde(default)]
+    pub cures: Vec<(u32, Option<i64>, bool)>,
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,

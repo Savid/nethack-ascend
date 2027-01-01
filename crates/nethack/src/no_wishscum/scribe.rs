@@ -507,6 +507,39 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
+    /// The stacks of scrolls of remove curse of which nothing tells whether they are cursed, since something last cursed what it carries. In 62 recorded games
+    /// 27 of 123 that were read for the relics were: a Samurai read twelve such, and never did the ritual.
+    pub fn doubtful_cures(&self) -> Vec<(u32, char)> {
+        let told = |i: &Item| i.cursed() || i.name.contains("uncursed") || i.name.contains("blessed");
+        let when = self.hero.cursed_turn;
+        let known = |i: &Item| self.found.cures.iter().any(|(id, t, _)| *id == i.id && *t == when);
+        let all = self.pack.items.iter().filter(|i| i.kind == Kind::SCR_REMOVE_CURSE);
+        let all = all.filter(|i| self.reached.contains(&Goal::Wand) && !told(i) && !known(i));
+        all.filter_map(|i| Some((i.id, i.letter?))).collect()
+    }
+
+    /// Takes in what copies of any life found of the scrolls of remove curse that it holds. One is as it was found till something curses its pack again.
+    pub fn hears_cures(&mut self, told: &[(u32, Option<i64>, bool)]) {
+        let when = self.hero.cursed_turn;
+        for of in told.iter().filter(|(_, t, _)| *t == when) {
+            let held = self
+                .pack
+                .items
+                .iter()
+                .any(|i| i.id == of.0 && i.kind == Kind::SCR_REMOVE_CURSE);
+            if held && !self.found.cures.contains(of) {
+                self.found.cures.push(*of);
+            }
+        }
+        let cures = &self.found.cures;
+        let bad = |id: u32| cures.iter().any(|(i, t, bad)| *bad && *i == id && *t == when);
+        self.pack.learn(|i| {
+            if i.kind == Kind::SCR_REMOVE_CURSE && bad(i.id) {
+                i.bless = Bless::Cursed;
+            }
+        });
+    }
+
     /// Whether it has something to lift a curse with, or to make that of.
     pub fn may_lift(&self) -> bool {
         let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
@@ -650,7 +683,48 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !last || !shown || !reads || !s.jinxed() || !s.frees() || s.hero.below(35) {
         return Ok(false);
     }
+    try_cures(g).await?;
+    if !g.state.frees() {
+        return Ok(false);
+    }
     invoke::lift(g).await
+}
+
+/// Has copies read its scrolls of remove curse, a stack each, where nothing tells whether they are cursed: such a one frees nothing, and it needs another
+/// then. The hero reads none.
+pub async fn try_cures(g: &mut Game) -> Result<(), Halt> {
+    const EACH: usize = 4;
+    let s = &g.state;
+    let all = s.doubtful_cures();
+    let reads =
+        !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.form.is_none_or(Form::hands);
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || all.is_empty() || !reads || !shown {
+        return Ok(());
+    }
+    let stacks = all.clone();
+    let set = g.copies(EACH * all.len(), "a scroll that frees", move |i, c| {
+        let (_, letter) = stacks[i % stacks.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            frees(c, letter).await
+        })
+    });
+    let mut votes = vec![0i32; all.len()];
+    let judge = |t: &Tried<Option<bool>>| {
+        if let Ok(Some(sound)) = t.out {
+            votes[t.index % all.len()] += if sound { 1 } else { -1 };
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    tracing::info!(?votes, text = %g.state.progress().summary, "scrolls that free, tried");
+    // Where none lived to tell it is taken for sound, and not tried again.
+    let when = g.state.hero.cursed_turn;
+    let told: Vec<_> = all.iter().zip(&votes).map(|((id, _), n)| (*id, when, *n < 0)).collect();
+    g.state.hears_cures(&told);
+    Ok(())
 }
 
 impl State {
@@ -747,6 +821,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.proved = g.state.hero.cursed_turn;
         invoke::tell(g).await?;
     }
+    try_cures(g).await?;
     // At once: a Caveman set out with the scroll unread in four lines of six, and read it in none.
     let calm = !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if g.state.jinxed() && !g.state.invoked() && g.state.frees() && g.state.takes_bound() && calm && !g.copy {

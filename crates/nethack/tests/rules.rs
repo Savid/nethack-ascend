@@ -2833,8 +2833,48 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
     for lives in [3, 7, 20] {
         assert_eq!(ended(lives, curse, &[&washed, &cured, &later]), 2, "{lives} ends");
     }
+    // A life found the one scroll of that save cursed, which it was there already, and a Samurai went on counting his as good.
+    let scroll = cured.pack.items.iter_mut().find(|i| i.kind == Kind::SCR_REMOVE_CURSE);
+    scroll.expect("the scroll").id = 7;
+    let mut tried = washed.clone();
+    tried.found.cures = vec![(7, None, true)];
+    let mut sound = lit(12, 800);
+    sound.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert_eq!(ended(3, curse, &[&tried, &sound, &cured, &later]), 2);
     let dark = stood(16, 1100, &RELICS);
     assert_eq!(ended(3, Some("it lacks seven candles"), &[&dark, &washed]), 2);
+}
+
+/// A curse on the pack falls on the scrolls that lift one too, and nothing tells: copies read each stack once, and again after the next curse. What they
+/// found holds for the same stack in an older save, if nothing cursed the pack in between.
+#[test]
+fn a_scroll_that_lifts_a_curse_is_tried_after_each_curse_on_the_pack() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    for (id, name) in [
+        (7, "a scroll of remove curse"),
+        (8, "an uncursed scroll of remove curse"),
+    ] {
+        s.pack.items.push(Item {
+            id,
+            letter: Some('r'),
+            name: name.to_owned(),
+            ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+        });
+    }
+    assert_eq!(s.doubtful_cures(), [(7, 'r')]);
+    s.hears_cures(&[(7, None, false)]);
+    assert!(s.doubtful_cures().is_empty());
+    s.hero.cursed_turn = Some(900);
+    assert_eq!(s.doubtful_cures(), [(7, 'r')]);
+    s.pack.items.truncate(1);
+    s.hears_cures(&[(7, Some(800), true), (9, Some(900), true)]);
+    assert!(s.frees(), "another curse, another stack");
+    s.hears_cures(&[(7, Some(900), true)]);
+    assert!(!s.frees() && s.doubtful_cures().is_empty());
 }
 
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165

@@ -130,6 +130,8 @@ pub struct Record<'a> {
     lost_on_air: bool,
     /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
     out: bool,
+    /// What copies of any game found of the scrolls of remove curse ([`State::hears_cures`]).
+    cures: Vec<(u32, Option<i64>, bool)>,
 }
 
 /// How good a point is, compared in order.
@@ -206,6 +208,16 @@ fn comes_again(end: &End) -> bool {
     matches!(end, End::Restore(why) if ENDS.contains(&why.as_str()))
 }
 
+/// What copies of any game found of its scrolls of remove curse.
+fn cures(run: &Run) -> Vec<(u32, Option<i64>, bool)> {
+    let all: BTreeSet<_> = run
+        .games
+        .values()
+        .flat_map(|g| g.state.found.cures.iter().copied())
+        .collect();
+    all.into_iter().collect()
+}
+
 impl<'a> Record<'a> {
     pub fn of(run: &'a Run) -> Record<'a> {
         let mut r = Record {
@@ -241,6 +253,7 @@ impl<'a> Record<'a> {
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
             out: run.points.values().any(|p| lives(p) && p.state.came_out()),
+            cures: cures(run),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -578,7 +591,13 @@ impl<'a> Record<'a> {
             return false;
         }
         let ended = |what: &str| self.lacks.get(what).is_some_and(|all| all.len() >= ENDS);
-        let better = |has: fn(&State) -> bool| {
+        // A scroll that lay in an older save cursed already lifts nothing in a life from there either.
+        let frees = |s: &State| {
+            let bad = |id: u32| self.cures.contains(&(id, s.hero.cursed_turn, true));
+            let of = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed() && !bad(i.id);
+            s.pack.sum(of) > 0
+        };
+        let better = |has: &dyn Fn(&State) -> bool| {
             let older = |(id, point): (PointId, &Point<State>)| {
                 let q = &point.state;
                 let relics = q.pack.relics();
@@ -595,8 +614,8 @@ impl<'a> Record<'a> {
             };
             !has(p) && self.ready().any(older)
         };
-        ended("it lacks what lifts the curse of a relic") && better(State::frees)
-            || ended("it lacks seven candles") && better(State::candled)
+        ended("it lacks what lifts the curse of a relic") && better(&frees)
+            || ended("it lacks seven candles") && better(&State::candled)
     }
 
     /// Whether a point in Orcus' town or below it holds no potion that lifts its hero over it, and lives from such ones have come to nothing, where an older
@@ -919,6 +938,9 @@ impl<'a> Record<'a> {
             if told.contains(&state.hero.place) && state.level().is_some_and(|l| l.up().is_some()) {
                 state.found.walled = None;
             }
+        }
+        if state.ruleset.finds_gear {
+            state.hears_cures(&self.cures);
         }
         let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
         state.course.fruitless = Some((p.state.hero.place, row.copied().unwrap_or_default()));
