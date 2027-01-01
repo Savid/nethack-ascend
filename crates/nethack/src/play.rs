@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::copies::Fared;
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::{self, Refusal};
 use crate::legs::planes;
 use crate::legs::stock::asked;
@@ -16,7 +16,7 @@ use crate::no_wishscum::jump;
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
 use crate::proto::{Answer, Outcome, PRICE, Request, Unread};
-use crate::state::State;
+use crate::state::{Form, State, Worn};
 use crate::text::Conditions;
 
 pub struct Game {
@@ -47,6 +47,8 @@ pub struct Game {
     pub(crate) strayed: bool,
     /// The turn of its last steps, and how many times it played some on that.
     idle: (i64, u32),
+    /// What it stood as before its last steps, and how many times in a row it has asked since with nothing changed.
+    still: (Stands, u32),
     /// How many copies it has made since the call began.
     pub(crate) tries: AtomicU64,
 }
@@ -117,6 +119,30 @@ impl fmt::Display for Halt {
     }
 }
 
+/// The requests in a row that may change nothing in a copy: it looks about, opens lists and answers questions.
+const STILL: u32 = 40;
+
+/// What changes in a game by nearly all that anybody asks of it: the turn, where the hero is, and what it holds and wears. Each move of a fast one changes
+/// one of these, and so does each thing that goes into a bag within a turn.
+#[derive(Default, PartialEq, Eq)]
+struct Stands {
+    turn: i64,
+    at: Option<(Place, Square)>,
+    form: Option<Form>,
+    pack: Vec<(u32, u32, Worn)>,
+}
+
+impl Stands {
+    fn of(s: &State) -> Stands {
+        Stands {
+            turn: s.hero.turn,
+            at: Some((s.hero.place, s.hero.at)),
+            form: s.hero.form,
+            pack: s.pack.all().map(|i| (i.id, i.count, i.worn)).collect(),
+        }
+    }
+}
+
 impl Game {
     pub fn new(machine: Arc<dyn Machine>, clock: Arc<dyn Clock>, state: State) -> Game {
         Game {
@@ -135,6 +161,7 @@ impl Game {
             lifts: false,
             strayed: false,
             idle: (0, 0),
+            still: (Stands::default(), 0),
             tries: AtomicU64::new(0),
         }
     }
@@ -295,6 +322,14 @@ impl Game {
         if self.idle.1 > IDLE {
             self.idle.1 = 0;
             return Err(Stop::Stuck("the same turn".to_owned()).into());
+        }
+        // A copy that asks for what the game refuses does so till its set is over, as its leg takes one refusal for a way that is shut and asks for the
+        // next: those of a Priest in a vortex made 12,000 such requests on one turn. It has no more to show, and its leg isn't asked.
+        let stands = Stands::of(&self.state);
+        let again = if self.still.0 == stands { self.still.1 + 1 } else { 0 };
+        self.still = (stands, again);
+        if self.thrown && again > STILL {
+            return Err(Halt::Lost("nothing that the copy asks for changes anything".to_owned()));
         }
         self.hear();
         let replies = match self.machine.run(steps.clone()).await {

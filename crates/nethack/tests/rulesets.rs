@@ -1341,6 +1341,40 @@ fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
     }
 }
 
+/// Copies of a Priest who was swallowed asked for one step after the other that the game refused, 12,000 times, and the set waited for its last second. One
+/// that changes something now and then plays on, and so does the game itself.
+#[test]
+fn a_copy_that_changes_nothing_by_all_it_asks_is_over() {
+    async fn asks(c: &mut Game, rests: bool) -> Result<(), (usize, Halt)> {
+        for n in 1..200 {
+            let request = if rests && n % 30 == 0 {
+                Request::Rest { count: 20, near: None }
+            } else {
+                Request::Look
+            };
+            c.play(request).await.map_err(|halt| (n, halt))?;
+        }
+        Ok(())
+    }
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: Some(Arc::default()),
+        copy: false,
+    });
+    let mut g = Game::new(machine, Arc::new(Time::default()), State::default());
+    for rests in [false, true] {
+        let mut set = g.copies(1, "a test", move |_, c| {
+            Box::pin(async move { Ok(asks(c, rests).await) })
+        });
+        let tried = block_on(set.next()).expect("a copy");
+        match tried.out.expect("an answer") {
+            Ok(()) => assert!(rests),
+            Err((n, halt)) => assert!(!rests && n < 60 && matches!(halt, Halt::Lost(_)), "{n} {halt:?}"),
+        }
+    }
+    assert!(block_on(asks(&mut g, false)).is_ok(), "the game itself");
+}
+
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
 /// random, after five more questions.
 #[test]
