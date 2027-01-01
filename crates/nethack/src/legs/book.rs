@@ -217,7 +217,9 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         // Lava and walls lie about his tower, and rock is the way round them.
         // Two are for him.
         let spare = g.state.remakes() > 2 || g.state.charges();
-        if spare && g.state.chooses() {
+        // A whole arch-lich goes on foot where that leads there: a Rogue became a xorn for each square, and an arch-lich again once that had taken a blow.
+        let walks = g.state.hero.form == Some(Form::Lich) && !g.state.hero.below(40) && g.state.comes_to(at);
+        if spare && g.state.chooses() && !walks {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {
