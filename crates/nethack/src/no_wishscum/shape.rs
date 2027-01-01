@@ -1157,7 +1157,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         }
         _ => {
             stuck |= t.state.found.stuck;
-            waited += usize::from(t.out.is_ok() && !t.died());
+            waited += usize::from(t.state.found.bided && !t.died());
             asked |= t.state.found.asked;
             let end = format!("{:?} died {}", t.out, t.died());
             *ends.entry(end.chars().take(80).collect()).or_default() += 1;
@@ -1170,7 +1170,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                c.state.found.waits = turns;
+                (c.state.found.waits, c.state.found.bided) = (turns, false);
                 zap(c, form).await
             })
         });
@@ -1185,15 +1185,16 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
             place: g.state.hero.place,
             at: g.state.hero.at,
         });
-        // So many turns with no change: it is another ring.
+        // So many copies that wore it for 8 turns or more with no change: it is another ring. One whose armor or load kept the ring off wore none, and those
+        // that can't write have few dice of their own: a Rogue with a true one had eleven such sets in a row.
         const ENOUGH: usize = 128;
         /// The changes after which it is that ring for sure. A body with no hands gives its copies few dice of their own: a Samurai that sixty changes had
         /// come to took it for another ring then.
         const PROVED: u32 = 5;
-        if waited >= ENOUGH && !asked && g.state.found.molts < PROVED {
+        if waited >= ENOUGH && !asked && g.state.found.molts < PROVED && g.state.engraves() {
             let is = |i: &&Item| i.kind == Kind::RIN_POLYMORPH;
             if let Some(look) = g.state.pack.items.iter().find(is).map(Item::known_by) {
-                Arc::make_mut(&mut g.state.dungeon).looks.remove(&look);
+                Arc::make_mut(&mut g.state.dungeon).looks_not(look, Kind::RIN_POLYMORPH);
             }
             g.state.pack.learn(|i| {
                 if i.kind == Kind::RIN_POLYMORPH {
@@ -1263,6 +1264,7 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
     }
     asked = asked || c.answer(BECOMES, format!(r"{body}\r")).await?;
     c.state.found.asked = asked;
+    c.state.found.bided = !asked && c.state.hero.turn >= end;
     if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
         c.keys(r"\e").await?;
     }
@@ -1483,9 +1485,15 @@ impl State {
         self.found.greased.is_some_and(|t| self.hero.turn < t + 200)
     }
 
-    /// Whether a ring of polymorph just made something else of it.
-    pub fn molted(&self) -> bool {
-        self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH)
+    /// Whether a ring of polymorph just made something else of it. A zap asks the same (`zap.c` `zapyourself`), and so does a genetic engineer's touch
+    /// (`mhitm.c` `mon_poly`), a step or more before the answer. A Valkyrie took a worthless ring for this one, and her zaps with that on counted for
+    /// its work: five of them, and nothing told her any more that it was none.
+    pub fn molted(&mut self) -> bool {
+        const TOUCHED: &str = "subjected to a freakish metamorphosis";
+        let touched = self.view.messages.iter().any(|m| m.contains(TOUCHED));
+        let other = self.ruleset.finds_gear && (self.found.touched_up || self.zapped().is_some() || touched);
+        self.found.touched_up = other && self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
+        self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH) && !other
     }
 
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
@@ -2686,7 +2694,8 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     else {
         return Ok(Proof::Nothing);
     };
-    if !kind.is_unknown() && kind != Kind::RIN_POLYMORPH {
+    let other = !kind.is_unknown() && kind != Kind::RIN_POLYMORPH;
+    if other || c.state.dungeon.is_not(&look, Kind::RIN_POLYMORPH) {
         return Ok(Proof::Not(look));
     }
     // The hand for it.
@@ -2701,7 +2710,7 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     let end = c.state.hero.turn + WAITS;
     for _ in 0..WAITS {
         // A genetic engineer's touch does the same: a Samurai took a ring for this one with it beside her, and copies wore that in vain for two minutes.
-        let touched = c.state.foes_in(2).any(|m| m.is(&[Species::GENETIC_ENGINEER]));
+        let touched = c.state.found.touched_up || c.state.foes_in(2).any(|m| m.is(&[Species::GENETIC_ENGINEER]));
         is = is || c.answer(BECOMES, format!(r"{body}\r")).await? && !touched;
         if is || !on(c) || c.state.hero.turn >= end {
             break;

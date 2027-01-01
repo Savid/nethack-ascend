@@ -701,6 +701,53 @@ impl State {
     }
 }
 
+impl State {
+    /// The scrolls of remove curse that the last curse it heard of may have hit: the game tells of a curse, and not on what (`sit.c` `rndcurse`).
+    pub fn doubted(&self) -> Vec<char> {
+        let doubtful = |i: &&Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        let all = self.pack.items.iter().filter(doubtful).filter_map(|i| i.letter);
+        all.filter(|_| self.hero.cursed_turn > self.found.read).collect()
+    }
+}
+
+/// Has a copy read each of them once after each curse, which takes no turn: one that is cursed disintegrates and frees nothing (`read.c`
+/// `seffect_remove_curse`). A Caveman's four were cursed 14 s into his game, before he had the Candelabrum, and 89 of his 110 saves held them as sound:
+/// he read one on the way to the ritual 89 times in vain, and 26 lives that ended for want of a cure were followed by others from saves as bad.
+pub async fn doubt(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let reads =
+        !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.form.is_none_or(Form::hands);
+    let scrolls = s.doubted();
+    if g.copy || !shown || !reads || scrolls.is_empty() {
+        return Ok(());
+    }
+    g.state.found.read = g.state.hero.cursed_turn;
+    let all = scrolls.clone();
+    let set = g.copies(scrolls.len(), "what lifts a curse", move |i, c| {
+        let l = all[i];
+        Box::pin(async move {
+            c.copy = true;
+            Ok((l, frees(c, l).await?))
+        })
+    });
+    let mut cursed = Vec::new();
+    let judge = |t: &Tried<(char, Option<bool>)>| {
+        if let Ok((l, Some(false))) = t.out {
+            cursed.push(l);
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    g.state.pack.learn(|i| {
+        if i.letter.is_some_and(|l| cursed.contains(&l)) {
+            i.bless = Bless::Cursed;
+        }
+    });
+    tracing::info!(?scrolls, ?cursed, text = %g.state.progress().summary, "whether its scrolls of remove curse are cursed");
+    Ok(())
+}
+
 /// Reads it. Says whether it did.
 pub async fn free(g: &mut Game) -> Result<bool, Halt> {
     let shown = g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed;

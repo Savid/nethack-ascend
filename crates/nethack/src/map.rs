@@ -35,6 +35,9 @@ pub struct Dungeon {
     /// Those of them that the game itself named, or that a wish brought.
     #[serde(default)]
     sure: BTreeSet<String>,
+    /// What a look was taken for and is not.
+    #[serde(default)]
+    not: BTreeSet<(String, Kind)>,
 }
 
 /// The squares seen of the Wizard's Tower that take more than its outer walls, which are 82.
@@ -173,15 +176,33 @@ impl Dungeon {
         }
         self.looks.retain(|_, k| *k != kind);
         self.looks.insert(look.clone(), kind);
+        self.not.retain(|(l, _)| *l != look);
         self.sure.insert(look);
         let looks = &self.looks;
         self.sure.retain(|l| looks.contains_key(l));
     }
 
+    /// Takes in that a look is not of the kind it was taken for. Only the game itself says otherwise from then on: a Valkyrie's copies found out four times
+    /// that her ring was not one of polymorph, and each time the same copies had told her the look again a request later.
+    pub fn looks_not(&mut self, look: String, kind: Kind) {
+        if self.looks.get(&look) == Some(&kind) {
+            self.looks.remove(&look);
+        }
+        self.not.insert((look, kind));
+    }
+
+    /// Whether that was found out of a look.
+    pub fn is_not(&self, look: &str, kind: Kind) -> bool {
+        self.not.iter().any(|(l, k)| l == look && *k == kind)
+    }
+
     /// Takes in guesses at what looks are, and forgets those that can't be: in one game each kind looks one way (`o_init.c` `shuffle`). Of two looks for
     /// one kind the one that the game named is right, and where it named neither nobody knows which. Says of which kinds there were two.
     pub fn guesses(&mut self, guessed: Vec<(String, Kind)>) -> BTreeSet<Kind> {
-        let new = guessed.into_iter().filter(|(l, _)| !self.sure.contains(l));
+        let (sure, not) = (&self.sure, &self.not);
+        let new = guessed
+            .into_iter()
+            .filter(|guess| !sure.contains(&guess.0) && !not.contains(guess));
         self.looks.extend(new);
         let twice = self.twice();
         let sure = &self.sure;
@@ -205,7 +226,7 @@ impl Dungeon {
         for (look, kind) in &told.looks {
             if told.sure.contains(look) {
                 self.looks_so(look.clone(), *kind);
-            } else {
+            } else if !self.is_not(look, *kind) {
                 self.looks.entry(look.clone()).or_insert(*kind);
             }
         }
