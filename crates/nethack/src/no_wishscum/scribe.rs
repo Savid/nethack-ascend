@@ -1276,7 +1276,8 @@ pub async fn spares_wish(g: &mut Game) -> Result<bool, Halt> {
     if jump::tell(g).await? || knows(g).await? {
         return Ok(true);
     }
-    if !g.state.brews() || g.state.may_be_swamp() {
+    // A scroll takes some ten turns to write: a Healer with a xorn beside her came out of that with 15 of her 92 HP.
+    if !g.state.brews() || g.state.pressed(1) || g.state.may_be_swamp() {
         return Ok(false);
     }
     if jump::write(g).await? {
