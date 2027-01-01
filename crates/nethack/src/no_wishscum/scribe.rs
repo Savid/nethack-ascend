@@ -1259,7 +1259,8 @@ impl State {
         // One of them goes into the wand of wishing.
         let fills = self.fills().saturating_sub(u32::from(self.recharges()));
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH) + EACH_FILL * fills;
-        let able = self.shifter().is_some() && bodies >= n + LEFT;
+        let wand = self.shifter().is_some() || fills > 0 && self.takes_charge(Kind::WAN_POLYMORPH, 0).is_some();
+        let able = wand && bodies >= n + LEFT;
         let vain = self.found.flown.max(self.found.brewed) >= TRIES;
         let due = self.strands() && !self.bears_up() && self.pile() >= paper && able && !vain;
         lacks.first().copied().filter(|_| due)
@@ -1281,10 +1282,16 @@ pub async fn spares_wish(g: &mut Game) -> Result<bool, Halt> {
     if jump::write(g).await? {
         return Ok(true);
     }
-    match g.state.makes_leap() {
-        Some(kind) => change(g, Item::sound, 1, kind).await,
-        None => Ok(false),
+    let Some(kind) = g.state.makes_leap() else {
+        return Ok(false);
+    };
+    if g.state.shifter().is_none()
+        && let Some(wand) = g.state.takes_charge(Kind::WAN_POLYMORPH, 0)
+    {
+        shape::charge(g, wand).await?;
+        return Ok(g.state.shifter().is_some());
     }
+    change(g, Item::sound, 1, kind).await
 }
 
 /// Has copies read each scroll that it does not know, for one of the two that take it up. Says whether one is.
