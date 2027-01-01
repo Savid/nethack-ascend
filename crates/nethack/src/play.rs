@@ -119,8 +119,9 @@ impl fmt::Display for Halt {
     }
 }
 
-/// The requests in a row that may change nothing in a copy: it looks about, opens lists and answers questions.
-const STILL: u32 = 40;
+/// The requests in a row that may change nothing in a copy: it looks about, opens lists and answers questions. In a way through rock one that was played to
+/// its end made 34, each step that came to nothing with a look at the bare map.
+const STILL: u32 = 60;
 
 /// What changes in a game by nearly all that anybody asks of it: the turn, where the hero is, and what it holds and wears. Each move of a fast one changes
 /// one of these, and so does each thing that goes into a bag within a turn.

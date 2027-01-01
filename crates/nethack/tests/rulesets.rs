@@ -1372,7 +1372,7 @@ fn a_copy_that_changes_nothing_by_all_it_asks_is_over() {
         let tried = block_on(set.next()).expect("a copy");
         match tried.out.expect("an answer") {
             Ok(()) => assert!(rests),
-            Err((n, halt)) => assert!(!rests && n < 60 && matches!(halt, Halt::Lost(_)), "{n} {halt:?}"),
+            Err((n, halt)) => assert!(!rests && n < 80 && matches!(halt, Halt::Lost(_)), "{n} {halt:?}"),
         }
     }
     assert!(block_on(asks(&mut g, false)).is_ok(), "the game itself");
