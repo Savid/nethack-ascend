@@ -1326,17 +1326,18 @@ impl State {
     pub fn eats_ring(&self) -> Option<char> {
         let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
         let binds = |i: &Item| i.metal_ring() && i.on() && i.cursed() && !both.contains(&i.kind);
-        let able = self.hero.form == Some(Form::Xorn) && self.hero.hunger != Hunger::Satiated;
+        let eats = self.hero.form == Some(Form::Xorn);
         // What holds it up over water goes with the ring.
         let falls = drowns(self.underfoot());
         let ring = self.pack.items.iter().find(|i| binds(i));
-        ring.filter(|_| able && !falls && self.bodiless())
+        ring.filter(|_| eats && !falls && self.bodiless())
             .and_then(|i| i.letter)
     }
 }
 
 /// Eats the cursed ring that keeps the one of polymorph off its hand. What is cursed is rotten as well, which may blind it or lay it out for ten turns
-/// (`eat.c` `rottenfood`), so copies eat first. A Ranger went up as a xorn of 13 HP with such a ring on. Says whether it did something.
+/// (`eat.c` `rottenfood`), so copies eat first. They choke if it is one bite too many, which a satiated one seldom does by a ring. A Ranger went up as a
+/// xorn of 13 HP with such a ring on. Says whether it did something.
 pub async fn eat_ring(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let s = &g.state;

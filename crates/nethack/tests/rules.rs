@@ -4912,6 +4912,9 @@ fn a_xorn_eats_the_cursed_ring_that_keeps_its_hand() {
     };
     let (xorn, cursed) = (Some(Form::Xorn), Bless::Cursed);
     assert_eq!(hero("copper", cursed, xorn).eats_ring(), Some('r'));
+    let mut full = hero("iron", cursed, xorn);
+    full.hero.hunger = Hunger::Satiated;
+    assert_eq!(full.eats_ring(), Some('r'), "copies find out whether it chokes");
     assert_eq!(hero("jade", cursed, xorn).eats_ring(), None, "no metal");
     assert_eq!(hero("copper", cursed, Some(Form::Lich)).eats_ring(), None);
     assert_eq!(
