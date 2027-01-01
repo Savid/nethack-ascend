@@ -335,17 +335,35 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         .take(most)
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
-    // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
-    let wall = level.terrain(next) == Terrain::WaterWall;
-    let wades = cross.wet && (wall || !cross.floats && drowns(level.terrain(next)));
-    let keys = if wades { format!("m{}", dir.key()) } else { keys };
+    let keys = if cross.wades(level, next) {
+        format!("m{}", dir.key())
+    } else {
+        keys
+    };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
+    // Elsewhere the game marks the square of who is not seen, and the next step at it is a blow. Air and Water keep no marks (`mkmaze.c` `movebubbles`).
+    let told = |m: &String| m.contains("something there you can't see");
+    let markless = ["air", "water"].iter().any(|p| g.state.at_special(p));
+    if markless && g.state.ruleset.finds_gear && g.state.hero.form != Some(Form::Air) && g.state.view.prompt.is_none() {
+        let blow = g.state.view.messages.iter().any(told) && !g.state.gazes(dir);
+        if blow {
+            return lunge(g, dir, 2).await;
+        }
+    }
     tried_door(g, place, next);
     let s = &g.state;
     // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
     let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
-    let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    let shown = s.level().map(|l| l.terrain(next));
+    let bare = shown == Some(Terrain::Floor);
+    // Past the edge of NetHack's own map the rock lets no xorn through, and says nothing: one took four keys for each square along it, and 39 of 53 copies had
+    // made their last move six squares from the stairs. No reader stops this step for who is near, as it does those of a walk (`balks`).
+    let free = s.monster_at(next).is_none() && s.view.prompt.is_none() && !s.view.engulfed;
+    if still && free && cross.phases && s.ruleset.finds_gear && shown.is_some_and(Terrain::firms) {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+        return Ok(());
+    }
     // What lies in a doorway hides it, and nobody steps through one aslant: 487 copies of one game pushed so at a temple's on the Astral Plane.
     if still && dir.diagonal() && !cross.phases && s.monster_at(next).is_none() && s.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).refused(place, at, dir);
@@ -435,6 +453,12 @@ pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt>
         0
     };
     g.play(Request::Fight { direction, count, hp }).await
+}
+
+/// Blows in a direction where nobody is shown. A `fight` makes none there, as the reader refuses it, and a refused one leaves no trace: a copy asked for
+/// the same one again and again.
+pub async fn lunge(g: &mut Game, direction: Dir, count: usize) -> Result<(), Halt> {
+    g.keys(format!("F{}", direction.key()).repeat(count)).await
 }
 
 /// Takes steps, on through a trap, a portal or a cloud of gas, which the way crosses only where it must.
@@ -909,8 +933,12 @@ async fn sort_amulets(g: &mut Game) -> Result<(), Halt> {
 
 /// Wears these rings and no other, as far as they are held and curses allow.
 pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
+    // One hand of a hero that lives by the rings that give it bodies is for the one that says into what, and none is for free action: a Monk who had put
+    // on two others for a crossing had no body by his rings for the rest of his 172 s.
+    let s = &g.state;
+    let bodies = s.ruleset.finds_gear && !s.in_branch(Branch::Planes) && s.pack.gives_bodies();
     for &kind in wanted {
-        if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) {
+        if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) || bodies && kind == Kind::RIN_FREE_ACTION {
             continue;
         }
         // To read beside a monster costs more than the ring is worth.
@@ -941,6 +969,7 @@ pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
             .filter(|i| !i.cursed() && !wanted.iter().take_while(|k| **k != kind).any(|k| *k == i.kind))
             // Without it a hero who eats nothing starves.
             .filter(|i| g.state.fasts().is_none_or(|w| w.wish.kind != i.kind))
+            .filter(|i| !(bodies && i.kind == Kind::RIN_POLYMORPH_CONTROL))
             // The one on the hand of a cursed weapon stays.
             .filter(|i| !(gripped && i.worn.has(Worn::RIGHT_RING)))
             // Beside monsters the guard keeps this one on.

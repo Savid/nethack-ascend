@@ -539,13 +539,20 @@ pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
         return Ok(false);
     };
     if writes {
-        c.play(c.state.shifted(lines, r"\e")).await?;
-        return Ok(true);
+        return wrote(c, lines).await;
     }
     for _ in 0..lines % TURNS {
         c.keys("ms").await?;
     }
     Ok(true)
+}
+
+/// Writes so many letters in the dust. Says whether the game let it: in the rock nobody writes (`engrave.c` `u_can_engrave`), and what looks like a floor
+/// under a hero whose xorn's body gave out there is none. 192 copies of a Tourist in the Castle's wall had the same dice so, set after set, and not one
+/// was changed by its ring. There it waits for its dice.
+async fn wrote(c: &mut Game, n: usize) -> Result<bool, Halt> {
+    c.play(c.state.shifted(n, r"\e")).await?;
+    Ok(!c.state.view.messages.iter().any(|m| m.contains("can't write here")))
 }
 
 /// Gives a copy dice of its own.
@@ -569,8 +576,8 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
         if c.state.fidgets() && c.state.scrawl(n).is_none() {
             // In the rock it can but wait, a turn for each.
             dice::fidget(c, n % 211).await?;
-        } else {
-            c.play(c.state.shifted(n, r"\e")).await?;
+        } else if !wrote(c, n).await? {
+            c.play(Request::after(n as u16, r"\e")).await?;
         }
     }
     Ok(())

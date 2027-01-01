@@ -4,8 +4,8 @@
 
 title = "Unarmed, naked, vegan"
 says = """**Where it stands: solved, by version 0.18.2.** It won 1,000 of 1,000 games in a row on 27 December 2026, each in less than two minutes. \
-No version after that has played such a count yet. The newest release, 0.19.0, won all 100 of its games, half of them in 18 s and all but one in less than 45 s. \
-That one took 109 s: water had blanked the hero's scrolls before it was saved, and it began again from that save 15 times before it took an earlier one.
+No version after that has played such a count yet. The newest release, 0.20.0, won all 102 of its games, half of them in 17 s and all but two in less than 46 s. \
+Those two took 75 and 100 s. The slower one lost 15 lives on the two lowest floors of hell and on the last five levels.
 
 Copies and wishes are allowed as in any%, but the hero never strikes a blow with a weapon, never puts on armor and eats nothing that comes from an \
 animal. NetHack keeps count of all three itself, and a win counts only if its own log says that they were kept."""

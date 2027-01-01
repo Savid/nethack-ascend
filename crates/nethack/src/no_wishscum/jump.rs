@@ -265,13 +265,22 @@ impl State {
     /// What a tengu carries at no cost. Of a strength of 18 and some hundredths it counts the 18 alone, and in gauntlets of power it has 25
     /// (`hack.c` `weight_cap`, `attrib.c` `acurrstr`).
     fn carries_free(&self) -> u32 {
-        let ability = |name: &str| {
-            let (_, rest) = self.view.text.split_once(name)?;
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<u32>().ok()
-        };
-        let whole = 25 * (ability("St:").unwrap_or(16).min(25) + ability("Co:").unwrap_or(14)) + 50;
+        let whole = 25 * (self.ability("St:").unwrap_or(16).min(25) + self.ability("Co:").unwrap_or(14)) + 50;
         (whole * 300 / 1450).min(1000)
+    }
+
+    /// An ability as the status line shows it.
+    fn ability(&self, name: &str) -> Option<u32> {
+        let (_, rest) = self.view.text.split_once(name)?;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    }
+
+    /// Whether it has the power to teleport at will, and the strength: with less than 4 the game refuses it, and no turn goes by (`teleport.c` `dotele`). A
+    /// Tourist with 3 asked as a tengu in 166 sets of copies, for 151 s.
+    pub fn wills(&self) -> bool {
+        const LEAST: u32 = 4;
+        self.energy() >= WARP && self.ability("St:").is_none_or(|n| n >= LEAST)
     }
 
     /// The scroll of the pair that it lacks and can write.
@@ -395,6 +404,14 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// Whether the game asks to what level, as it does whoever has teleport control and reads a cursed scroll. Nothing has moved by then: three such scrolls
+    /// of a Valkyrie with that ring on passed for sound in all of her copies.
+    pub fn asks_level(&self) -> bool {
+        self.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS))
+    }
+}
+
 /// Sees in copies whether a scroll that it holds is cursed: no other leaves a level that nobody teleports on. Says whether one is.
 pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
     const FEW: usize = 8;
@@ -411,7 +428,7 @@ pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
             shifted(c, i).await?;
             match c.keys(format!("r{l}")).await {
                 Err(Halt::Refused(Refusal::Fishes)) => Ok(true),
-                read => read.map(|()| c.state.hero.place != from),
+                read => read.map(|()| c.state.hero.place != from || c.state.asks_level()),
             }
         })
     });
@@ -434,6 +451,23 @@ pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
         });
     } else if stays {
         g.state.found.plain.insert(id);
+    }
+    Ok(cursed)
+}
+
+/// The same of all such scrolls, for the jumps to the temple, once it knows of a curse on what it carries: the Wizard names none of the things that he
+/// curses. A cursed one leads off the level there, and a Valkyrie went down with three that she took for sound. Says whether one is.
+pub async fn tells(g: &mut Game) -> Result<bool, Halt> {
+    const MOST: usize = 4;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    if g.copy || !shown || !sees || s.hero.cursed_turn.is_none() || !s.hero.form.is_none_or(Form::hands) {
+        return Ok(false);
+    }
+    let mut cursed = false;
+    for _ in 0..MOST {
+        cursed |= tell(g).await?;
     }
     Ok(cursed)
 }
@@ -503,7 +537,7 @@ pub const WARP: i32 = 30;
 pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if !shown || s.hero.form != Some(Form::Tengu) || s.energy() < WARP {
+    if !shown || s.hero.form != Some(Form::Tengu) || !s.wills() {
         return Ok(false);
     }
     let cursor = s.hero.at.cursor_to(to);
@@ -522,7 +556,7 @@ fn slips(s: &State) -> Vec<String> {
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
     let scroll =
         scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
-    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    let power = s.wills().then(|| r"#teleport\r".to_owned());
     power
         .into_iter()
         .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))

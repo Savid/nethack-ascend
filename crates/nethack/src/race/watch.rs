@@ -14,13 +14,14 @@ use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
 use crate::legs::climb;
+use crate::legs::planes::flown;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::map::route::Reach;
 use crate::map::{Level, TrapKind};
 use crate::push::gloves;
 use crate::rules::Offer;
-use crate::state::{Bless, Deed, Item, Prop, State};
+use crate::state::{Bless, Deed, Form, Item, Prop, State};
 use crate::stuck::Trouble;
 use crate::text::{Conditions, Hunger, Load};
 
@@ -74,6 +75,8 @@ const MOVES: u8 = 8;
 
 /// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
 const SHUT: u16 = 8;
+/// The same on the Plane of Air: in 117 recorded games one life of 247 came past it after three such looks in a row, and none of 162 after four, for 450 s of 2,800 there.
+const PENNED: u16 = 4;
 
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
@@ -125,6 +128,9 @@ pub struct Course {
     /// The depth of that moment, with the Amulet.
     #[serde(default)]
     kept: Option<i16>,
+    /// The level of that moment, or the one that it was restored to.
+    #[serde(default)]
+    kept_on: Option<Place>,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -353,6 +359,7 @@ impl Course {
             offered: now,
             wishes: state.hero.wishes,
             kept: state.pack.relics().amulet.then(|| state.depth()),
+            kept_on: Some(state.hero.place),
             passed: now,
             idle: 0,
             short: false,
@@ -380,10 +387,28 @@ impl Course {
     }
 }
 
+impl Course {
+    /// How many looks in a row for the way over a plane have left it where it `stood`, after one more in which its body went from `was` to `now`. Where it flies, on
+    /// Air and Fire, one that stands in another body than an air elemental's, or in which somebody `fell`, is none in vain, and with a new body they begin anew: of 82 lives
+    /// that ended shut in there 65 were a dragon's, which breathes from where it stands, and half of them had just killed.
+    pub fn shut_after(&self, flies: bool, stood: bool, (was, now): (Option<Form>, Option<Form>), fell: bool) -> u16 {
+        let other = now.is_some_and(|f| f != Form::Air);
+        let fights = flies && (fell || other || was != now);
+        if stood && !fights { self.shut + 1 } else { 0 }
+    }
+}
+
 /// How a life ends for which nothing is left of the Castle's wand.
 pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
+/// How one ends that turns to stone.
+pub const STONED: &str = "turning to stone with no cure at hand";
 
 impl State {
+    /// Whether it is stunned on a plane before the Astral one.
+    pub fn reels_aloft(&self) -> bool {
+        self.reels() && self.in_branch(Branch::Planes) && !self.at_special("astral")
+    }
+
     /// Whether three lives in a row began on its level and got no further.
     pub fn balked(&self) -> bool {
         const LIVES: usize = 3;
@@ -528,7 +553,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // more.
     let spent = climbs && after.sickens() && goal.is_none();
     let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
+    // Nor stunned on a plane that it has one of already: a life from there has no new body till its head is clear.
+    let dazed = after.reels_aloft() && after.course.kept_on == Some(after.hero.place);
     if !(due && (passed || lifted))
+        || dazed
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
@@ -538,6 +566,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         return None;
     }
     (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    after.course.kept_on = Some(after.hero.place);
     after.course.kept = climbs.then(|| after.depth());
     if seeks {
         after.found.means = Some(after.means());
@@ -609,8 +638,13 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (seated && after.course.failed >= TRIED)
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
-    // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
-    let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
+    // Whoever is ringed in over Air or Fire as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
+    let looks = if after.ruleset.finds_gear && flown(after.depth()) {
+        PENNED
+    } else {
+        SHUT
+    };
+    let ringed = || (after.course.shut >= looks).then(|| "it is shut in on a plane".to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
@@ -1033,7 +1067,7 @@ impl State {
             return Some("its Quest's leader lets it no further".to_owned());
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
-            "turning to stone with no cure at hand"
+            STONED
         } else if h.is(Conditions::SLIMED)
             && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
             && self.to_fire().is_none()

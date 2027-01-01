@@ -730,6 +730,8 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     ] {
         assert_eq!(hero(false, bless, control, Worn::default()).morphs(), morphs);
     }
+    // With the Amulet it may stay on for good.
+    assert!(hero(true, Bless::Cursed, true, Worn::default()).morphs());
     let plane = |level| Place::new(Branch::Planes, level);
     let first = Place::new(Branch::Doom, 1);
     let deep = Place::new(Branch::Gehennom, 9);
@@ -1315,11 +1317,15 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
 /// that is closed first. An answer to a question goes to that question.
 #[test]
 fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
-    for (ruleset, message, first) in [
-        (&ANY, "You sense your surroundings.", r"\e"),
-        (&ANY, "You hear the splashing.", "l"),
-        (&NO_WISHSCUM, "You sense your surroundings.", r"\e"),
-        (&NO_WISHSCUM, "You hear the splashing.", "l"),
+    let said = |text: &str| vec![text.to_owned()];
+    let map = "You sense your surroundings.";
+    for (ruleset, messages, prompt, first) in [
+        (&ANY, said(map), None, r"\e"),
+        (&ANY, said("You hear the splashing."), None, "l"),
+        (&NO_WISHSCUM, said(map), None, r"\e"),
+        // So it is where an answer to some other question took the words away.
+        (&NO_WISHSCUM, Vec::new(), Some(map.to_owned()), r"\e"),
+        (&NO_WISHSCUM, said("You hear the splashing."), None, "l"),
     ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
@@ -1331,13 +1337,47 @@ fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
             ..State::default()
         };
         (s.hero.hp, s.hero.hp_max) = (16, 16);
-        s.view.messages = vec![message.to_owned()];
+        (s.view.messages, s.view.prompt) = (messages, prompt);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
         let _ = block_on(g.keys("l"));
         let world = machine.world.lock().expect("the world");
         let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
         assert_eq!(asked["keys"].as_str(), Some(first));
     }
+}
+
+/// Copies of a Priest who was swallowed asked for one step after the other that the game refused, 12,000 times, and the set waited for its last second. One
+/// that changes something now and then plays on, and so does the game itself.
+#[test]
+fn a_copy_that_changes_nothing_by_all_it_asks_is_over() {
+    async fn asks(c: &mut Game, rests: bool) -> Result<(), (usize, Halt)> {
+        for n in 1..200 {
+            let request = if rests && n % 30 == 0 {
+                Request::Rest { count: 20, near: None }
+            } else {
+                Request::Look
+            };
+            c.play(request).await.map_err(|halt| (n, halt))?;
+        }
+        Ok(())
+    }
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: Some(Arc::default()),
+        copy: false,
+    });
+    let mut g = Game::new(machine, Arc::new(Time::default()), State::default());
+    for rests in [false, true] {
+        let mut set = g.copies(1, "a test", move |_, c| {
+            Box::pin(async move { Ok(asks(c, rests).await) })
+        });
+        let tried = block_on(set.next()).expect("a copy");
+        match tried.out.expect("an answer") {
+            Ok(()) => assert!(rests),
+            Err((n, halt)) => assert!(!rests && n < 80 && matches!(halt, Halt::Lost(_)), "{n} {halt:?}"),
+        }
+    }
+    assert!(block_on(asks(&mut g, false)).is_ok(), "the game itself");
 }
 
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at

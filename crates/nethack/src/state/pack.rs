@@ -244,6 +244,24 @@ impl Item {
         self.kind.class() == Class::Ring && self.look == "silver"
     }
 
+    /// Whether it is a ring of metal, as 11 of the 28 looks are (`objects.h`).
+    pub fn metal_ring(&self) -> bool {
+        const METAL: [&str; 11] = [
+            "brass",
+            "bronze",
+            "copper",
+            "engagement",
+            "gold",
+            "iron",
+            "shiny",
+            "silver",
+            "steel",
+            "twisted",
+            "wire",
+        ];
+        self.kind.class() == Class::Ring && METAL.contains(&self.look.as_str())
+    }
+
     /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
     fn likely(&self) -> Kind {
         let alike = |k: &Kind| k.class() == Class::Armor && k.info().look == self.look;
@@ -647,6 +665,11 @@ impl Pack {
         amulet
             .and_then(|i| i.letter)
             .map_or(String::new(), |l| self.takes_off(l))
+    }
+
+    /// Whether it has the two rings that give it one body after another for no charge, which take both hands.
+    pub fn gives_bodies(&self) -> bool {
+        self.ring(Kind::RIN_POLYMORPH) && self.ring(Kind::RIN_POLYMORPH_CONTROL)
     }
 
     /// The hand that a ring goes on while a cursed weapon holds the other: the left one, but for the one hero in ten that is left-handed.

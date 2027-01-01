@@ -574,9 +574,11 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
+            _ if on_foot.wades(level, first) => Request::keys(format!("m{}", dir.key())),
             _ => {
                 let stops = |s: Square| {
-                    shut(s).is_some() || hidden(s) || hard(s) || spared.contains(&s) || boulders.contains(&s)
+                    let held = spared.contains(&s) || boulders.contains(&s);
+                    shut(s).is_some() || hidden(s) || hard(s) || held || on_foot.wades(level, s)
                 };
                 let open = path.iter().take(STEPS).take_while(|(_, s)| !stops(*s));
                 Request::Steps {
@@ -625,12 +627,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
 }
 
 /// Whether rock let the hero not through that walks through it, which it does without a word and with no turn passed. That is kept in mind.
-/// What lies past the edge of NetHack's own map of a level is so (`sp_lev.c` `solidify_map`).
+/// What lies past the edge of NetHack's own map of a level is so (`sp_lev.c` `solidify_map`). Water is no rock: copies of a xorn with the Amulet asked
+/// 500 times for one step into Juiblex' swamp, as what was firm there shut no way.
 pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square) -> bool {
     let h = &g.state.hero;
     // The reader stops short of whoever comes near: a Ranger with the Bell took the rock about her for firm, and stood in it for good.
     let held = (h.place, h.at, h.turn) == (place, at, turn) && !g.state.pressed(3);
-    let rock = g.state.level().is_some_and(|l| l.terrain(next) != Terrain::Floor);
+    let rock = g.state.level().is_some_and(|l| l.terrain(next).firms());
     if held && rock && g.state.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
         return true;
@@ -1375,9 +1378,11 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
         // Ixoth had made himself invisible, and a Knight that took off what showed him fought "it" for 900 turns.
         let hunts = g.state.in_branch(Branch::Quest) && g.state.killed(g.state.hero.role.info().nemesis).is_none();
         let fasts = g.state.fasts().map(|w| w.wish.kind);
+        let bodies = g.state.ruleset.finds_gear && g.state.pack.gives_bodies();
         let worth = |i: &Item| match i.kind {
             k if fasts == Some(k) => 3,
             Kind::RIN_SEE_INVISIBLE | Kind::RIN_LEVITATION if hunts => 2,
+            Kind::RIN_POLYMORPH_CONTROL if bodies => 2,
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
             // Alone, without the one that says into what, it kills.
             Kind::RIN_POLYMORPH => -1,
@@ -1581,7 +1586,9 @@ pub async fn seek(
 /// Goes to a level of Gehennom with no scroll left to jump by: down through holes it digs, else by the stairs. One line walked
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
-    let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
+    // After the ritual its stairs lead on. A copy that somebody kept from them as it came back from its lines in the dust stood beside them for good: 666 of
+    // 768 of a Caveman's, in each of six lives.
+    let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place) && !s.invoked();
     let treks = g.state.in_branch(Branch::Gehennom) || g.state.in_branch(Branch::Doom) && to > g.state.depth();
     if g.state.ruleset.finds_gear && treks && !g.copy {
         return Box::pin(trek::to(g, to)).await;

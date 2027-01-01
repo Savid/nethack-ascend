@@ -503,7 +503,7 @@ impl State {
     }
 
     /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
-    fn frees(&self) -> bool {
+    pub fn frees(&self) -> bool {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
@@ -654,8 +654,27 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears. With the
-    /// Amulet a cursed scroll of teleportation does nothing (`teleport.c` `level_tele`).
+    /// Whether a cursed ring, or cursed gloves, keep the one that gives it bodies off its hand on the way up.
+    pub fn bodiless(&self) -> bool {
+        const BOTH: [Kind; 2] = [Kind::RIN_POLYMORPH, Kind::RIN_POLYMORPH_CONTROL];
+        let ring = |i: &Item| i.kind.class() == Class::Ring && !BOTH.contains(&i.kind);
+        let bars = |i: &Item| i.on() && i.cursed() && (ring(i) || i.slot() == Some(Slot::Gloves));
+        let both = BOTH.into_iter().all(|k| self.pack.wearing(k));
+        let has = |kind: Kind| self.pack.items.iter().any(|i| i.kind == kind);
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        climbs && !both && BOTH.into_iter().all(has) && self.pack.items.iter().any(bars)
+    }
+
+    /// Whether it has what a blessed scroll of remove curse would spoil. By its curse a potion lifts it a level, and a scroll shows the portal of a plane
+    /// to who has nothing to confuse itself with.
+    fn dreads_cure(&self) -> bool {
+        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
+        self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0
+    }
+
+    /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears, or any
+    /// where a cursed ring keeps the one that gives it bodies off. With the Amulet a cursed scroll of teleportation does nothing (`teleport.c`
+    /// `level_tele`).
     pub fn freer(&self) -> Option<char> {
         const WORTH: u32 = 2;
         const GOES_BY: [Kind; 4] = [
@@ -669,12 +688,16 @@ impl State {
         let reads = !dazed && self.hero.form.is_none_or(Form::hands);
         let bound = self.pack.sum(|i| i.cursed() && GOES_BY.contains(&i.kind));
         let on = |i: &Item| i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) && i.kind != Pack::STAYS;
-        // By its curse a potion lifts it a level, and a scroll shows the portal of a plane to who has nothing to confuse itself with.
-        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
-        let keeps = self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0;
-        let due = climbs && reads && !keeps && (bound >= WORTH || self.pack.items.iter().any(on));
+        let due = climbs && reads && !self.dreads_cure() && (bound >= WORTH || self.pack.items.iter().any(on));
         let scroll = self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed));
-        scroll.filter(|_| due)?.letter
+        // One that is not blessed frees what is worn alone, and only its name tells that it is not.
+        let tame = |i: &Item| i.name.contains("uncursed") || !self.dreads_cure();
+        let plain = || {
+            self.pack
+                .find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Uncursed) && tame(i))
+        };
+        let frees = || plain().filter(|_| climbs && reads && self.bodiless());
+        scroll.filter(|_| due).or_else(frees)?.letter
     }
 }
 
@@ -695,6 +718,23 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
     if !g.state.brews() || g.state.may_be_swamp() && g.state.shifter().is_some() {
         return Ok(false);
+    }
+    // A scroll that frees its hand is worth any other, and a charge too: with that ring on it gets a body every hundred turns for none. A Samurai went up
+    // eight levels in 148 s in his own body and the last of others, a charge and two scrolls in his pack.
+    let binds = g.state.bodiless() && !g.state.dreads_cure();
+    if binds && !g.state.frees() && !g.copy && g.state.found.brewed < VAIN {
+        if g.state.writes(Kind::SCR_REMOVE_CURSE) && ink::write(g, Kind::SCR_REMOVE_CURSE).await? {
+            return Ok(true);
+        }
+        let paper: Is = if g.state.pack.sum(Item::sound) > 0 {
+            Item::sound
+        } else {
+            Item::spare
+        };
+        let zaps = g.state.shifter().is_some() && g.state.pack.sum(paper) > 0;
+        if zaps && change(g, paper, 1, Kind::SCR_REMOVE_CURSE).await? {
+            return Ok(true);
+        }
     }
     // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
     // Planes died of four of them.
@@ -2201,6 +2241,9 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // What each of these does is worth more than what a zap may make of it.
     let holes = s.pack.all().filter(|i| s.digs_with(i)).count();
+    // An empty one gives a last charge to who wrests it, and that takes an arch-lich over the Astral Plane: a Valkyrie laid two down here, and
+    // stood there for 184 s with nothing to teleport by.
+    let hop = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION).map(|i| i.id);
     let kept = |i: &Item| match i.kind {
         Kind::WAN_POLYMORPH
         | Kind::WAN_WISHING
@@ -2208,7 +2251,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_SLEEP
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
-        Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::WAN_TELEPORTATION => i.spe != 0 || hop == Some(i.id),
+        Kind::WAN_DIGGING | Kind::WAN_LIGHTNING => i.spe != 0,
         Kind::WAN_SPEED_MONSTER => s.hastens_by(i),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
@@ -2217,7 +2261,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
         // On the way up copies read it on every level, and with none the Amulet's wish goes on that.
         Kind::SCR_MAGIC_MAPPING => true,
-        Kind::SCR_TELEPORTATION => i.cursed(),
+        // An arch-lich reads them in the Sanctum: a Valkyrie lost three to a pile for this right above it, and none of her next 768 copies teleported.
+        Kind::SCR_TELEPORTATION => true,
         _ => {
             loot::plays(i) || i.candle() || !i.contents.is_empty() || i.name.contains("unpaid") || i.artifact.is_some()
         }
@@ -2559,6 +2604,10 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     }
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(?lays, ?ends, "no copy made wings");
+        // Not a turn has passed, and the dice of the next sets are the same: a Knight's 768 copies came to the same ends twice, for 72 s.
+        if steps {
+            g.state.found.wings = TRIES;
+        }
         return Ok(true);
     };
     if g.replay(log[..steps].to_vec()).await? {

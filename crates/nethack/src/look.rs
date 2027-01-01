@@ -20,7 +20,7 @@ use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
 use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{past, scribe, shape, trek};
-use crate::play::{Game, Halt, Stop};
+use crate::play::{Game, Halt, Stop, VAIN};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{advance, letter};
@@ -68,8 +68,18 @@ where
         if g.machine().room("a look about") == 0 {
             return roam(g, 0, STRETCHES, None, found, |_| false).await;
         }
-        about(g, found.clone()).best(first).await;
+        // Where every copy came to a stand the next set would too.
+        let (mut came, mut stood) = (0, 0);
+        let judge = |t: &Tried<()>| {
+            came += 1;
+            stood += usize::from(matches!(&t.out, Err(Halt::Lost(why)) if why == VAIN));
+            first(t)
+        };
+        about(g, found.clone()).best(judge).await;
         g.hear();
+        if came > 0 && stood == came {
+            break;
+        }
     }
     if found(&g.state) {
         return Ok(());

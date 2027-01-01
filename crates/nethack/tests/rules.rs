@@ -22,7 +22,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{ink, past};
+use nethack::no_wishscum::{ink, past, shape};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::watch::{Bare, Course};
@@ -570,6 +570,14 @@ fn shortest(block: &[u8], from: usize, to: usize) {
     let (whole, most) = (Reach::new(level, from, &Way::default()), 6);
     let near = Reach::within(level, from, most, &Way::default());
     assert_eq!(Reach::of(level, from, to, &Way::default()), whole.cost(to));
+    let stone = Way {
+        phases: true,
+        ..Way::default()
+    };
+    assert_eq!(
+        Reach::of(level, from, to, &stone),
+        Reach::new(level, from, &stone).cost(to)
+    );
     for q in (0..CELLS).map(Square::of_cell) {
         let within = |r: &Reach| r.cost(q).filter(|c| *c <= most);
         assert_eq!(within(&near), within(&whole));
@@ -2654,6 +2662,431 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");
 }
 
+/// A Monk began 17 lives in Orcus' town and right below it from saves without the potion that lifts one over it, 415 s, with three that had it ten levels
+/// below. None came past.
+#[test]
+fn a_save_below_orcus_town_without_a_potion_gives_way_to_one_that_has_it() {
+    let stood = |level: u8, turn: i64, lifts: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let depth = 27 + level;
+        s.take(view(
+            turn,
+            &format!(r#""hero":{{"x":20,"y":8,"dn":1,"dl":{level},"dep":{depth}}}"#),
+        ));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (100, 100, 20);
+        s.reached
+            .extend([Goal::Wand, Goal::Bell, Goal::Valley, Goal::Candelabrum, Goal::Book]);
+        s.found.town = Some(10);
+        s.amulet_at = Some(900);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if lifts > 0 {
+            s.pack.items.push(item(Kind::POT_GAIN_LEVEL, lifts, Bless::Cursed));
+        }
+        s
+    };
+    // Which save the next life begins from after so many that began from each of them, and ended 30 s on.
+    let next = |lives: &[u32], saves: &[&State]| {
+        let line = |n: usize| {
+            let mut line = game(saves[n].clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(n as u32 + 1),
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            line
+        };
+        let all = lives
+            .iter()
+            .enumerate()
+            .flat_map(|(n, times)| (0..*times).map(move |_| n));
+        let games: std::collections::BTreeMap<_, _> = (1..).map(GameId).zip(all.map(line)).collect();
+        let last = *games.keys().next_back().expect("a game");
+        let point = |s: &&State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new((*s).clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games,
+            points: (1..).map(PointId).zip(saves.iter().map(point)).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, last).expect("a save").point.0
+    };
+    // The one in the town has a dozen bodies, which count for more than the three lives lost from it.
+    let bodied = |level, turn| {
+        let mut s = stood(level, turn, 0);
+        let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+        wand.spe = 12;
+        s.pack.items.push(wand);
+        s
+    };
+    let (has, lacks) = (stood(21, 1000, 1), bodied(10, 1300));
+    for (lives, begins) in [
+        ([0, 1], 2),
+        ([0, 2], 2),
+        ([0, 3], 1),
+        ([0, 17], 1),
+        ([2, 3], 1),
+        ([6, 3], 2),
+    ] {
+        assert_eq!(next(&lives, &[&has, &lacks]), begins, "{lives:?}");
+    }
+    let mut drank = lacks.clone();
+    drank.found.drunk = true;
+    assert_eq!(next(&[0, 3], &[&has, &drank]), 2, "it drank it as nothing else led on");
+    // Past the town it has no use for one, and the potion of another climb is none of its own.
+    assert_eq!(next(&[0, 3], &[&has, &bodied(9, 1300)]), 2);
+    let mut other = has.clone();
+    other.amulet_at = Some(500);
+    assert_eq!(next(&[0, 3], &[&other, &lacks]), 2);
+}
+
+/// A Barbarian with the Book began 29 lives from saves that had been robbed of his relics, with 30 that held all three.
+#[test]
+fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
+    const RELICS: [Kind; 3] = [
+        Kind::BELL_OF_OPENING,
+        Kind::CANDELABRUM_OF_INVOCATION,
+        Kind::SPE_BOOK_OF_THE_DEAD,
+    ];
+    let stood = |level: u8, turn: i64, holds: &[Kind]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let depth = 27 + level;
+        s.take(view(
+            turn,
+            &format!(r#""hero":{{"x":20,"y":8,"dn":1,"dl":{level},"dep":{depth}}}"#),
+        ));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (100, 100, 20);
+        s.reached
+            .extend([Goal::Wand, Goal::Bell, Goal::Valley, Goal::Candelabrum, Goal::Book]);
+        for relic in holds {
+            s.pack.items.push(item(*relic, 1, Bless::Uncursed));
+        }
+        // Whoever took one may be caught yet.
+        for relic in RELICS.into_iter().filter(|r| !holds.contains(r)) {
+            s.legs.holders.push(Holder {
+                relic,
+                species: Species::WIZARD_OF_YENDOR,
+                at: Spot {
+                    place: s.hero.place,
+                    at: Square::new(30, 8),
+                },
+                stolen: true,
+                dead: false,
+            });
+        }
+        s
+    };
+    // Which save the next life begins from after so many that began from the first and ended 30 s on.
+    let ended = |lives: u32, why: Option<&str>, saves: &[&State]| {
+        let line = |n| {
+            let mut line = game(saves[0].clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(1),
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            if let Some(why) = why {
+                line.end = Some(End::Restore(why.to_owned()));
+            }
+            (GameId(n), line)
+        };
+        let point = |s: &&State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new((*s).clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(line).collect(),
+            points: (1..).map(PointId).zip(saves.iter().map(point)).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let next = |lives, saves: &[&State]| ended(lives, None, saves);
+    let whole = stood(15, 1000, &RELICS);
+    let robbed = stood(16, 1100, &RELICS[1..2]);
+    for lives in [1, 6, 7, 12, 13, 30] {
+        assert_eq!(next(lives, &[&whole, &robbed]), 1, "{lives} lives lost");
+    }
+    assert_eq!(next(1, &[&robbed]), 1, "no other");
+    let bare = stood(15, 1000, &RELICS[1..2]);
+    assert_eq!(next(7, &[&bare, &robbed]), 2, "robbed as well");
+    // What fell with its thief on that level is a few steps away, for two lives.
+    let mut near = robbed.clone();
+    near.legs.holders.iter_mut().for_each(|h| h.dead = true);
+    assert_eq!(next(13, &[&whole, &near]), 2);
+    assert_eq!(next(2, &[&near, &whole]), 2);
+    // A Knight took up the Book when her Bell was gone, and began 44 lives from after that.
+    let mut before = stood(13, 900, &RELICS[..2]);
+    before.reached.remove(&Goal::Book);
+    before.legs.holders.clear();
+    let robbed = stood(14, 1100, &RELICS[1..]);
+    for lives in [1, 7, 13, 30] {
+        assert_eq!(next(lives, &[&before, &robbed]), 1, "{lives} lives lost");
+    }
+    // A Barbarian's scrolls of remove curse were washed blank, and of his 301 lives 283 began from saves without one.
+    let lit = |level, turn| {
+        let mut s = stood(level, turn, &RELICS);
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s
+    };
+    let (washed, later) = (lit(14, 1000), lit(16, 1100));
+    let mut cured = lit(13, 900);
+    cured.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    let curse = Some("it lacks what lifts the curse of a relic");
+    for lives in [3, 7, 20] {
+        assert_eq!(ended(lives, curse, &[&washed, &cured, &later]), 2, "{lives} ends");
+    }
+    let dark = stood(16, 1100, &RELICS);
+    assert_eq!(ended(3, Some("it lacks seven candles"), &[&dark, &washed]), 2);
+}
+
+/// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
+/// seventeen seconds before.
+#[test]
+fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
+    // On Dlvl `depth`, or on a plane or in Gehennom, with so many HP of its own under a xorn's and so many charges for another body.
+    let stood = |(dn, dl, depth): (u8, u8, i16), turn: i64, own: i32, charges: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""hero":{{"x":20,"y":8,"dn":{dn},"dl":{dl},"dep":{depth}}}"#);
+        s.take(view(turn, &hero));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (40, 40, 20);
+        (s.hero.form, s.hero.under) = (Some(Form::Xorn), Some((own, 170)));
+        s.amulet_at = Some(50);
+        s.reached.extend([Goal::Invocation, Goal::Amulet]);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s
+    };
+    let doom = |level: u8| (0, level, i16::from(level));
+    let plane = |depth: i16| (7, (6 + depth) as u8, depth);
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Which of the saves the next life begins from, the first being the oldest, after so many that ended where `died` stands and began from the last.
+    let after = |lives: u32, died: &State, saves: &[&State]| {
+        let last = PointId(saves.len() as u32);
+        let line = |n| {
+            let mut line = game(died.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: last,
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            (GameId(n), line)
+        };
+        let ids = (1..).map(PointId);
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(line).collect(),
+            points: ids.zip(saves.iter().map(|s| point(s))).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let begins = |died: &State, saves: &[&State]| after(1, died, saves);
+    let whole = stood(doom(10), 1000, 165, 0);
+    let worn = stood(doom(3), 1100, 4, 0);
+    let earth = stood(plane(-1), 1200, 4, 0);
+    let air = stood(plane(-2), 1250, 12, 0);
+    assert_eq!(begins(&earth, &[&whole, &worn, &earth]), 1);
+    assert_eq!(begins(&air, &[&whole, &worn, &earth, &air]), 1);
+    assert_eq!(begins(&worn, &[&whole, &worn]), 2, "not before it was on a plane");
+    assert_eq!(begins(&earth, &[&worn, &earth]), 2, "no better one");
+    let water = stood(plane(-4), 1300, 4, 0);
+    assert_eq!(begins(&water, &[&whole, &earth, &water]), 3, "past Air it goes on");
+    let charged = stood(plane(-1), 1200, 4, 1);
+    assert_eq!(begins(&charged, &[&whole, &charged]), 2, "a body in hand");
+    let filled = stood(doom(4), 1080, 10, 1);
+    assert_eq!(
+        begins(&earth, &[&filled, &worn, &earth]),
+        1,
+        "back to one with a body in hand"
+    );
+    let some = stood(plane(-1), 1200, 40, 0);
+    assert_eq!(begins(&some, &[&whole, &some]), 2, "some HP");
+    let less = stood(doom(5), 1050, 70, 0);
+    assert_eq!(begins(&earth, &[&whole, &less, &earth]), 1, "the one with more HP");
+    // Nobody who was out of Gehennom goes back into it, however whole he was there, nor once the better save has cost some lives.
+    let mut valley = stood((1, 1, 27), 500, 170, 20);
+    valley.pack.items.push(item(Kind::POT_GAIN_LEVEL, 4, Bless::Cursed));
+    assert_eq!(begins(&earth, &[&valley, &earth]), 2, "into Gehennom");
+    let deep = stood(doom(25), 600, 100, 0);
+    assert_eq!(begins(&earth, &[&valley, &deep, &earth]), 2);
+    for lives in 1..12 {
+        assert_eq!(after(lives, &earth, &[&valley, &deep]), 2, "{lives} lives lost");
+    }
+    // Once a life has ended on Air none begins there, however whole: six heroes of one round were lost on it with a good save on Earth or just below.
+    let (hale, strong) = (stood(plane(-1), 1200, 120, 0), stood(plane(-2), 1250, 120, 0));
+    for last in [&strong, &air] {
+        assert_eq!(begins(last, &[&whole, &hale, last]), 2, "to Earth");
+        assert_eq!(begins(last, &[&whole, &charged, last]), 2, "a body in hand there");
+        assert_eq!(begins(last, &[&whole, &earth, last]), 1, "past a poor one there");
+        assert_eq!(after(4, last, &[&whole, &earth, last]), 1, "after more lives");
+        assert_eq!(begins(last, &[&worn, &earth, last]), 3, "nothing good below");
+        assert_eq!(begins(last, &[&valley, last]), 2, "into Gehennom");
+    }
+    let fire = stood(plane(-3), 1300, 120, 0);
+    assert_eq!(begins(&fire, &[&whole, &hale, &strong]), 3, "past Air from there");
+    // With none that good below it is left after three lives, whatever it holds, for one that is not poor: neither for a poor one nor into Gehennom.
+    for own in [120, 12] {
+        let rich = stood(plane(-2), 1250, own, 15);
+        assert_eq!(after(2, &rich, &[&valley, &worn, &some, &rich]), 4, "two lives");
+        assert_eq!(after(3, &rich, &[&valley, &worn, &some, &rich]), 3, "three");
+        for lives in 3..5 {
+            assert_eq!(after(lives, &rich, &[&valley, &worn, &earth, &rich]), 4, "poor below");
+            assert_eq!(after(lives, &rich, &[&valley, &rich]), 2, "one in Gehennom");
+            assert_eq!(after(lives, &rich, &[&rich]), 1, "no other");
+        }
+    }
+    // Nobody who is out of Gehennom goes back to before that, however often a poor save from after it came to nothing: neither into it nor to the Castle.
+    let mut castle = stood(doom(26), 300, 170, 20);
+    castle.pack.items.remove(0);
+    castle.reached.remove(&Goal::Amulet);
+    for last in [&worn, &earth, &air] {
+        for lives in [1, 6, 7, 12, 13, 30] {
+            assert_eq!(after(lives, last, &[&castle, &valley, last]), 3, "{lives} lives lost");
+        }
+        assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
+    }
+    // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
+    let body = |turn: i64, hp: i32| {
+        let mut s = stood(plane(-3), turn, 11, 0);
+        s.hero.hp = hp;
+        s
+    };
+    let (came, shut) = (body(1300, 78), body(1380, 35));
+    assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
+    assert_eq!(begins(&shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    assert_eq!(after(2, &shut, &[&whole, &shut]), 2, "a long way back");
+    assert_eq!(begins(&shut, &[&valley, &worn, &shut]), 3, "no good one");
+    for lives in 3..5 {
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
+        assert_eq!(after(lives, &shut, &[&whole, &shut]), 1, "to Dlvl 10");
+    }
+    // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
+    let reels = |depth: i16, turn: i64| {
+        let mut s = stood(plane(depth), turn, 120, 0);
+        s.hero.conditions = Conditions::STUNNED;
+        s
+    };
+    let (soon, clear) = (reels(-1, 1230), stood(plane(-1), 1230, 120, 0));
+    assert_eq!(
+        begins(&hale, &[&whole, &clear, &hale]),
+        2,
+        "both clear, fewer lives lost from it"
+    );
+    assert_eq!(begins(&hale, &[&whole, &soon, &hale]), 3, "stunned");
+    assert_eq!(begins(&hale, &[&whole, &reels(-1, 1270), &hale]), 2, "long after");
+    let below = stood(doom(1), 1210, 120, 0);
+    assert_eq!(begins(&soon, &[&below, &soon]), 1, "from below Earth");
+    assert_eq!(begins(&soon, &[&soon]), 1, "no other");
+    for depth in [-3, -4] {
+        let (before, at) = (stood(plane(depth + 1), 1290, 120, 0), reels(depth, 1300));
+        assert_eq!(begins(&at, &[&before, &at]), 2, "a plane to cross again");
+    }
+    // A blind one on Earth goes after an older one that sees, there or on the first levels, unless that is a poor one.
+    let blind = |form| {
+        let mut s = stood(plane(-1), 1400, 120, 0);
+        (s.hero.conditions, s.hero.form) = (Conditions::BLIND, Some(form));
+        s
+    };
+    let gropes = blind(Form::Xorn);
+    assert_eq!(begins(&gropes, &[&below, &gropes]), 1, "from Dlvl 1");
+    assert_eq!(begins(&gropes, &[&below, &hale, &gropes]), 2, "from Earth");
+    assert_eq!(begins(&gropes, &[&whole, &gropes]), 2, "not from Dlvl 10");
+    assert_eq!(begins(&gropes, &[&worn, &gropes]), 2, "nor from a poor one");
+    assert_eq!(
+        begins(&blind(Form::Air), &[&below, &blind(Form::Air)]),
+        2,
+        "it has no eyes"
+    );
+}
+
+/// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
+#[test]
+fn a_stunned_hero_has_no_body_of_its_choice_and_no_second_save_on_a_plane() {
+    let reels = |ruleset, conditions| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.conditions = conditions;
+        s.reels()
+    };
+    assert!(reels(&NO_WISHSCUM, Conditions::STUNNED));
+    assert!(!reels(&NO_WISHSCUM, Conditions::default()));
+    assert!(
+        !reels(&NO_WISHSCUM, Conditions::CONFUSED),
+        "a muddled one says into what"
+    );
+    assert!(
+        !reels(&ANY, Conditions::STUNNED),
+        "by the other rules it plays as before"
+    );
+
+    let secs = Duration::from_secs;
+    let at = |depth: i16, turn: i64, conditions| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""hero":{{"x":20,"y":8,"dn":7,"dl":{},"dep":{depth}}}"#, 6 + depth);
+        s.take(view(turn, &hero));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.conditions) = (100, 100, 20, conditions);
+        s.reached.extend([Goal::Invocation, Goal::Amulet]);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    // A life that began on the plane `from`, and the next turn of it some seconds later.
+    let kept = |from: i16, to: i16, conditions| {
+        let mut before = at(from, 1000, Conditions::default());
+        before.course = Course::begun(&before, secs(1), 0);
+        let mut after = at(to, 1010, conditions);
+        after.course = before.course.clone();
+        nethack::race::watch::note(&before, &mut after, secs(60)).is_some()
+    };
+    for depth in [-1, -2, -3, -4] {
+        assert!(kept(depth, depth, Conditions::default()), "a clear head on {depth}");
+        assert!(!kept(depth, depth, Conditions::STUNNED), "stunned on {depth}");
+    }
+    assert!(kept(-1, -2, Conditions::STUNNED), "the first one on a plane");
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
@@ -2736,6 +3169,29 @@ fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
     assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
     robbed.legs.holders.push(thief(BOTH[1]));
     assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // Without them for so long it is given up.
+    robbed.legs.robbed_at = Some(9001);
+    robbed.hero.turn = 9301;
+    assert_eq!(robbed.bereft(), None);
+    robbed.hero.turn = 9302;
+    assert!(robbed.bereft().is_some() && !ends(&robbed).is_empty());
+    (robbed.legs.robbed_at, robbed.hero.turn) = (None, 9001);
+    // He fell, and may have had them on him. They lay nowhere there, and another of him may have them while he is about.
+    robbed.kills.push(Kill {
+        species: WIZARD,
+        turn: 9000,
+        at: spot,
+    });
+    assert_eq!(robbed.bereft(), None);
+    robbed.legs.book.searched.push(spot);
+    assert!(robbed.bereft().is_some() && !ends(&robbed).is_empty());
+    robbed.sighted.push(Sighting {
+        species: WIZARD,
+        turn: 8990,
+        at: spot,
+        peaceful: false,
+    });
+    assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
     // The Bell is back, and nobody has the other.
     let left = holds(&BOTH[..1], 9100);
     assert!(
@@ -2806,7 +3262,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
     };
     const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
     let race = race(&NO_WISHSCUM);
-    let begins = |end: End, wishes| {
+    let after = |end: End, wishes, secs| {
         let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
         let mut run = Archive {
             now: Duration::from_secs(600),
@@ -2824,7 +3280,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
                 after: None,
             };
             line.born = run.now;
-            run.now += Duration::from_secs(30);
+            run.now += Duration::from_secs(secs);
             line.ended = Some(run.now);
             line.end = Some(end.clone());
             run.games.insert(GameId(n), line);
@@ -2835,12 +3291,17 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
         }
         from
     };
+    let begins = |end: End, wishes| after(end, wishes, 30);
     let shut = || End::Restore("shut in for good".to_owned());
     let back = begins(shut(), 0);
     assert_eq!(back[3..], [1, 1], "{back:?}");
     assert!(!back[..3].contains(&1), "{back:?}");
     assert!(!begins(shut(), 1).contains(&1));
     assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+    // Stone comes again where it comes at once.
+    let stone = || End::Restore("turning to stone with no cure at hand".to_owned());
+    assert!(after(stone(), 0, 2).contains(&1));
+    assert!(!after(stone(), 0, 30).contains(&1));
 }
 
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
@@ -2879,6 +3340,67 @@ fn a_climb_is_saved_once_it_is_calm() {
     let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
     assert!(saved, "once it is calm");
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
+/// In a maze of Gehennom a river of lava parts it from the stairs up, which wings get over and feet do not.
+#[test]
+fn lava_parts_an_arch_lich_from_the_stairs_up() {
+    let up = Square::new(10, 9);
+    let stands = |between: u8, form: Form, held: &[Item]| {
+        let row = |x: u8| if x == 15 { between } else { 19 };
+        let land: Vec<String> = (10..21)
+            .map(|x| format!("[{},{}]", Square::new(x, 9).cell(), row(x)))
+            .collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let rest = format!(
+            r#""whole":1,"hero":{{"x":20,"y":9,"dn":1,"dl":12,"dep":40}},"land":[{}],"ways":[{{"i":{},"up":1}}]"#,
+            land.join(","),
+            up.cell()
+        );
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![view(5, &rest)],
+        });
+        s.hero.form = Some(form);
+        s.pack.items.extend_from_slice(held);
+        s
+    };
+    let parted = |between: u8, form: Form| climb::parted(&stands(between, form, &[]));
+    let (rock, lava, floor) = (0, 40, 19);
+    assert!(parted(lava, Form::Lich));
+    assert!(!parted(floor, Form::Lich), "on foot as well");
+    assert!(!parted(rock, Form::Lich), "nor do wings get there");
+    // With nothing to change or lift it the last potion is the way up.
+    let one = |kind| {
+        let mut one = item(kind, 1, Bless::Uncursed);
+        one.letter = Some('a');
+        one
+    };
+    let wand = |spe| {
+        let mut wand = one(Kind::WAN_POLYMORPH);
+        wand.spe = spe;
+        wand
+    };
+    let marooned = |held: &[Item]| climb::marooned(&stands(lava, Form::Lich, held));
+    assert!(marooned(&[]) && marooned(&[wand(0)]));
+    assert!(!marooned(&[wand(1)]), "a charge");
+    assert!(!marooned(&[wand(0), one(Kind::SCR_CHARGING)]), "a scroll for one");
+    let inks = [wand(0), one(Kind::MAGIC_MARKER), one(Kind::SCR_BLANK_PAPER)];
+    assert!(!marooned(&inks), "ink and paper for that");
+    assert!(marooned(&inks[..2]), "ink alone");
+    let rings = [one(Kind::RIN_POLYMORPH_CONTROL), one(Kind::RIN_POLYMORPH)];
+    assert!(!marooned(&rings), "both rings");
+    assert!(marooned(&rings[1..]), "the one without the other");
+    assert!(!marooned(&[one(Kind::RIN_LEVITATION)]), "a ring that lifts it");
+    assert!(!climb::marooned(&stands(floor, Form::Lich, &[])), "a way on foot");
+    assert!(
+        !climb::marooned(&stands(lava, Form::Xorn, &[])),
+        "a way through the rock"
+    );
 }
 
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
@@ -2963,6 +3485,55 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         ..item(Kind::HELMET, 1, Bless::Uncursed)
     });
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
+    // Every copy that waited for the ring beside her died: on the shore others wait anew.
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    let failed = |s: &mut State, x| {
+        let at = Square::new(x, 11);
+        (s.found.stiff, s.found.stiff_at) = (
+            s.hero.turn,
+            Some(Spot {
+                place: s.hero.place,
+                at,
+            }),
+        );
+        s.molts()
+    };
+    assert!(failed(&mut s, 71), "by her stairs");
+    // So a xorn in her house goes to the strip of land before it, and not under the sea.
+    form(&mut s, Form::Xorn, 71);
+    let land = climb::landing(&s).expect("dry land");
+    assert_eq!(land.x, 62);
+    s.hero.at = land;
+    assert_eq!((climb::landing(&s), climb::soars(&s)), (None, true));
+    form(&mut s, Form::Xorn, 20);
+    assert_eq!(climb::landing(&s), None, "near the stairs");
+    form(&mut s, Form::Vampire, 58);
+    assert_eq!(climb::landing(&s), None, "on wings");
+    form(&mut s, Form::Vampire, 62);
+    assert!(!failed(&mut s, 61), "on the shore itself");
+    // A boulder on the stairs themselves is for the last step.
+    let (up, boulder) = (Square::new(7, 10), Kind::BOULDER.0);
+    let cell = up.cell();
+    s.take(view(
+        6,
+        &format!(r#""hero":{hero},"land":[[{cell},19]],"ways":[{{"i":{cell},"up":1}}],"top":[[{cell},{boulder}]]"#),
+    ));
+    assert_eq!(s.boulders(), [up]);
+    assert!(form(&mut s, Form::Xorn, 62) && !climb::open(&s, Some(Form::Vampire)));
+    s.hero.conditions = Conditions::FLYING;
+    assert!(form(&mut s, Form::Vampire, 14) && !form(&mut s, Form::Vampire, 8));
+    // The ring may ask for the next body halfway over: wings are all that bears it there.
+    form(&mut s, Form::Vampire, 58);
+    assert_eq!(shape::asked_for(&s), Form::Vampire);
+    s.hero.conditions = Conditions::default();
+    form(&mut s, Form::Xorn, 58);
+    assert_eq!(shape::asked_for(&s), Form::Xorn);
+    (s.hero.form, s.hero.at) = (None, Square::new(62, 11));
+    assert_eq!(shape::asked_for(&s), Form::Xorn);
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!failed(&mut s, 71), "on the way down");
+    form(&mut s, Form::Xorn, 71);
+    assert_eq!(climb::landing(&s), None);
 }
 
 /// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
@@ -3092,7 +3663,9 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
     let mut s = below_the_town(20, 1);
     assert!(climb::spares(&s), "where the Amulet was lifted");
-    s.course.fruitless = Some((s.hero.place, 3));
+    s.course.fruitless = Some((s.hero.place, 4));
+    assert!(climb::spares(&s), "with four lives lost there");
+    s.course.fruitless = Some((s.hero.place, 5));
     assert!(!climb::spares(&s), "where life after life comes to nothing");
     s.hero.place.level = 19;
     assert!(climb::spares(&s), "on another level");
@@ -3105,10 +3678,13 @@ fn the_last_potion_is_for_the_town_of_orcus() {
         }
         climb::spares(&s)
     };
-    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
-    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
-    assert!(!spares(&[(false, 6)]), "after a long one");
-    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
+    assert!(spares(&[(false, 1); 7]), "after seven sets of which nobody lived");
+    assert!(!spares(&[(false, 1); 8]), "after eight");
+    assert!(!spares(&[(false, 6); 4]), "a long one counts for two");
+    assert!(
+        spares(&[[(false, 1); 7].as_slice(), &[(true, 9)], &[(false, 1); 7]].concat()),
+        "one lived between"
+    );
 }
 
 /// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
@@ -4665,6 +5241,142 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
     }
 }
 
+/// A Ranger's ring of teleport control was cursed on the hand for 379 s, and the scroll that frees no more than what is worn does for that.
+#[test]
+fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let bound = Item {
+        worn: Worn::RIGHT_RING,
+        ..item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Cursed)
+    };
+    let scroll = Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![bound, scroll, item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    // A blessed one spoils what lifts by its curse, and only its name tells that this one is not.
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert_eq!(s.freer(), None);
+    s.pack.items[1].name = "an uncursed scroll of remove curse".to_owned();
+    assert_eq!(s.freer(), Some('r'));
+    s.pack.items.pop();
+    // Cursed gloves let no ring on or off either.
+    s.pack.items[0] = Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Cursed)
+    };
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!((s.bodiless(), s.freer()), (false, None));
+    s.take(says(
+        5,
+        "You sit on the opulent throne.  You feel like you need some help.",
+    ));
+    assert!(s.hero.cursed_turn.is_some());
+}
+
+/// A xorn eats metal, and a ring that it wears too. Of a Monk's rings the one of teleport control was of copper, and a Ranger's of iron.
+#[test]
+fn a_xorn_eats_the_cursed_ring_that_keeps_its_hand() {
+    let hero = |look: &str, bless, form| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.form = form;
+        s.pack.items = vec![
+            Item {
+                letter: Some('r'),
+                look: look.to_owned(),
+                worn: Worn::LEFT_RING,
+                ..item(Kind::RIN_TELEPORT_CONTROL, 1, bless)
+            },
+            Item {
+                look: "iron".to_owned(),
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Cursed)
+            },
+            item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+        ];
+        s
+    };
+    let (xorn, cursed) = (Some(Form::Xorn), Bless::Cursed);
+    assert_eq!(hero("copper", cursed, xorn).eats_ring(), Some('r'));
+    let mut full = hero("iron", cursed, xorn);
+    full.hero.hunger = Hunger::Satiated;
+    assert_eq!(full.eats_ring(), Some('r'), "copies find out whether it chokes");
+    assert_eq!(hero("jade", cursed, xorn).eats_ring(), None, "no metal");
+    assert_eq!(hero("copper", cursed, Some(Form::Lich)).eats_ring(), None);
+    assert_eq!(
+        hero("copper", Bless::Uncursed, xorn).eats_ring(),
+        None,
+        "that one comes off"
+    );
+}
+
+/// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
+#[test]
+fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {
+    const WALL: u8 = 1;
+    let refused = |other: Kind, spins: bool, shut: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (17..24).flat_map(|x| (8..13).map(move |y| (x, y)));
+        let land = land.map(|(x, y)| {
+            let ground = if shut && x == 22 { WALL } else { FLOOR };
+            format!("[{},{ground}]", Square::new(x, y).cell())
+        });
+        let land: Vec<String> = land.collect();
+        let up = Square::new(23, 10).cell();
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(
+                r#""whole":1,"hero":{hero},"land":[{}],"ways":[{{"i":{up},"up":1}}]"#,
+                land.join(",")
+            ),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("ogre king"),
+            name: "ogre king".to_owned(),
+            glyph: 'O',
+            at: Square::new(20, 12),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.pack.items = vec![
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+            Item {
+                letter: Some('a'),
+                worn: Worn::LEFT_RING,
+                ..item(other, 1, Bless::Uncursed)
+            },
+            Item {
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+            },
+        ];
+        if spins {
+            s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+        }
+        nethack::guard::refuse(&s, &Request::keys("Ra")).is_some()
+    };
+    let (acts, floats) = (Kind::RIN_FREE_ACTION, Kind::RIN_LEVITATION);
+    assert!(refused(acts, false, false) && !refused(acts, true, false));
+    assert!(refused(floats, false, false) && !refused(floats, true, false));
+    assert!(refused(floats, true, true), "its feet do not take it to the stairs");
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
@@ -4945,6 +5657,47 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
     }
 }
 
+/// Eight that an air elemental can do nothing to stood about a Tourist on Air, and nothing to him: what his ring makes of him there breaks out of them.
+#[test]
+fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
+    let on = |dl: i16, dep: i16, hemmed: bool| {
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            hemmed,
+            ..State::default()
+        };
+        let hero = format!(r#""whole":1,"hero":{{"x":42,"y":6,"dn":7,"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+        s.suited()
+    };
+    assert_eq!(on(4, -2, true), Form::Dragon);
+    assert_eq!(on(4, -2, false), Form::Air);
+    assert_eq!(on(3, -3, true), Form::Dragon, "on Fire");
+    assert_eq!(on(3, -3, false), Form::Air);
+    assert_eq!(on(2, -4, true), Form::Air, "on Water");
+}
+
+/// A Samurai stood four looks long on one square of Air as a dragon, with somebody turned to dust in each, and his life was ended as one shut in.
+#[test]
+fn a_dragon_that_fights_where_it_stands_on_air_is_not_shut_in() {
+    let mut course = Course::begun(&State::default(), Duration::ZERO, 0);
+    course.shut = 3;
+    let (air, dragon) = (Some(Form::Air), Some(Form::Dragon));
+    assert_eq!(course.shut_after(true, true, (air, air), false), 4);
+    assert_eq!(course.shut_after(true, true, (None, None), false), 4, "in its own body");
+    assert_eq!(course.shut_after(true, true, (air, air), true), 0, "it killed");
+    assert_eq!(course.shut_after(true, true, (air, dragon), false), 0);
+    assert_eq!(course.shut_after(true, true, (dragon, dragon), false), 0);
+    assert_eq!(course.shut_after(true, true, (dragon, air), false), 0, "a new body");
+    assert_eq!(course.shut_after(true, false, (air, air), false), 0, "it moved");
+    assert_eq!(
+        course.shut_after(false, true, (dragon, dragon), true),
+        4,
+        "on another plane"
+    );
+}
+
 /// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
 /// before it does anything else, and is saved elsewhere.
 #[test]
@@ -4978,6 +5731,9 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     // A xorn with the Amulet goes through on purpose.
     maze.hero.form = Some(Form::Xorn);
     assert!(!maze.submerged());
+    let wades = |x| maze.way(&[]).wades(maze.level().expect("a level"), Square::new(x, 12));
+    assert!(wades(25), "its step into one takes an `m`");
+    assert!(!wades(24));
 }
 
 /// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
@@ -5065,6 +5821,19 @@ fn a_hero_that_stumbles_knows_its_gloves() {
     ));
     s.take(says(6, "You stumble."));
     assert!(s.hampered().is_none());
+}
+
+/// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
+#[test]
+fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {
+    let asks = |prompt: &str| {
+        let mut s = State::default();
+        s.view.prompt = Some(prompt.to_owned());
+        s.asks_level()
+    };
+    assert!(asks("To what level do you want to teleport?"));
+    assert!(!asks("Where do you want to be teleported?"));
+    assert!(!State::default().asks_level());
 }
 
 /// A part of a level that is solid rock shows no floor to whoever stands in it.
@@ -5243,10 +6012,12 @@ fn a_hero_in_the_rock_becomes_what_goes_through_it() {
         ..State::default()
     };
     let hero = r#"{"x":47,"y":6,"dn":1,"dl":10,"dep":37}"#;
-    let floor = Square::new(50, 6);
+    // A floor that may lead on, and a square of one that the rock shuts in.
+    let (floor, pocket) = (Square::new(50, 6), Square::new(60, 6));
+    let land = [floor, Square::new(51, 6), pocket].map(|q| format!("[{},{FLOOR}]", q.cell()));
     s.take(view(
         5,
-        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, floor.cell()),
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
     ));
     let on = |kind| Item {
         worn: Worn::LEFT_RING,
@@ -5264,6 +6035,10 @@ fn a_hero_in_the_rock_becomes_what_goes_through_it() {
     assert!(becomes(&s).contains("xorn"));
     s.hero.at = floor;
     assert!(!s.walled() && becomes(&s).contains("arch-lich"));
+    s.hero.at = pocket;
+    assert!(s.pocketed() && becomes(&s).contains("xorn"));
+    s.pack.items.pop();
+    assert!(becomes(&s).contains("arch-lich"), "without the Amulet");
 }
 
 /// A Priest zapped his nemesis into a lich, who fled with the Bell, and each of 14 lives began from a save made after that.
@@ -5559,6 +6334,77 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
     assert_eq!(from(7, 4, died()), PointId(1));
     assert_eq!(from(7, 2, lost()), PointId(1));
     assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
+}
+
+/// A hero above the Sanctum after the ritual, with the ring that says into what and a wand of polymorph of so many charges.
+fn above_the_sanctum(charges: i16) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let place = Place::new(Branch::Gehennom, 20);
+    s.hero.place = place;
+    s.hero.deeds.insert(Deed::Invoked);
+    let mut dungeon = Dungeon::new("r".into());
+    dungeon.deepest(place);
+    s.dungeon = Arc::new(dungeon);
+    s.view.status = Some(Status::default());
+    s.pack.items = vec![
+        Item {
+            letter: Some('a'),
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+    ];
+    s
+}
+
+/// A Caveman and a Priest each spent the last charge there on a vampire, which teleports nowhere in the Sanctum.
+#[test]
+fn the_last_charge_above_the_sanctum_is_an_arch_lichs() {
+    let body = |charges, leaps: Option<(Kind, Bless)>| {
+        let mut s = above_the_sanctum(charges);
+        s.pack.items.extend(leaps.map(|(kind, bless)| item(kind, 1, bless)));
+        climb::body(&s)
+    };
+    let (scroll, wand) = (Kind::SCR_TELEPORTATION, Kind::WAN_TELEPORTATION);
+    for charges in [0, 1, 5] {
+        assert_eq!(body(charges, Some((scroll, Bless::Uncursed))), Form::Lich);
+        assert_eq!(
+            body(charges, Some((wand, Bless::Uncursed))),
+            Form::Lich,
+            "an empty one has a last charge"
+        );
+    }
+    assert_eq!(
+        body(1, Some((scroll, Bless::Cursed))),
+        Form::Vampire,
+        "that leads off the level"
+    );
+    assert_eq!(body(1, None), Form::Vampire, "with nothing to teleport by");
+    let mut s = above_the_sanctum(1);
+    s.pack.items.push(item(scroll, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!s.goes_as_lich(), "with the Amulet");
+    s.pack.items.pop();
+    s.hero.place.level -= 1;
+    assert!(!s.goes_as_lich(), "on the level above");
+}
+
+/// A Tourist with a Strength of 3 had the power for a teleport at will, and asked for one as a tengu for 151 s.
+#[test]
+fn who_is_too_weak_teleports_not_at_will() {
+    for (line, wills) in [
+        ("St:3 Dx:9 Co:11 Pw:95(95)", false),
+        ("St:4 Dx:9 Co:11 Pw:95(95)", true),
+        ("St:18/02 Dx:9 Co:11 Pw:30(95)", true),
+        ("St:18 Dx:9 Co:11 Pw:29(95)", false),
+    ] {
+        let mut s = State::default();
+        s.view.text = line.to_owned();
+        assert_eq!(s.wills(), wills, "{line}");
+    }
 }
 
 /// The Book is a book to the game, and no copy that the Wizard had robbed of it counted as worse for that.
