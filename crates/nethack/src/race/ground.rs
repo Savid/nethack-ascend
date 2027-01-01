@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
@@ -518,6 +519,76 @@ impl<'a> Record<'a> {
         poor && self.richer(p)
     }
 
+    /// Whether a point has lost a relic that an older one still holds, with every other that this one had by then. Whatever it reached without that one
+    /// counts for nothing. In one round three heroes began lives from such points, and none had it back or did the ritual: a Barbarian 29, with 30
+    /// points that held all three, as he had been beaten from those more often; a Monk 32; and a Knight, whose Bell was gone as she took up the Book, 44 in
+    /// 324 s, with one from 16 s before.
+    ///
+    /// Its first lives may have it back where the thief is about or fell on that very level.
+    fn robbed(&self, p: &State) -> bool {
+        const LIVES: usize = 2;
+        const ABOUT: i64 = 20;
+        let lacks = |p: &State| {
+            let (due, has) = (p.relics_due(), p.pack.relics());
+            Relics {
+                bell: due.bell && !has.bell,
+                candelabrum: due.candelabrum && !has.candelabrum,
+                book: due.book && !has.book,
+                amulet: due.amulet && !has.amulet,
+            }
+        };
+        let gone = lacks(p);
+        if !p.ruleset.finds_gear || gone == Relics::default() {
+            return false;
+        }
+        let holds = |(id, point): (PointId, &Point<State>)| {
+            let q = &point.state;
+            q.hero.turn < p.hero.turn
+                && q.pack.relics().of(gone) > 0
+                && lacks(q) == Relics::default()
+                && q.hero.wishes >= p.hero.wishes
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+        };
+        let seen = |h: &Holder| p.sighting(h.species).is_some_and(|s| p.hero.turn <= s.turn + ABOUT);
+        let near = |h: &Holder| h.at.place == p.hero.place && (h.dead || seen(h)) && p.stolen(h.relic);
+        let begun = || {
+            let same = self.run.points.iter().filter(|(_, q)| lacks(&q.state) == gone);
+            same.filter_map(|(id, _)| self.failed.get(id)).sum::<usize>()
+        };
+        let chance = p.legs.holders.iter().any(near) && begun() < LIVES;
+        !chance && self.ready().any(holds)
+    }
+
+    /// Whether a point lacks what some games have ended for the want of before the ritual, and an older one with the Bell and the Candelabrum holds it: the
+    /// scroll that lifts the curse of a relic, or seven candles. Of 53 heroes with games that ended for that curse 25 of the 27 with one or two came to
+    /// the ritual, and 11 of the 26 with more. A Barbarian's two scrolls were washed blank in a moat: 95 games ended so, and 283 of 301 began from saves
+    /// without one. That its relics are not cursed now helps little, as the Wizard curses them again.
+    fn wanting(&self, p: &State) -> bool {
+        const ENDS: usize = 3;
+        if !p.ruleset.finds_gear || p.invoked() || p.pack.relics().amulet {
+            return false;
+        }
+        let ended = |what: &str| self.lacks.get(what).is_some_and(|all| all.len() >= ENDS);
+        let better = |has: fn(&State) -> bool| {
+            let older = |(id, point): (PointId, &Point<State>)| {
+                let q = &point.state;
+                let relics = q.pack.relics();
+                has(q)
+                    && relics.bell
+                    && relics.candelabrum
+                    && relics.cover(q.relics_due())
+                    && q.hero.turn < p.hero.turn
+                    && q.hero.wishes >= p.hero.wishes
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+            };
+            !has(p) && self.ready().any(older)
+        };
+        ended("it lacks what lifts the curse of a relic") && better(State::frees)
+            || ended("it lacks seven candles") && better(State::candled)
+    }
+
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
     /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
     /// or that is left for any other ([`Self::shut`]).
@@ -696,6 +767,8 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
+                        || self.robbed(p)
+                        || self.wanting(p)
                         || self.poor_up_there(id, p)
                         || self.thin_on_fire(p)
                         || self.dazed(p),
@@ -868,7 +941,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    let leads = |p: &Point<State>| {
+        let s = &p.state;
+        !record.hopeless(s) && !record.stuck(s) && !record.robbed(s) && !record.wanting(s)
+    };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -1149,7 +1225,7 @@ impl State {
     }
 
     /// The relics the line has had and still needs. The invocation spends its three.
-    fn relics_due(&self) -> Relics {
+    pub(crate) fn relics_due(&self) -> Relics {
         let had = |g| self.reached.contains(&g);
         let due = !self.invoked();
         Relics {

@@ -2638,6 +2638,116 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");
 }
 
+/// A Barbarian with the Book began 29 lives from saves that had been robbed of his relics, with 30 that held all three.
+#[test]
+fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
+    const RELICS: [Kind; 3] = [
+        Kind::BELL_OF_OPENING,
+        Kind::CANDELABRUM_OF_INVOCATION,
+        Kind::SPE_BOOK_OF_THE_DEAD,
+    ];
+    let stood = |level: u8, turn: i64, holds: &[Kind]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let depth = 27 + level;
+        s.take(view(
+            turn,
+            &format!(r#""hero":{{"x":20,"y":8,"dn":1,"dl":{level},"dep":{depth}}}"#),
+        ));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (100, 100, 20);
+        s.reached
+            .extend([Goal::Wand, Goal::Bell, Goal::Valley, Goal::Candelabrum, Goal::Book]);
+        for relic in holds {
+            s.pack.items.push(item(*relic, 1, Bless::Uncursed));
+        }
+        // Whoever took one may be caught yet.
+        for relic in RELICS.into_iter().filter(|r| !holds.contains(r)) {
+            s.legs.holders.push(Holder {
+                relic,
+                species: Species::WIZARD_OF_YENDOR,
+                at: Spot {
+                    place: s.hero.place,
+                    at: Square::new(30, 8),
+                },
+                stolen: true,
+                dead: false,
+            });
+        }
+        s
+    };
+    // Which save the next life begins from after so many that began from the first and ended 30 s on.
+    let ended = |lives: u32, why: Option<&str>, saves: &[&State]| {
+        let line = |n| {
+            let mut line = game(saves[0].clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(1),
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            if let Some(why) = why {
+                line.end = Some(End::Restore(why.to_owned()));
+            }
+            (GameId(n), line)
+        };
+        let point = |s: &&State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new((*s).clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(line).collect(),
+            points: (1..).map(PointId).zip(saves.iter().map(point)).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let next = |lives, saves: &[&State]| ended(lives, None, saves);
+    let whole = stood(15, 1000, &RELICS);
+    let robbed = stood(16, 1100, &RELICS[1..2]);
+    for lives in [1, 6, 7, 12, 13, 30] {
+        assert_eq!(next(lives, &[&whole, &robbed]), 1, "{lives} lives lost");
+    }
+    assert_eq!(next(1, &[&robbed]), 1, "no other");
+    let bare = stood(15, 1000, &RELICS[1..2]);
+    assert_eq!(next(7, &[&bare, &robbed]), 2, "robbed as well");
+    // What fell with its thief on that level is a few steps away, for two lives.
+    let mut near = robbed.clone();
+    near.legs.holders.iter_mut().for_each(|h| h.dead = true);
+    assert_eq!(next(13, &[&whole, &near]), 2);
+    assert_eq!(next(2, &[&near, &whole]), 2);
+    // A Knight took up the Book when her Bell was gone, and began 44 lives from after that.
+    let mut before = stood(13, 900, &RELICS[..2]);
+    before.reached.remove(&Goal::Book);
+    before.legs.holders.clear();
+    let robbed = stood(14, 1100, &RELICS[1..]);
+    for lives in [1, 7, 13, 30] {
+        assert_eq!(next(lives, &[&before, &robbed]), 1, "{lives} lives lost");
+    }
+    // A Barbarian's scrolls of remove curse were washed blank, and of his 301 lives 283 began from saves without one.
+    let lit = |level, turn| {
+        let mut s = stood(level, turn, &RELICS);
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s
+    };
+    let (washed, later) = (lit(14, 1000), lit(16, 1100));
+    let mut cured = lit(13, 900);
+    cured.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    let curse = Some("it lacks what lifts the curse of a relic");
+    for lives in [3, 7, 20] {
+        assert_eq!(ended(lives, curse, &[&washed, &cured, &later]), 2, "{lives} ends");
+    }
+    let dark = stood(16, 1100, &RELICS);
+    assert_eq!(ended(3, Some("it lacks seven candles"), &[&dark, &washed]), 2);
+}
+
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
 /// seventeen seconds before.
 #[test]
@@ -2945,6 +3055,29 @@ fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
     robbed.legs.holders = vec![thief(BOTH[0])];
     assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
     robbed.legs.holders.push(thief(BOTH[1]));
+    assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // Without them for so long it is given up.
+    robbed.legs.robbed_at = Some(9001);
+    robbed.hero.turn = 9301;
+    assert_eq!(robbed.bereft(), None);
+    robbed.hero.turn = 9302;
+    assert!(robbed.bereft().is_some() && !ends(&robbed).is_empty());
+    (robbed.legs.robbed_at, robbed.hero.turn) = (None, 9001);
+    // He fell, and may have had them on him. They lay nowhere there, and another of him may have them while he is about.
+    robbed.kills.push(Kill {
+        species: WIZARD,
+        turn: 9000,
+        at: spot,
+    });
+    assert_eq!(robbed.bereft(), None);
+    robbed.legs.book.searched.push(spot);
+    assert!(robbed.bereft().is_some() && !ends(&robbed).is_empty());
+    robbed.sighted.push(Sighting {
+        species: WIZARD,
+        turn: 8990,
+        at: spot,
+        peaceful: false,
+    });
     assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
     // The Bell is back, and nobody has the other.
     let left = holds(&BOTH[..1], 9100);
