@@ -370,6 +370,12 @@ pub struct Notes {
     /// The turns that this copy wears that ring for.
     #[serde(skip)]
     pub waits: u8,
+    /// That it wore it for all of them, and nothing changed it.
+    #[serde(skip)]
+    pub bided: bool,
+    /// That a zap or a genetic engineer's touch had the game ask what it becomes, which it still does.
+    #[serde(skip)]
+    pub touched_up: bool,
     /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
     #[serde(default)]
     pub blinks: u32,

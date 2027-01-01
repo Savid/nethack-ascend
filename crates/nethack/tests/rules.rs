@@ -1421,6 +1421,61 @@ fn a_scroll_of_remove_curse_is_doubted_once_after_each_curse() {
     assert_eq!(s.doubted(), ['a']);
 }
 
+/// A Valkyrie took a ring of increase accuracy for one of polymorph. Her zaps with it on counted for its work, so that nothing found it out any more, and the
+/// copies that had found it out told her the same look again.
+#[test]
+fn a_ring_that_is_none_of_polymorph_is_found_out_for_good() {
+    let (poly, asks) = (Kind::RIN_POLYMORPH, "Become what kind of monster? [type the name]");
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items = vec![
+        Item {
+            worn: Worn::RIGHT_RING,
+            look: "black onyx".to_owned(),
+            ..item(poly, 1, Bless::Uncursed)
+        },
+        Item {
+            letter: Some('z'),
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+    ];
+    // Its step, what the game said and asked, and whether the question was answered: each leads to the next.
+    let mut step = |keys: &str, said: &str, asked: bool, answered: bool| {
+        s.does(&Request::keys(keys).json());
+        s.view.messages = vec![said.to_owned()];
+        s.view.prompt = asked.then(|| asks.to_owned());
+        s.view.answered = answered
+            .then(|| (asks.to_owned(), "x".to_owned()))
+            .into_iter()
+            .collect();
+        s.molted()
+    };
+    assert!(!step("zz.", "", true, false));
+    assert!(!step(r"Kop\r", "", true, true), "asked again");
+    assert!(!step(r"xorn\r", "You turn into a xorn!", false, true), "by the zap");
+    assert!(!step(
+        "ms",
+        "You are subjected to a freakish metamorphosis.",
+        true,
+        false
+    ));
+    assert!(!step(r"xorn\r", "You turn into a xorn!", false, true), "by the touch");
+    assert!(!step("ms", "", true, false));
+    assert!(step(r"xorn\r", "You turn into a xorn!", false, true), "by the ring");
+
+    let look = s.pack.items[0].known_by();
+    Arc::make_mut(&mut s.dungeon).looks.insert(look.clone(), poly);
+    let copy = s.clone();
+    Arc::make_mut(&mut s.dungeon).looks_not(look.clone(), poly);
+    Arc::make_mut(&mut s.dungeon).hear(&copy.dungeon);
+    s.learn_looks();
+    assert!(!s.dungeon.looks.contains_key(&look));
+    Arc::make_mut(&mut s.dungeon).looks_so(look.clone(), poly);
+    assert_eq!(s.dungeon.looks.get(&look), Some(&poly), "the game itself says so");
+}
+
 /// Three cursed scrolls of teleportation fell beside a Caveman as he wished for them, and three other looks went for such then.
 #[test]
 fn what_looks_otherwise_is_not_the_wish_that_is_still_to_come() {

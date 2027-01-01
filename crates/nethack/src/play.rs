@@ -400,7 +400,8 @@ impl Game {
                 () => &mut self.state.found.crossed,
             };
             *count += u32::from(blinked);
-            self.state.found.molts += u32::from(self.state.molted());
+            let molted = self.state.molted();
+            self.state.found.molts += u32::from(molted);
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
             let to = self.state.hero.place;
