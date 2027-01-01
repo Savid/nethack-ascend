@@ -2273,9 +2273,10 @@ fn a_hero_that_makes_its_own_leap_wishes_for_charges() {
     let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
     let with = |more: &[(Kind, u32)]| {
         let mut s = s.clone();
-        s.pack
-            .items
-            .extend(more.iter().map(|(k, n)| item(*k, *n, Bless::Uncursed)));
+        s.pack.items.extend(more.iter().zip('q'..).map(|((k, n), l)| Item {
+            letter: Some(l),
+            ..item(*k, *n, Bless::Uncursed)
+        }));
         s
     };
     let (blank, daze, leap) = (
