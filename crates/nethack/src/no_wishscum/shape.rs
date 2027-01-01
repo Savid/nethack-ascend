@@ -1466,7 +1466,12 @@ impl State {
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
     pub fn browses(&self) -> bool {
         let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
-        let said = || self.view.messages.iter().any(|m| m.contains(SENSED));
+        // An answer to some other question plays nothing there and leaves the words in the prompt alone: 126 of 192 copies that waited for a Tourist's ring of
+        // polymorph stood before that map till their turns were over.
+        let said = || {
+            let mut words = self.view.messages.iter().chain(&self.view.prompt);
+            words.any(|m| m.contains(SENSED))
+        };
         self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
     }
 

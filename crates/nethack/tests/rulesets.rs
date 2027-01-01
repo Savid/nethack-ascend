@@ -1318,9 +1318,12 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
 #[test]
 fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
     let said = |text: &str| vec![text.to_owned()];
-    for (messages, first) in [
-        (said("You sense your surroundings."), r"\e"),
-        (said("You hear the splashing."), "l"),
+    let map = "You sense your surroundings.";
+    for (messages, prompt, first) in [
+        (said(map), None, r"\e"),
+        // So it is where an answer to some other question took the words away.
+        (Vec::new(), Some(map.to_owned()), r"\e"),
+        (said("You hear the splashing."), None, "l"),
     ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
@@ -1332,7 +1335,7 @@ fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
             ..State::default()
         };
         (s.hero.hp, s.hero.hp_max) = (16, 16);
-        s.view.messages = messages;
+        (s.view.messages, s.view.prompt) = (messages, prompt);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
         let _ = block_on(g.keys("l"));
         let world = machine.world.lock().expect("the world");
