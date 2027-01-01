@@ -856,7 +856,8 @@ impl State {
 
     /// Whether one charge is all that it has for another body by the wand.
     pub fn on_last_change(&self) -> bool {
-        self.pack.charges(Kind::WAN_POLYMORPH) == 1 && !self.charges()
+        // A blind one reads no scroll now, and has it all the same.
+        self.pack.charges(Kind::WAN_POLYMORPH) == 1 && self.fills() == 0 && !self.charges()
     }
 
     /// Which of the two scrolls that show it the portals of the Planes it lacks and has the ink for, once no water is left on its way up: the moat

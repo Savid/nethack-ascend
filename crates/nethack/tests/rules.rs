@@ -3789,6 +3789,7 @@ fn a_hero_with_ink_and_no_change_of_body_left_writes_one_above_medusas_sea() {
         s.hero.place = Place::new(Branch::Doom, dl);
         let wand = Item {
             id: 7,
+            letter: Some('w'),
             spe: 0,
             ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
         };
