@@ -710,6 +710,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     // One of its own body goes up in its suit, which a worm's and a dragon's body burst. So its copies go down with that in the pack: all where nobody is
     // near, every other one where somebody is, and none with a foe beside it, as most suits take five turns.
     const POINT: i64 = 18;
+    /// What hands are worth to it, with which it dresses: a Valkyrie came out as a dragon where a lich with the same pack stood beside the altar.
+    const HANDS: i64 = 200;
+    let handless = |s: &State| s.hero.form.is_some_and(|f| !f.hands());
     let suit = s.pack.armor(Slot::Suit).filter(|_| s.ruleset.own_body);
     let suit = suit.map(|i| (i.id, i64::from(i.ac())));
     let brings = move |s: &State| suit.is_some_and(|(id, _)| s.pack.items.iter().any(|i| i.id == id));
@@ -750,7 +753,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         let light = shape::PIECE * loot::light(s);
         // A dragon and a worm wear none of it and have no hands to zap or to dress with, so one of its own body goes up bare till that one ends.
         let on = if s.ruleset.own_body {
-            shape::PIECE * loot::light_on(s)
+            shape::PIECE * loot::light_on(s) - if handless(s) { HANDS } else { 0 }
         } else {
             0
         };
@@ -830,9 +833,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         if set.better(&mut best, &mut judge).await {
             break;
         }
-        let bare = |s: &State| s.ruleset.own_body && s.hero.form.is_some_and(|f| !f.hands());
         match &best {
-            Some((_, t)) if bare(&t.state) && more < DRESSED => more += 1,
+            Some((_, t)) if t.state.ruleset.own_body && handless(&t.state) && more < DRESSED => more += 1,
             Some(_) => break,
             None => {}
         }

@@ -62,9 +62,14 @@ impl State {
     /// Whether it teleports in the Sanctum: it is an arch-lich or can be one, and holds a wand for that, be it for the last charge of an empty one, or a
     /// scroll that isn't cursed. A Samurai with an empty wand of polymorph sent twice as many copies down there for three cursed ones.
     pub fn leaps_as_lich(&self) -> bool {
-        let jumps = |i: &Item| i.kind == Kind::WAN_TELEPORTATION || i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
         let lich = self.hero.form == Some(Form::Lich) || self.alters() || self.charges();
-        lich && self.pack.items.iter().any(jumps)
+        lich && self.bears_leap()
+    }
+
+    /// Whether it holds what an arch-lich teleports by in the Sanctum.
+    pub fn bears_leap(&self) -> bool {
+        let jumps = |i: &Item| i.kind == Kind::WAN_TELEPORTATION || i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        self.pack.items.iter().any(jumps)
     }
 
     /// Whether it is on its way from the ritual to the Amulet, which a hero of its own body goes in whatever body brings it there. In the Sanctum an

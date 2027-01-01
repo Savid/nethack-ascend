@@ -5300,9 +5300,9 @@ fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
         s.leaps_as_lich()
     };
     assert!(leaps(Bless::Uncursed, 4) && !leaps(Bless::Cursed, 4) && !leaps(Bless::Uncursed, 0));
-    let last = |ruleset, scroll: bool| {
+    let last = |ruleset, charges, scroll: bool| {
         let mut s = s.clone();
-        (s.ruleset, s.pack.items[0].spe) = (ruleset, 1);
+        (s.ruleset, s.pack.items[0].spe) = (ruleset, charges);
         s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
         if scroll {
             s.pack.items.push(item(Kind::SCR_TELEPORTATION, 3, Bless::Uncursed));
@@ -5310,8 +5310,9 @@ fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
         climb::body(&s)
     };
     for ruleset in [&NO_WISHSCUM_OWN, &NO_WISHSCUM] {
-        assert_eq!(last(ruleset, true), Form::Lich, "the last charge above the Sanctum");
-        assert_eq!(last(ruleset, false), Form::Vampire, "with nothing to teleport by");
+        assert_eq!(last(ruleset, 1, true), Form::Lich, "the last charge above the Sanctum");
+        assert_eq!(last(ruleset, 0, true), Form::Lich, "one that is wrested from the wand");
+        assert_eq!(last(ruleset, 1, false), Form::Vampire, "with nothing to teleport by");
     }
     let mut higher = s.clone();
     higher.hero.place.level -= 1;
