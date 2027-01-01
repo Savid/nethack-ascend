@@ -5206,6 +5206,9 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     // A xorn with the Amulet goes through on purpose.
     maze.hero.form = Some(Form::Xorn);
     assert!(!maze.submerged());
+    let wades = |x| maze.way(&[]).wades(maze.level().expect("a level"), Square::new(x, 12));
+    assert!(wades(25), "its step into one takes an `m`");
+    assert!(!wades(24));
 }
 
 /// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
