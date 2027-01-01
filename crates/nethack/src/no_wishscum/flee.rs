@@ -330,10 +330,11 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
 
 /// What the game says was done to a crowd just now.
 pub fn calmed(s: &State) -> Option<&'static str> {
-    const TOLD: [(&str, &str); 4] = [
+    const TOLD: [(&str, &str); 5] = [
         ("neighborhood ", "taming"),
         ("Nothing interesting ", "taming"),
         ("You turn the pages of the Book of the Dead", "the Book"),
+        ("You extract a loud", "a bugle"),
         ("You produce a frightful, grave", "a horn"),
     ];
     let said = |w: &str| s.view.messages.iter().any(|m| m.contains(w));
@@ -387,7 +388,7 @@ pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let town = shown && s.pack.relics().amulet && climb::in_town(s);
-    let blows = s.loud(false).is_some() && s.foes_in(2).count() > 1;
+    let blows = s.loud(true).is_some() && s.foes_in(2).count() > 1;
     let holds = s.soothes_by().is_some() || s.recites().is_some() || blows;
     if g.copy || !town || !holds || s.hero.turn < s.found.hushed {
         return Ok(false);
@@ -425,7 +426,8 @@ pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
     Ok(calms)
 }
 
-/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow.
+/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow. In Orcus' town a
+/// bugle does as well: no soldier is there to wake, and what else hears it near by flees as from a horn (`music.c` `awaken_soldiers`).
 pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
     /// One in 25 that flee stops at it each turn (`monmove.c` `m_move`), and others come.
     const LASTS: i64 = 8;
@@ -435,7 +437,8 @@ pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
         return Ok(false);
     }
     *blown = s.hero.turn;
-    blow(c, false).await
+    let wakes = climb::in_town(s);
+    blow(c, wakes).await
 }
 
 /// Zaps a ray of sleep, or else of death or cold, the way where most that are awake stand in line: priests have nothing against sleep but
