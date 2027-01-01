@@ -658,12 +658,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if eats && loot::feed(g).await? {
             return Ok(());
         }
-        if shape::mint(g).await?
-            || shape::gains_say(g).await?
-            || shape::ring_up(g).await?
-            || shape::freshen(g).await?
-            || loot::hat(g).await?
-        {
+        if shape::mint(g).await? || shape::ring_up(g).await? || shape::freshen(g).await? || loot::hat(g).await? {
             return Ok(());
         }
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish

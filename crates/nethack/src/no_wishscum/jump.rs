@@ -724,38 +724,6 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(went)
 }
 
-/// What may tell a copy whether a ring is that of teleport control, as each asks with it where to: a scroll that is not cursed or its wand, where its level
-/// lets anybody teleport, and a cursed scroll anywhere.
-pub(super) fn asks_where(s: &State) -> Vec<String> {
-    let bars = s.barred.contains(&s.hero.place) || s.at_special("valley");
-    let wand = |i: &&Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0 && !bars;
-    let scroll = |i: &&Item| i.kind == Kind::SCR_TELEPORTATION && (i.cursed() || !bars) && !i.name.contains("unpaid");
-    // A wand may hold less than it counts, and then no copy learns a thing.
-    let reads = s
-        .pack
-        .items
-        .iter()
-        .filter(scroll)
-        .filter_map(|i| i.letter)
-        .map(|l| format!("r{l}"));
-    let zaps = s
-        .pack
-        .items
-        .iter()
-        .filter(wand)
-        .filter_map(|i| i.letter)
-        .map(|l| format!("z{l}."));
-    reads.chain(zaps).collect()
-}
-
-/// Whether it is asked so.
-pub(super) fn asked(s: &State) -> bool {
-    s.view
-        .prompt
-        .as_deref()
-        .is_some_and(|p| p.contains(WHERE) || p.contains(ASKS))
-}
-
 /// The empty wand of teleportation of an arch-lich that has nothing else to teleport with, where the level bars that to others.
 pub fn dregs(s: &State) -> Option<char> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
@@ -1225,7 +1193,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
 }
 
 /// Takes the ring of that letter, which it has on, for one of teleport control.
-pub(super) fn controls(g: &mut Game, ring: Option<char>) {
+fn controls(g: &mut Game, ring: Option<char>) {
     g.state.pack.learn(|i| {
         if i.letter == ring && i.on() && i.kind.class() == Class::Ring {
             i.kind = Kind::RIN_TELEPORT_CONTROL;

@@ -2537,19 +2537,14 @@ pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    // One that charges is paper to a zap as well. With a say in where they come down the first set of copies had the Amulet 22 times in 22, and with
-    // nothing to teleport by 3 times in 13: a Rogue held ten charges and two of these scrolls there, and never had it.
-    let (paper, n): (Is, u32) = match s.pile() {
-        0 if bodies > 1 => (Item::charges, s.fills().min(1)),
-        n => (Item::sound, n),
-    };
+    let n = s.pile();
     let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
     if g.copy || !due || bodies < if lich { 1 } else { 2 } {
         return Ok(false);
     }
     // On the stairs one sheet by itself stays where it is laid.
     let n = if s.on_steps() { 1 } else { n };
-    change(g, paper, n, Kind::SCR_TELEPORTATION).await
+    change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await
 }
 
 /// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero

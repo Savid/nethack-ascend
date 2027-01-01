@@ -364,9 +364,6 @@ pub struct Notes {
     pub minted: u8,
     #[serde(default)]
     pub mint: Option<Place>,
-    /// The levels where copies tried for a ring of teleport control.
-    #[serde(default)]
-    pub steered: Vec<Place>,
     /// That it did not come off this copy again.
     #[serde(skip)]
     pub stuck: bool,
