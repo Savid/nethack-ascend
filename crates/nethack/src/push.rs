@@ -368,7 +368,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     let vain = s.view.messages.iter().any(vain);
     if boulder && vain && s.ruleset.finds_gear && s.hero.at == at && s.hero.place == place {
         let force = letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe != 0);
-        return match (s.pick(), force) {
+        return match (s.pick(), force.or_else(|| s.recasts())) {
             (Some(pick), _) => g.keys(format!(r"a{pick}{}\e", dir.key())).await,
             (None, Some(wand)) => g.keys(format!("z{wand}{}", dir.key())).await,
             (None, None) => {
@@ -415,6 +415,14 @@ impl State {
         letter(self, is).filter(|_| self.hero.form.is_none_or(Form::hands))
     }
 
+    /// The wand that makes another thing of a boulder, where it has a few charges left: nine times in ten that is a statue, which bars nobody (`zap.c`
+    /// `poly_obj`, `objects.h`). A Caveman with ten of them stood for 343 s behind the one before Vlad's hall.
+    fn recasts(&self) -> Option<char> {
+        const KEPT: i16 = 2;
+        letter(self, |i| i.kind == Kind::WAN_POLYMORPH && i.spe > KEPT)
+            .filter(|_| self.hero.form.is_none_or(Form::hands))
+    }
+
     /// Whether the ring that lifts it comes off its hand.
     fn comes_down(&self) -> bool {
         let ring = self
@@ -433,7 +441,7 @@ impl State {
 pub fn loosens(g: &mut Game) {
     let s = &g.state;
     let force = || letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe > 0);
-    if g.copy || !s.ruleset.finds_gear || s.burrows() || s.pick().or_else(force).is_none() {
+    if g.copy || !s.ruleset.finds_gear || s.burrows() || s.pick().or_else(force).or_else(|| s.recasts()).is_none() {
         return;
     }
     let (place, boulders) = (s.hero.place, s.boulders());
