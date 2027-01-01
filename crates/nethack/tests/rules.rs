@@ -5711,7 +5711,7 @@ fn a_bell_that_no_copy_could_try_stays_in_doubt() {
     assert!(s.asks_relics());
     assert!(s.takes_bound() && s.spares_cure());
     s.hero.form = Some(Form::Vampire);
-    (s.found.asked, s.found.untold) = (Some(105), vec![Kind::BELL_OF_OPENING]);
+    (s.found.sounded, s.found.untold) = (Some(105), vec![Kind::BELL_OF_OPENING]);
     assert!(s.hexed() && !s.asks_relics(), "at once again");
     assert!(!s.takes_bound() && !s.spares_cure(), "the scroll is for the Bell");
     s.hero.turn = 125;

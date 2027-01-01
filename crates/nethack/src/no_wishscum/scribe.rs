@@ -470,7 +470,7 @@ impl State {
     pub fn asks_relics(&self) -> bool {
         const AGAIN: i64 = 20;
         let due = |t: i64| self.hero.turn >= t + AGAIN || self.hero.cursed_turn > Some(t);
-        self.hexed() && !self.jinxed() && self.found.asked.is_none_or(due)
+        self.hexed() && !self.jinxed() && self.found.sounded.is_none_or(due)
     }
 
     /// Whether it has a scroll of remove curse for something else than the relics known to be cursed, without which there is no ritual. On the level of
@@ -832,7 +832,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if g.state.asks_relics() && !g.copy {
-        g.state.found.asked = Some(g.state.hero.turn);
+        g.state.found.sounded = Some(g.state.hero.turn);
         if invoke::tell(g).await? {
             g.state.found.proved = g.state.hero.cursed_turn;
         }
