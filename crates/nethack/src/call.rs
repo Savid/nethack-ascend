@@ -394,6 +394,7 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
                     "as an arch-lich that teleported by chance where the level bars it",
                 ),
                 (s.found.molts, "in bodies by a ring of polymorph that copies wore"),
+                (s.found.windfalls, "by wishes of a wand that was not the Castle's"),
             ];
             let told = told.iter().filter(|(n, _)| *n > 0);
             let told: String = told.map(|(n, how)| format!(", {how}, times: {n}")).collect();
@@ -701,5 +702,20 @@ impl Why {
             Why::Dry(wish) => format!("no wish is to be had here for {wish}"),
             Why::Open(goal) => format!("the way to {} is yours to choose", goal.name()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_win_tells_of_wishes_that_the_castles_wand_did_not_grant() {
+        let mut s = State::default();
+        let won = |s: &State| end(&Halt::Over(Death::Ascended), s);
+        assert_eq!(won(&s), Some(End::Won("ascended".to_owned())));
+        s.found.windfalls = 2;
+        let told = "ascended, by wishes of a wand that was not the Castle's, times: 2";
+        assert_eq!(won(&s), Some(End::Won(told.to_owned())));
     }
 }

@@ -18,7 +18,7 @@ use crate::legs::RELICS;
 use crate::legs::book::by_water;
 use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
-use crate::legs::stock::{self, Buy, answer, asked, dig, gamble, round};
+use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
@@ -690,12 +690,6 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let (mut cures, mut bodies) = (4, 3);
     for _ in 0..12 {
-        // To ask for nothing is to decline it (`zap.c` `makewish`). An Escape comes to a thing that nobody chose.
-        if g.state.declines() {
-            tracing::info!(id = ?g.state.zapped(), text = %g.state.progress().summary, "a wish it does not make: the wand is not the Castle's");
-            g.answer(stock::ASKS, r"nothing\r").await?;
-            continue;
-        }
         // A potion drunk for what it is may let a djinni out too.
         if asked(&g.state)
             && let Some(wish) = g.state.next_wish()

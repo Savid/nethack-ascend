@@ -69,9 +69,10 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 everything else. NetHack stays unchanged, the hero knows only what a player could and what copies saw, and nothing reads or foresees the dice.
 
 **A hero has only the wishes that the game hands over:** three at most from the wand in the Castle's chest, one from Vlad's throne, the one that the
-Amulet grants whoever first picks it up, and one from a magic lamp, should he find such a lamp. He asks no fountain, no other throne, and no other wand
-of wishing. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand, which comes loose about once in 120
-zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more. So far no hero has used a lamp.
+Amulet grants whoever first picks it up, and one from a magic lamp, should he find such a lamp. Another wand of wishing that he comes across grants him
+its wishes too. He asks no fountain and no other throne, and never wishes for more wishes. No copy makes a wish. Copies help with one of them alone, the
+last wish left in the Castle's wand, which comes loose about once in 120 zaps. That wand alone is recharged, and once. The hero reads that scroll
+himself, and NetHack puts one charge in, never more. So far no hero has used a lamp.
 
 **With other things copies do choose by luck,** and both wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
 that did best:
@@ -87,7 +88,10 @@ that did best:
   wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
 - After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
 
-A wand of wishing that a monster leaves is not among these. From the version after 0.18.3 on heroes leave such a wand alone.
+A wand of wishing is not among these. No hero looks for one beside the Castle's or tries to make one, and no copy is chosen for holding one. But one
+that a hero comes across, as in a shop or where a monster died, is used, from the version after 0.20.0 on. He zaps it himself once the Castle's wand is
+used up, without copies and without a recharge. If a wand he doesn't know turns out to be one, he makes that wish at once. A win names it, with the
+number of wishes: "by wishes of a wand that was not the Castle's".
 
 On the way down no copy is the first on a new level: the hero goes there himself and gets the level that he gets. From the ritual on, which opens the
 way to the Amulet, copies may go first in hell and on the Planes, and the game goes on from the one that fared best. In the Dungeon above hell the

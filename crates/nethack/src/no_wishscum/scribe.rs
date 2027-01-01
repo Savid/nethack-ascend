@@ -2380,8 +2380,13 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
         .find(|i| i.kind == Kind::WAN_CANCELLATION && i.spe != 0)
         .is_some();
     let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
-    let any =
-        |i: &Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid");
+    let any = |i: &Item| {
+        i.kind.class() == Class::Wand
+            && !kept.contains(&i.kind)
+            && !s.windfall(i)
+            && i.spe != 0
+            && !i.name.contains("unpaid")
+    };
     // The one that makes it fast on the way up goes for this only where no other is left.
     let others = s.pack.items.iter().any(|i| any(i) && !s.hastens_by(i));
     let old = letters(&|i| any(i) && !(others && s.hastens_by(i)));
@@ -2551,7 +2556,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         Kind::WAN_SLEEP,
         Kind::WAN_TELEPORTATION,
     ];
-    let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
+    let old = |i: &&Item| {
+        i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !s.windfall(i) && !i.name.contains("unpaid")
+    };
     // The one that makes it fast goes for the leap into the temple alone, where no other has a charge.
     let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !s.hastens_by(i));
     let old = |i: &&Item| old(i) && !(s.hastens_by(i) && (others || !temple));

@@ -711,6 +711,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if scribe::unhex(g).await? {
         return Ok(());
     }
+    if wand::inherit(g).await? {
+        return Ok(());
+    }
     // The first wish comes before any fight at the chest.
     let first =
         (!g.state.found.wished || g.state.recharges()) && !g.state.view.engulfed && g.state.view.prompt.is_none();

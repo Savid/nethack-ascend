@@ -2064,6 +2064,7 @@ impl State {
         let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
         if held
             || mine
+            || self.windfall(i)
             || self.saves_blink() && i.blinks()
             || self.shoots(i.kind)
             || self.tool(i)
