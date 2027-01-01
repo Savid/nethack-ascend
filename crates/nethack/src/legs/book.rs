@@ -1,11 +1,12 @@
 //! The Book of the Dead: a drum of earthquake played outside the Wizard's Tower wakes the Wizard, who comes through its walls
 //! with the Book for the relics the hero holds, and dies of a death ray beside it.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use crate::data::{Kind, Species};
 use crate::fight::duel;
-use crate::geom::{Branch, Place, Spot, Square};
+use crate::geom::{Branch, CELLS, Place, Spot, Square};
 use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
 use crate::legs::{Holder, pursue, sought};
 use crate::look;
@@ -140,20 +141,54 @@ pub async fn unward(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// Two squares above the middle of his tower, and two below. He sleeps in the column of one or the other, 6 or 8 squares off by the way
-/// his level is turned, and a blast goes 8: the two of one side do for all four ways. Between them it falls short of him on two, and
-/// heroes died on the way round the tower.
-const SIDES: [[Square; 2]; 2] = [
-    [Square::new(41, 4), Square::new(39, 4)],
-    [Square::new(41, 18), Square::new(39, 18)],
+/// Where he sleeps, by the four ways that his level may be turned (`wizard1.lua`), which look alike from outside his tower.
+pub const BEDS: [Square; 4] = [
+    Square::new(39, 10),
+    Square::new(41, 10),
+    Square::new(39, 12),
+    Square::new(41, 12),
 ];
+
+/// How often the way to one square comes to nothing before that is left out, and how many ways do in one leg and on one level before they are given up.
+const TWICE: usize = 2;
+const MISSES: usize = 4;
+const LOST: usize = 12;
+
+/// Whether a blast from a square reaches one that is asleep on another: 8 squares the straight way, through any wall (`polyself.c` `domindblast`).
+pub fn reaches(from: Square, to: Square) -> bool {
+    let (dx, dy) = (u32::from(from.x.abs_diff(to.x)), u32::from(from.y.abs_diff(to.y)));
+    dx * dx + dy * dy <= 64
+}
+
+/// The square outside of his tower to send the next blast from, for one that has yet to reach these `beds`. Two above its middle, 39,4 and 41,4, do for all
+/// four ways, and so do 39,18 and 41,18 below it: between them it falls short of him on two ways, and heroes died on the way round the tower. Any other
+/// does for the two ways of its own side at the most. A Monk on whose level all four were lava knew of no other, and asked for them 416 times in 260 s.
+pub fn vantage(s: &State, beds: &[Square], vain: &[Square], missed: &[Square]) -> Option<Square> {
+    let level = s.level()?;
+    let all = (0..CELLS).map(Square::of_cell);
+    let outside = all.filter(|q| matches!(q.y, 2..=4 | 18..=19) && !vain.contains(q));
+    let may = outside.filter_map(|q| {
+        let near = |beds: &[Square]| beds.iter().filter(|b| reaches(q, **b)).count();
+        let times = missed.iter().filter(|m| **m == q).count();
+        let (best, seen) = (near(&BEDS) > 2, level.terrain(q));
+        let dry = seen != Terrain::Lava && (best || matches!(seen, Terrain::Floor | Terrain::Stairs | Terrain::Unseen));
+        let dark = !best && seen == Terrain::Unseen;
+        let order = (times, Reverse(near(beds)), dark, q.dist(s.hero.at));
+        (dry && times < TWICE && near(beds) > 0).then_some((order, q))
+    });
+    may.min().map(|(_, q)| q)
+}
+
+/// The squares that a list of what was in vain holds.
+fn listed(s: &State, key: &str) -> Vec<Square> {
+    let cells = s.found.vain.get(key).into_iter().flatten();
+    cells.map(|c| Square::of_cell(*c as usize)).collect()
+}
 
 /// Goes to where a blast reaches him if this is his level, and has copies send them out. The three levels of his tower look alike from
 /// outside, so it does that on each that may be the first, the nearest one down before any above.
 async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     const TOWER: &str = "the Wizard's Tower";
-    /// Those of the four squares that a round of blasts was vain from.
-    const SQUARES: &str = "the squares by the Wizard's Tower";
     leave_tower(g, DEEPEST).await?;
     if g.state.wants_trap() {
         trap::change(g, Form::Flayer).await?;
@@ -192,28 +227,26 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         return Err(Stop::Alone.into());
     }
     // After one side in vain it takes the other: a Valkyrie sent 1,146 blasts from the two squares above the tower, for all the 350 s that she had.
-    let told = |n: i16| 4 * depth + n;
-    let tried = g.state.found.vain.get(SQUARES).cloned().unwrap_or_default();
-    let lava = |at: Square| g.state.level().is_some_and(|l| l.terrain(at) == Terrain::Lava);
-    let dry: Vec<(i16, Square)> = (0..).zip(SIDES.concat()).filter(|(_, at)| !lava(*at)).collect();
-    let mut squares: Vec<_> = dry
-        .iter()
-        .copied()
-        .filter(|(n, _)| !tried.contains(&told(*n)))
-        .collect();
-    let again = squares.len() < dry.len() && !squares.is_empty();
-    if squares.is_empty() {
+    let [vain, missed] = ["blasts", "ways"].map(|what| format!("{what} by the Wizard's Tower on Dlvl {depth}"));
+    let notes = |g: &mut Game, key: &str, at: Square| {
+        let all = g.state.found.vain.entry(key.to_owned()).or_default();
+        all.push(at.cell() as i16);
+    };
+    let blasted = listed(&g.state, &vain);
+    let times = BEDS.map(|b| blasted.iter().filter(|q| reaches(**q, b)).count());
+    let least = times.into_iter().min().unwrap_or(0);
+    if least >= TWICE {
         // None of them brought him, which may have been the dice's fault.
-        g.state.found.vain.remove(SQUARES);
-        squares = dry;
+        g.state.found.vain.remove(&vain);
     }
-    squares.sort_by_key(|(n, _)| SIDES[*n as usize / 2][0].dist(g.state.hero.at));
-    let mut stood = 0;
-    for (n, at) in squares {
-        // Those of the other side reach no further.
-        if stood == 2 {
-            break;
-        }
+    let due = BEDS
+        .into_iter()
+        .zip(times)
+        .filter(|(_, n)| *n == least || least >= TWICE);
+    let mut beds: Vec<Square> = due.map(|(b, _)| b).collect();
+    let next = |s: &State, beds: &[Square]| vantage(s, beds, &listed(s, &vain), &listed(s, &missed));
+    let (mut stood, mut misses) = (false, 0);
+    while let Some(at) = next(&g.state, &beds).filter(|_| misses < MISSES) {
         // Lava and walls lie about his tower, and rock is the way round them.
         // Two are for him.
         let spare = g.state.remakes() > 2 || g.state.charges();
@@ -224,14 +257,14 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         }
         match trek::over(g, at).await {
             Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
-                if again {
-                    g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
-                }
+                notes(g, &missed, at);
+                misses += 1;
                 continue;
             }
             went => went?,
         }
-        stood += 1;
+        stood = true;
+        beds.retain(|b| !reaches(at, *b));
         let place = g.state.hero.place;
         if g.state.depth() != depth {
             return Err(Stop::Alone.into());
@@ -254,17 +287,30 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             shape::devour(g, WIZARD, BOOK).await?;
             return Ok(());
         }
-        g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
+        notes(g, &vain, at);
     }
     // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
-    if stood < 2 && !again {
+    if beds.is_empty() {
+        g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
+        return Err(Stop::Alone.into());
+    }
+    if next(&g.state, &beds).is_some() && listed(&g.state, &missed).len() < LOST {
         // With no other way there it goes as that, and has one charge left for the blast.
-        if g.state.remakes() > 1 && shape::turn(g, Form::Xorn).await? {
+        if !stood && g.state.remakes() > 1 && shape::turn(g, Form::Xorn).await? {
             return Err(Stop::Alone.into());
         }
         return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());
     }
-    g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
+    g.state.found.vain.remove(&missed);
+    if g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0 && drum_square(&g.state, true).is_some() {
+        return wake(g).await;
+    }
+    let vain = g.state.found.vain.entry(TOWER.to_owned()).or_default();
+    vain.push(depth);
+    let vain = vain.clone();
+    // His level is made anew for a life from a save above it, and its lava lies elsewhere then.
+    g.state.legs.book.cut_off = depths(&g.state).iter().all(|d| vain.contains(d));
+    tracing::info!(depth, cut_off = g.state.legs.book.cut_off, text = %g.state.progress().summary, "no way to where a blast reaches the Wizard");
     Err(Stop::Alone.into())
 }
 
