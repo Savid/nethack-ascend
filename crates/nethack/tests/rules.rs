@@ -2751,6 +2751,21 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         }
         assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
     }
+    // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
+    let body = |turn: i64, hp: i32| {
+        let mut s = stood(plane(-3), turn, 11, 0);
+        s.hero.hp = hp;
+        s
+    };
+    let (came, shut) = (body(1300, 78), body(1380, 35));
+    assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
+    assert_eq!(after(2, &shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    for lives in 3..5 {
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
+        assert_eq!(after(lives, &shut, &[&whole, &shut]), 1, "to Dlvl 10");
+        assert_eq!(after(lives, &shut, &[&valley, &worn, &earth, &shut]), 4, "all poor");
+    }
     // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
     let reels = |depth: i16, turn: i64| {
         let mut s = stood(plane(depth), turn, 120, 0);

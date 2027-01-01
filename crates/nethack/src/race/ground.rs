@@ -15,7 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
-use crate::legs::planes::{AIR, EARTH};
+use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
@@ -558,6 +558,25 @@ impl<'a> Record<'a> {
         p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
+    /// Whether a point on the Plane of Fire in whose body few HP are left is left for another, once a game has ended there. Of 29 lives that began there with
+    /// fewer than 54 one came further, of 35 with more 27 did: a Tourist lost 19 in a row among the crowd that had closed about him, and came on in all
+    /// seven from the save of his arrival, 30 turns before.
+    ///
+    /// So one from there with more HP is the first choice, which costs no plane again. Where there is none the way back is long, over Earth and Air, and it
+    /// is left after three lives that ended there, for a good one from before: one on those planes if there is any, as it has come further.
+    fn thin_on_fire(&self, p: &State) -> bool {
+        const THIN: i32 = 54;
+        const LIVES: usize = 3;
+        let thin = |s: &State| s.hero.hp < THIN && !s.holds_body();
+        let fire = |s: &State| s.in_branch(Branch::Planes) && s.depth() == FIRE;
+        let lives = self.lost.get(level(p)).copied().unwrap_or(0);
+        lives > 0
+            && fire(p)
+            && thin(p)
+            && (self.leads_on(p, |q| fire(q) && !thin(q))
+                || lives >= LIVES && self.leads_on(p, |q| q.depth() > FIRE && q.whole_aloft()))
+    }
+
     /// Whether a point where the hero is stunned on a plane is left for one from a few turns before it with a clear head, on the same plane, or below Earth
     /// for one there. Not for one on the plane before: that would have to be crossed again.
     ///
@@ -675,6 +694,7 @@ impl<'a> Record<'a> {
                         || self.broke(p)
                         || self.barren(id, point)
                         || self.poor_up_there(id, p)
+                        || self.thin_on_fire(p)
                         || self.dazed(p),
                 ),
                 worn: Reverse(false),
