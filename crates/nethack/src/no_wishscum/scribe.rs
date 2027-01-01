@@ -2813,6 +2813,26 @@ impl State {
     pub fn wants_boots(&self) -> bool {
         self.unshod() && self.leather().is_none()
     }
+
+    /// Whether they are worth the Amulet's wish: it has none, not even left lying by a body too large for them, and will have them on soon. That takes hands,
+    /// or both rings on it, which make a worm or a dragon into something else in a hundred turns or so. Without them such a body lasts for hundreds, and
+    /// boots in its pack are of no use, where it drinks potions as it is.
+    pub fn wants_shoes(&self) -> bool {
+        let h = &self.hero;
+        let named = |n: &String| n.contains("speed boots");
+        let shed = self
+            .found
+            .shed
+            .as_ref()
+            .is_some_and(|s| s.0 == h.place && s.2.iter().any(named));
+        let lies = || shed || self.nearest(|k| k == Kind::SPEED_BOOTS).is_some();
+        let stuck = self.pack.armor(Slot::Boots).is_some_and(Item::cursed);
+        let hands = h.form.map_or(!h.polymorphed, Form::hands);
+        let turns = [Kind::RIN_POLYMORPH, Kind::RIN_POLYMORPH_CONTROL]
+            .iter()
+            .all(|k| self.pack.wearing(*k));
+        !self.pack.holds(Kind::SPEED_BOOTS) && !stuck && (hands || turns) && !lies()
+    }
 }
 
 /// Makes speed boots of a magic piece of its armor, by one zap: copies zap, and put on what came of it, which tells its name as it goes on. The hero

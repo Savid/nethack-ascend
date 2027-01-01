@@ -3150,6 +3150,75 @@ fn below_the_town(level: u8, potions: u32) -> State {
     s
 }
 
+/// Heroes with speed boots came up out of Gehennom twice as often as those without, and a third of them had none as they lifted the Amulet.
+#[test]
+fn a_hero_with_no_speed_boots_asks_the_amulet_for_them() {
+    let (rises, boots) = ("2 cursed potions of gain level", "blessed fixed +2 speed boots");
+    let charged = Item {
+        spe: 3,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let on = |kind, bless| Item {
+        letter: Some('b'),
+        worn: match kind {
+            Kind::RIN_POLYMORPH => Worn::LEFT_RING,
+            Kind::RIN_POLYMORPH_CONTROL => Worn::RIGHT_RING,
+            _ => Worn::ARMOR,
+        },
+        ..item(kind, 1, bless)
+    };
+    let both = [Kind::RIN_POLYMORPH, Kind::RIN_POLYMORPH_CONTROL];
+    let below = |potions, form, held: Vec<Item>| {
+        let mut s = below_the_town(21, potions);
+        let place = s.hero.place;
+        let mut dungeon = Dungeon::new("r".into());
+        dungeon.deepest(Place::new(Branch::Gehennom, 20));
+        s.dungeon = Arc::new(dungeon);
+        assert_eq!(s.dungeon.bottom(Branch::Gehennom), Some(place));
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.form = form;
+        s.pack.items.push(charged.clone());
+        s.pack.items.extend(held);
+        s
+    };
+    let asks = |s: &State| s.next_wish().expect("a wish").to_string();
+    let rings = || both.map(|k| on(k, Bless::Uncursed)).to_vec();
+    let (lich, worm) = (Some(Form::Lich), Some(Form::Worm));
+    assert_eq!(asks(&below(0, None, vec![])), boots);
+    assert_eq!(asks(&below(0, lich, rings())), boots);
+    let shoes = |kind, bless| [rings(), vec![on(kind, bless)]].concat();
+    assert_eq!(asks(&below(0, lich, shoes(Kind::IRON_SHOES, Bless::Uncursed))), boots);
+    assert_eq!(
+        asks(&below(0, lich, shoes(Kind::IRON_SHOES, Bless::Cursed))),
+        rises,
+        "they stay on"
+    );
+    assert_eq!(asks(&below(0, lich, shoes(Kind::SPEED_BOOTS, Bless::Uncursed))), rises);
+    // A worm has no feet, and is something else soon by its rings alone.
+    assert_eq!(asks(&below(0, worm, rings())), boots);
+    assert_eq!(asks(&below(0, worm, vec![])), rises);
+    // What a body too large for them dropped is taken up again.
+    let mut s = below(0, worm, rings());
+    s.found.shed = Some((s.hero.place, s.hero.at, vec!["a +2 pair of speed boots".to_owned()]));
+    assert_eq!(asks(&s), rises);
+    // With a potion left they cost it charges, and not the ring that gives bodies for none.
+    assert_eq!(asks(&below(1, lich, rings())), boots);
+    assert_ne!(
+        asks(&below(1, lich, vec![on(Kind::RIN_POLYMORPH_CONTROL, Bless::Uncursed)])),
+        boots
+    );
+    let mut s = below(0, lich, rings());
+    s.hero.place.level = 20;
+    assert_ne!(asks(&s), boots, "above it the Amulet is not asked");
+    // Cursed for the Luck of who asked, or by the Wizard since, they are on for good.
+    let mut held = on(Kind::SPEED_BOOTS, Bless::Cursed);
+    held.worn = Worn::default();
+    let mut s = below(0, lich, vec![held]);
+    assert!(s.unlaced().is_some());
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(s.unlaced().is_none());
+}
+
 /// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
 #[test]
 fn the_last_potion_is_for_the_town_of_orcus() {

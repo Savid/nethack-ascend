@@ -602,7 +602,7 @@ impl State {
     }
 
     /// The nearest thing of a kind that lies where it can come to and is no shop's.
-    fn nearest(&self, is: impl Fn(Kind) -> bool) -> Option<Square> {
+    pub(super) fn nearest(&self, is: impl Fn(Kind) -> bool) -> Option<Square> {
         let level = self.level()?;
         let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
         let all = self.found.things.iter().filter(|(cell, what)| {
@@ -1134,43 +1134,92 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    /// The speed boots that it carries and has not on.
+    /// The speed boots that it carries and has not on. With the Amulet cursed ones do as well: they are never to come off again.
     pub fn unlaced(&self) -> Option<&Item> {
-        let shoe = |i: &Item| i.kind == Kind::SPEED_BOOTS && !i.cursed() && !i.name.contains("unpaid");
+        let climbs = self.pack.relics().amulet;
+        let shoe = |i: &Item| i.kind == Kind::SPEED_BOOTS && (climbs || !i.cursed()) && !i.name.contains("unpaid");
         self.pack
             .find(|i| shoe(i) && !self.found.unfit.contains(&i.id))
             .filter(|i| !i.on())
     }
 }
 
-/// Puts its speed boots on in the place of others, in any body with hands, where nobody is near. Those that a body threw off [`don`] puts on again beside a
-/// foe as well. Says whether a turn went by.
+/// Puts its speed boots on in the place of others, in any body with hands, where nobody is near, and on the way up with the Amulet in a crowd too, as the
+/// copy that came out of it best. Those that a body threw off [`don`] puts on again beside a foe as well. Says whether a turn went by.
 pub async fn lace(g: &mut Game) -> Result<bool, Halt> {
-    const TRIES: usize = 3;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
     let old = s.pack.armor(Slot::Boots);
-    let able = shown && hands && !s.pressed(3) && !s.may_be_swamp() && old.is_none_or(|o| !o.cursed());
+    let crowd = s.pressed(3);
+    let tries = !crowd || !g.copy && s.pack.relics().amulet && s.hero.turn >= s.found.unlaced;
+    let able = shown && hands && tries && !s.may_be_swamp() && old.is_none_or(|o| !o.cursed());
     let Some((id, l)) = s.unlaced().filter(|_| able).and_then(|i| Some((i.id, i.letter?))) else {
         return Ok(false);
     };
     let (turn, old) = (s.hero.turn, old.and_then(|o| o.letter));
+    if crowd {
+        return lace_among(g, l, old).await;
+    }
+    tie(g, l, old).await?;
+    let laced = g.state.pack.letter(l).is_some_and(Item::on);
+    // Its feet are stuck, or it is no shape for them.
+    if !laced && g.state.hero.turn == turn {
+        g.state.found.unfit.insert(id);
+    }
+    tracing::info!(copy = g.copy, laced, said = ?g.state.view.messages, text = %g.state.progress().summary, "speed boots");
+    Ok(g.state.hero.turn > turn)
+}
+
+/// Takes the `old` boots off and puts on those of the letter `l`. A foe that strikes stops it, and it goes on with that.
+async fn tie(g: &mut Game, l: char, old: Option<char>) -> Result<(), Halt> {
+    const TRIES: usize = 3;
     let on = |g: &Game, l: char| g.state.pack.letter(l).is_some_and(Item::on);
-    if let Some(o) = old {
-        g.keys(format!(r"T{o}\e")).await?;
+    for _ in 0..TRIES {
+        if let Some(o) = old.filter(|o| on(g, *o)) {
+            g.keys(format!(r"T{o}\e")).await?;
+        }
     }
     for _ in 0..TRIES {
         if !on(g, l) && g.state.pack.armor(Slot::Boots).is_none() {
             g.keys(format!(r"W{l}\e")).await?;
         }
     }
-    let laced = on(g, l);
-    // Its feet are stuck, or it is no shape for them.
-    if !laced && g.state.hero.turn == turn {
-        g.state.found.unfit.insert(id);
+    Ok(())
+}
+
+/// The same with somebody near, in copies first. The crowd of the Sanctum is never far, and heroes carried their boots through it and up from there.
+async fn lace_among(g: &mut Game, l: char, old: Option<char>) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    /// The turns till the next go where none came through.
+    const WAIT: i64 = 5;
+    /// What it is worth in HP to stay in the body that it is in.
+    const BODY: i64 = 100;
+    let (from, turn) = (g.state.clone(), g.state.hero.turn);
+    let set = g.copies(COPIES, "speed boots", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            tie(c, l, old).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        let on = s.pack.letter(l).is_some_and(|i| i.kind == Kind::SPEED_BOOTS && i.on());
+        if !on || t.died() || s.pack.relics() != from.pack.relics() || s.hero.below(20) && !from.hero.below(20) {
+            return Verdict::Never;
+        }
+        let same = s.hero.form == from.hero.form;
+        let hp = if same { i64::from(s.hero.hp) } else { 0 };
+        Verdict::Worth(hp + BODY * i64::from(same) - s.robbed_of(&from) / 10)
+    };
+    let best = set.within(Duration::from_secs(1)).best(judge).await;
+    let laced = best.is_some();
+    match best {
+        Some(best) => _ = g.replay(best.log).await?,
+        None => g.state.found.unlaced = turn + WAIT,
     }
-    tracing::info!(copy = g.copy, laced, said = ?g.state.view.messages, text = %g.state.progress().summary, "speed boots");
+    tracing::info!(copy = g.copy, laced, crowd = true, turns = g.state.hero.turn - turn, had = from.hero.hp, hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "speed boots");
     Ok(g.state.hero.turn > turn)
 }
 
