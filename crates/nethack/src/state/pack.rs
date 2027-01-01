@@ -432,6 +432,10 @@ impl Wished {
         }
     }
 
+    pub fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
     /// Whether the step that is played now asked for it.
     pub fn now(&self) -> bool {
         self.now
@@ -501,7 +505,10 @@ impl Pack {
             let old = self.all().chain(back).find(|i| i.id == o.n);
             // What comes as it is asked for is that, whatever its look was taken for. A scroll found in a chest was taken for a wish
             // that was still to come, and a Wizard then wished for scrolls of that look 60 times over and counted none.
-            let is = |w: &&Wished| w.is(o, if w.now { o.kind } else { told });
+            // Nor is what looks otherwise than its kind does: a Caveman's cursed scrolls of teleportation fell beside him, and three other looks that his
+            // copies' zaps made were taken for them.
+            let other = |w: &Wished| !w.now && told.is_none() && looks.values().any(|k| Some(*k) == w.kind);
+            let is = |w: &&Wished| !other(w) && w.is(o, if w.now { o.kind } else { told });
             let kind = |w: &Wished| {
                 if w.now {
                     o.kind.or(w.kind).or(told)

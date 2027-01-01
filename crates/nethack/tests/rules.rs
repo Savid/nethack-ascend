@@ -1356,6 +1356,69 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// A scroll in the pack, by its look and by its kind where the game tells that.
+fn labeled(id: u32, letter: char, look: &str, kind: Option<Kind>) -> String {
+    let is = |k: &Kind| k.class() == Class::Scroll && k.info().look == look;
+    let look = Kind::all().find(is).expect("a look").0;
+    let kind = kind.map_or(String::new(), |k| format!(r#","kind":{}"#, k.0));
+    format!(r#"{{"n":{id},"let":"{letter}","name":"a scroll","cls":"?","look":{look}{kind}}}"#)
+}
+
+/// In one game each kind looks one way. Nine of 245 heroes took two looks or more for one kind, and what the other was they never knew again.
+#[test]
+fn of_two_looks_for_one_kind_the_one_that_the_game_named_counts() {
+    let (map, one, other) = (Kind::SCR_MAGIC_MAPPING, "HAPAX LEGOMENON", "XIXAXA XOXAXA XUXAXA");
+    let known = |s: &State| s.pack.items.iter().map(|i| i.kind == map).collect::<Vec<_>>();
+    // As a save of an older life has it: both are guesses, one of them on a thing in a bag.
+    let old = || {
+        let mut s = State::default();
+        let looks = [one, other].map(|l| (format!("Scroll {l}"), map));
+        Arc::make_mut(&mut s.dungeon).looks.extend(looks);
+        s
+    };
+    let pack = |told: Option<Kind>| format!("{},{}", labeled(1, 'a', one, None), labeled(2, 'b', other, told));
+    let mut s = old();
+    s.take(view(5, &format!(r#""whole":1,"inv":[{}]"#, pack(None))));
+    assert_eq!(known(&s), [false, false], "nobody knows which");
+    assert!(s.dungeon.looks.is_empty());
+
+    let named = Kind::all().find(|k| k.class() == Class::Scroll && k.info().look == other);
+    let disc = format!("[[{},{}]]", named.expect("a look").0, map.0);
+    let mut s = old();
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"disc":{disc},"inv":[{}]"#, pack(Some(map))),
+    ));
+    assert_eq!(known(&s), [false, true]);
+    // No guess stands against it, its own or a copy's.
+    s.pack.learn(|i| i.kind = map);
+    s.learn_looks();
+    assert_eq!(known(&s), [false, true]);
+    let (mine, copy) = (s.dungeon.looks.clone(), old());
+    Arc::make_mut(&mut s.dungeon).hear(&copy.dungeon);
+    s.learn_looks();
+    assert_eq!(s.dungeon.looks, mine);
+}
+
+/// Three cursed scrolls of teleportation fell beside a Caveman as he wished for them, and three other looks went for such then.
+#[test]
+fn what_looks_otherwise_is_not_the_wish_that_is_still_to_come() {
+    let leap = Kind::SCR_TELEPORTATION;
+    let mut s = State::default();
+    Arc::make_mut(&mut s.dungeon)
+        .looks
+        .insert("Scroll ELBIB YLOH".to_owned(), leap);
+    s.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    s.does(&Request::keys(r"3 cursed scrolls of teleportation\r").json());
+    s.take(says(5, "Oops!  The scroll of teleportation drops to the floor!"));
+    s.view.prompt = None;
+    s.does(&Request::keys(",").json());
+    s.take(view(6, &format!(r#""inv":[{}]"#, labeled(1, 'a', "THARR", None))));
+    assert!(s.pack.items[0].kind.is_unknown());
+    s.take(view(7, &format!(r#""inv":[{}]"#, labeled(2, 'b', "ELBIB YLOH", None))));
+    assert!(s.pack.items[1].is(leap, Bless::Cursed), "that is it");
+}
+
 /// The ground under a thing is told as floor. Stairs that a hero's copies had found were forgotten as it saw what lay on them.
 #[test]
 fn stairs_that_a_thing_lies_on_are_not_forgotten() {
