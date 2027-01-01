@@ -397,6 +397,8 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             {
                 return Err(Stop::Alone.into());
             }
+            // Iron bars let a xorn through and no wings.
+            Err(Halt::Stopped(Stop::NoWay(_))) if caged(&g.state) && shape::turn(g, Form::Xorn).await? => {}
             // Where no floor is to be dug there are wings.
             Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
             // One that steps to and fro never stands: a Monk with no way on known did between two squares for a minute, and on. Of 97 that had
@@ -835,6 +837,15 @@ pub async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     tracing::info!(copy = best.index, at = ?g.state.hero.at, way = ?ways(&g.state, aim).first(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop");
     Ok(true)
+}
+
+/// Whether iron bars stand at the ground that it can walk on: a Rogue between two rows of them, by the stairs that he had come down, took wings 60 times.
+fn caged(s: &State) -> bool {
+    let Some(level) = s.level() else { return false };
+    let boulders = s.boulders();
+    let ways = Reach::new(level, s.hero.at, &s.way(&boulders));
+    let near = |q: &Square| q.around().any(|(_, a)| a == s.hero.at || ways.cost(a).is_some());
+    !s.burrows() && level.squares(Terrain::Bars).any(|q| near(&q))
 }
 
 /// Breaks out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower, that a
