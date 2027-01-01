@@ -12,13 +12,14 @@ use crate::kit::{Goal, XL};
 use crate::legs::planes::AIR;
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
+use crate::machine::Step;
 use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
 use crate::moves::{mend, pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
-use crate::state::{Artifact, Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 use std::sync::Arc;
 use std::time::Duration;
@@ -2722,8 +2723,8 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     Ok(Proof::Is { look, sound })
 }
 
-/// A copy's zap at one of its rings: the letter of what came of that, once it has that on.
-pub async fn remold(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
+/// Takes off the one of a copy's two rings that it needs less. Says whether it has a hand for another.
+async fn frees_hand(c: &mut Game) -> Result<bool, Halt> {
     // The hand for it.
     let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && !i.cursed();
     if c.state
@@ -2740,11 +2741,112 @@ pub async fn remold(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
             .min_by_key(|i| i.kind == Kind::RIN_POLYMORPH_CONTROL)
             .and_then(|i| i.letter)
         else {
-            return Ok(None);
+            return Ok(false);
         };
         c.keys(c.state.pack.takes_off(l)).await?;
     }
-    rework(c, ring).await
+    Ok(true)
+}
+
+/// A copy's zap at one of its rings: the letter of what came of that, once it has that on.
+pub async fn remold(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
+    if frees_hand(c).await? {
+        rework(c, ring).await
+    } else {
+        Ok(None)
+    }
+}
+
+/// Makes a ring of teleport control of one it has no use for, before it goes down for the Amulet: of 22 heroes who had a say in where they came down in the
+/// Sanctum the first set of copies had it from the high priest 22 times, and of 35 that came down anywhere 22 times. A copy wears what came of its zap, or
+/// one that nobody knows as it is, and learns what that is as it teleports. Says whether it has it.
+pub async fn gains_say(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 128;
+    /// The charges that it leaves, and the levels on which it tries.
+    const KEPT: u32 = 3;
+    const LEVELS: usize = 3;
+    let s = &g.state;
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor() && !s.in_shop();
+    let hands =
+        s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let steers = s.pack.ring(Kind::RIN_TELEPORT_CONTROL) || s.has(Prop::TeleportControl);
+    let rings = s.junk_rings();
+    let due = !steers && !s.pack.relics().amulet && !s.ring_bound() && !rings.is_empty();
+    let rich = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    let place = s.hero.place;
+    let untried = s.found.steered.len() < LEVELS && !s.found.steered.contains(&place);
+    let Some(keys) = jump::asks_where(s).filter(|_| !g.copy && calm && hands && due && rich && untried) else {
+        return Ok(false);
+    };
+    g.state.found.steered.push(place);
+    let rings = sound_rings(g, rings).await?;
+    if rings.is_empty() {
+        return Ok(false);
+    }
+    let (mut best, mut ends) = (None, std::collections::BTreeMap::new());
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let (rings, keys) = (rings.clone(), keys.clone());
+        let set = g.copies_from(n, COPIES, "a ring of teleport control", move |i, c| {
+            let (rings, keys) = (rings.clone(), keys.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let l = rings[i % rings.len()];
+                let on = if i >= rings.len() {
+                    remold(c, l).await?
+                } else if frees_hand(c).await? {
+                    c.keys(format!("P{l}")).await?;
+                    finger(c).await?;
+                    c.state.pack.letter(l).is_some_and(Item::on).then_some(l)
+                } else {
+                    None
+                };
+                let Some(l) = on else {
+                    return Err(Stop::Lacks("a ring on its hand".to_owned()).into());
+                };
+                let steps = c.log().len();
+                // Past the guard, which keeps such a scroll.
+                let request = Request::keys(keys).json();
+                let went = c.replay(vec![Step { request, expect: None }]).await;
+                // A copy that may say a level is stopped there, and has learned what it was to.
+                if jump::asked(&c.state) {
+                    return Ok(Some((l, steps)));
+                }
+                went.map(|_| None)
+            })
+        });
+        let judge = |t: &Tried<Option<(char, usize)>>| {
+            let end = match &t.out {
+                Ok(Some(_)) => "asked".to_owned(),
+                Ok(None) => "not asked".to_owned(),
+                Err(halt) => format!("{halt:?}").chars().take(50).collect(),
+            };
+            *ends.entry(end).or_insert(0u32) += 1;
+            match t.out {
+                Ok(Some(_)) if !t.died() => Verdict::Take,
+                _ => Verdict::Never,
+            }
+        };
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let made = best.and_then(|t| {
+        let (ring, steps) = t.out.ok().flatten()?;
+        let mut log = t.log;
+        log.truncate(steps);
+        Some((ring, log))
+    });
+    let went = made.is_some();
+    if let Some((ring, log)) = made {
+        g.replay(log).await?;
+        jump::controls(g, Some(ring));
+    }
+    let has = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+    tracing::info!(went, has, ?ends, ?keys, rings = rings.len(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a ring of teleport control");
+    Ok(went)
 }
 
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.
@@ -2767,13 +2869,14 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
 /// Lays a ring down, zaps it and puts on what came of it: its letter.
 async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
-    c.keys(format!(r"d{ring}")).await?;
+    super::scribe::lay(c, &[ring]).await?;
     let Some(wand) = c.state.shifter() else { return Ok(None) };
     c.keys(format!("z{wand}>")).await?;
     c.keys(",").await?;
     if !c.state.view.menu().is_empty() {
         c.keys(r".\r").await?;
     }
+    c.answer("trouble lifting", "y").await?;
     let made = |i: &&Item| i.kind.class() == Class::Ring && !i.on() && !had.contains(&i.id);
     let came = c
         .state
