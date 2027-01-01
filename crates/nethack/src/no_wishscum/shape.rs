@@ -7,7 +7,7 @@ use super::{brawl, ink, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Place, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::planes::AIR;
 use crate::legs::vlad::DEEPEST;
@@ -151,7 +151,22 @@ impl State {
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
     pub fn molts(&self) -> bool {
-        self.morphs() && !(self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn)
+        self.molts_at(self.hero.at)
+    }
+
+    /// The same for when it stands on another square of its level.
+    pub fn molts_at(&self, at: Square) -> bool {
+        self.morphs() && !self.stiffened(at, AGAIN)
+    }
+
+    /// Whether no copy that wore it was changed in the last `turns`. On the shore of Medusa's sea what failed elsewhere does not count: beside her at the
+    /// stairs every copy of a Samurai died that waited for it, and the next ones waded in as a xorn and never came out.
+    fn stiffened(&self, at: Square, turns: i64) -> bool {
+        /// The squares within which the same foes are about.
+        const SAME: u8 = 3;
+        let here = |s: Spot| s.place == self.hero.place && s.at.dist(at) <= SAME;
+        let elsewhere = climb::by_medusa(self) && self.found.stiff_at.is_some_and(|s| !here(s));
+        (self.found.stiff..self.found.stiff + turns).contains(&self.hero.turn) && !elsewhere
     }
 
     /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
@@ -1099,7 +1114,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let planes = g.state.in_branch(Branch::Planes);
     let falls = planes && form == Form::Air && !g.state.hero.floats();
     let again = if falls { SOON } else { AGAIN };
-    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + again).contains(&begun) {
+    if !g.state.morphs() || g.state.stiffened(g.state.hero.at, again) {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
@@ -1160,6 +1175,10 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         g.state.found.stiff = begun;
+        g.state.found.stiff_at = Some(Spot {
+            place: g.state.hero.place,
+            at: g.state.hero.at,
+        });
         // So many turns with no change: it is another ring.
         const ENOUGH: usize = 128;
         /// The changes after which it is that ring for sure. A body with no hands gives its copies few dice of their own: a Samurai that sixty changes had
@@ -1339,7 +1358,7 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
         on => on?,
     };
     if !on {
-        g.state.found.stiff = turn;
+        (g.state.found.stiff, g.state.found.stiff_at) = (turn, None);
     }
     tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
     Ok(g.state.hero.turn > turn)
@@ -1395,7 +1414,7 @@ pub async fn eat_ring(g: &mut Game) -> Result<bool, Halt> {
         Some(best) => {
             g.replay(best.log).await?;
         }
-        None => g.state.found.stiff = turn,
+        None => (g.state.found.stiff, g.state.found.stiff_at) = (turn, None),
     }
     tracing::info!(ate, said = ?g.state.view.messages, text = %g.state.progress().summary, "a cursed ring eaten");
     Ok(ate)
@@ -2221,15 +2240,9 @@ async fn change(g: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     Ok(if ill { !h.is(ILL) } else { h.form.is_some_and(fits) })
 }
 
-/// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as
-/// something that lays eggs, under a pack it could not move. Says whether it was asked.
-pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
-    const ASKS: &str = "Become what kind of monster";
-    let s = &g.state;
-    if !s.ruleset.finds_gear || !s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
-        return Ok(false);
-    }
-    let form = match s.hero.form {
+/// What it says to be where the game asks that and nobody had a body in mind.
+pub fn asked_for(s: &State) -> Form {
+    match s.hero.form {
         // The genetic engineers that come to a hero on the Planes ask too.
         _ if s.in_branch(Branch::Planes) => s.suited(),
         // One bite of a worm is the high priest's end.
@@ -2237,6 +2250,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
             Form::Worm
         }
         Some(Form::Xorn) => Form::Xorn,
+        // Over water its wings are all that bears it: vampires halfway over Medusa's sea became xorns, fell in, and lost cloak, scrolls and half of their HP.
+        Some(form) if climb::soars(s) || s.hero.floats() && drowns(s.underfoot()) => form,
         // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
         // So did a Valkyrie for 163 s on the one square of floor in the rock of Baalzebub's lair.
         _ if s.pack.relics().amulet && (s.walled() || s.pocketed()) => Form::Xorn,
@@ -2246,7 +2261,18 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         // It has the most HP, they come back, and it has hands. An elemental has 40, and a Barbarian came to Orcus as one with three charges
         // that she could not zap.
         _ => Form::Lich,
-    };
+    }
+}
+
+/// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as
+/// something that lays eggs, under a pack it could not move. Says whether it was asked.
+pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
+    const ASKS: &str = "Become what kind of monster";
+    let s = &g.state;
+    if !s.ruleset.finds_gear || !s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
+        return Ok(false);
+    }
+    let form = asked_for(s);
     // It has to be something.
     let mut bodies = [form].into_iter().chain(Form::ALL);
     let body = bodies.find_map(|f| g.state.hero.body(f)).unwrap_or_default();

@@ -316,6 +316,9 @@ pub struct Notes {
     /// The level on which it stood before no way on, where a charge gets it the next body if the ring does not.
     #[serde(default)]
     pub penned: Option<Place>,
+    /// Where that was.
+    #[serde(skip)]
+    pub stiff_at: Option<Spot>,
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,
