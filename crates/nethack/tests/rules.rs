@@ -3778,6 +3778,48 @@ fn a_hero_with_the_amulet_writes_for_the_planes_above_medusas_sea() {
     );
 }
 
+/// A Tourist went up to the Planes with ink for four scrolls of charging, three empty wands and five old scrolls.
+#[test]
+fn a_hero_with_ink_and_no_change_of_body_left_writes_one_above_medusas_sea() {
+    let writes = |ruleset, dl, change: &dyn Fn(&mut State)| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, dl);
+        let wand = Item {
+            id: 7,
+            spe: 0,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        };
+        let own = [Kind::AMULET_OF_YENDOR, Kind::MAGIC_MARKER].map(|k| item(k, 1, Bless::Uncursed));
+        s.pack.items = own.into_iter().chain([wand]).collect();
+        change(&mut s);
+        s.inks_change()
+    };
+    let with = |change: &dyn Fn(&mut State)| writes(&NO_WISHSCUM, 20, change);
+    assert!(with(&|_| {}));
+    assert!(with(&|s| s.pack.items[2].spe = 1), "its last one");
+    assert!(!with(&|s| s.pack.items[2].spe = 2));
+    assert!(!with(&|s| s.pack.items.push(item(
+        Kind::SCR_CHARGING,
+        1,
+        Bless::Uncursed
+    ))));
+    assert!(
+        with(&|s| s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Cursed))),
+        "that fills nothing"
+    );
+    assert!(
+        !with(&|s| drop(s.found.refills.insert(7, 7))),
+        "the next charge bursts it"
+    );
+    assert!(!with(&|s| s.found.dry = Some(16)), "too little ink");
+    assert!(!with(&|s| drop(s.pack.items.remove(0))), "without the Amulet");
+    assert!(!writes(&NO_WISHSCUM, 25, &|_| {}), "the sea is before it");
+    assert!(!writes(&ANY, 20, &|_| {}));
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]

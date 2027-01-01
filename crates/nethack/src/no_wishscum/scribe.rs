@@ -820,16 +820,28 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// Whether the last water on its way up lies behind it: the moat of the Castle and Medusa's sea.
+    fn past_sea(&self) -> bool {
+        /// Medusa lives no higher (`dungeon.lua`).
+        const HIGHEST: u8 = 21;
+        let medusa = self.dungeon.special("medusa").map_or(HIGHEST, |p| p.level);
+        self.in_branch(Branch::Doom) && self.hero.place.level < medusa
+    }
+
+    /// Whether it writes a scroll that charges before all else, past that water with the Amulet: it has one change of body left or none, a wand that takes a
+    /// charge, and ink. Six such changes took 44 of 48 heroes past the Plane of Air, and 27 of the same 48 came past it without.
+    pub fn inks_change(&self) -> bool {
+        let up = self.ruleset.finds_gear && self.pack.relics().amulet && self.past_sea();
+        let poor = self.pack.charges(Kind::WAN_POLYMORPH) <= 1 && self.fills() == 0;
+        up && poor && self.takes_charge(Kind::WAN_POLYMORPH, 1).is_some() && self.inks(Kind::SCR_CHARGING)
+    }
+
     /// Which of the two scrolls that show it the portals of the Planes it lacks and has the ink for, once no water is left on its way up: the moat
     /// of the Castle and Medusa's sea wash three scrolls in four blank (`trap.c` `water_damage`), and of 21 heroes on the Plane of Earth two held
     /// what to read there.
     pub fn lights(&self) -> Option<Kind> {
         // With bad Luck one that nobody has read is written 1 time in 570 (`rnd.c` `rnl`), and with the Amulet a point of that goes every 300 turns.
         const LAST: i16 = 4;
-        /// Medusa lives no higher (`dungeon.lua`).
-        const HIGHEST: u8 = 21;
-        let medusa = self.dungeon.special("medusa").map_or(HIGHEST, |p| p.level);
-        let above = self.in_branch(Branch::Doom) && self.hero.place.level < medusa;
         let lucky = self.luck() > -2 || self.depth() <= LAST;
         let kind = match () {
             () if !self.pack.holds(TRAPS) => TRAPS,
@@ -837,13 +849,11 @@ impl State {
             () if self.pack.count_of(TRAPS, Bless::Cursed) == 0 && !self.pack.holds(DAZE) && self.dazes() == 0 => DAZE,
             () => return None,
         };
-        (self.pack.relics().amulet && above && lucky && self.inks(kind)).then_some(kind)
+        (self.pack.relics().amulet && self.past_sea() && lucky && self.inks(kind)).then_some(kind)
     }
 
-    /// The fountain that is least out of its way up.
-    fn font(&self) -> Option<Square> {
-        /// The squares that it goes aside for one.
-        const ASIDE: u32 = 4;
+    /// The fountain that is least out of its way up, `most` squares at the most.
+    fn font(&self, most: u32) -> Option<Square> {
         let level = self.level()?;
         let boulders = self.boulders();
         let reach = Reach::new(level, self.hero.at, &self.way(&boulders));
@@ -858,7 +868,7 @@ impl State {
         };
         let all = level.squares(Terrain::Fountain).filter(free);
         let near = all.filter_map(|q| Some((aside(q)?, q))).min();
-        near.filter(|(aside, _)| *aside <= ASIDE).map(|(_, q)| q)
+        near.filter(|(aside, _)| *aside <= most).map(|(_, q)| q)
     }
 }
 
@@ -868,26 +878,46 @@ pub async fn light(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     match s.lights().filter(|_| !g.copy && s.brews()) {
         Some(kind) if s.blanks() > 0 => ink::write(g, kind).await,
-        Some(_) => rinse(g).await,
+        Some(_) => rinse(g, false).await,
         None => Ok(false),
     }
 }
 
+/// Writes a scroll that charges its wand for the Planes, on a sheet that it dips blank for it where it has none. A Samurai went up with ink for two of
+/// them, two empty wands and four old scrolls, and a Tourist with ink for four, three wands and five scrolls: paper was dipped for [`light`] alone. Says
+/// whether it did something.
+pub async fn ink_change(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if g.copy || !s.inks_change() || !s.brews() {
+        return Ok(false);
+    }
+    // What is written on cursed paper empties a wand.
+    if s.pack.sum(|i| i.blank() && !i.cursed()) > 0 {
+        return ink::write(g, Kind::SCR_CHARGING).await;
+    }
+    rinse(g, true).await
+}
+
 /// Dips a scroll that it can do without into a fountain by the way, which leaves it blank whatever its Luck (`fountain.c` `dipfountain`). Copies
-/// go there and dip first, as something may come out of the water. Says whether it has paper of it.
-async fn rinse(g: &mut Game) -> Result<bool, Halt> {
+/// go there and dip first, as something may come out of the water. For a scroll that charges the sheet has to be `sound`, and it goes farther. Says
+/// whether it has paper of it.
+async fn rinse(g: &mut Game, sound: bool) -> Result<bool, Halt> {
     const COPIES: usize = 16;
+    /// The squares that it goes aside for a fountain, and for one that gives it a change of body.
+    const ASIDE: u32 = 4;
+    const FAR: u32 = 25;
     let s = &g.state;
     let spare = |i: &&Item| {
         let used = i.blank() || i.charges() || [TRAPS, DAZE].contains(&i.kind);
-        i.kind.class() == Class::Scroll && !used && !i.name.contains("unpaid")
+        i.kind.class() == Class::Scroll && !used && !(sound && i.cursed()) && !i.name.contains("unpaid")
     };
     // On cursed paper it writes one that wants no confused reader.
     let scroll = s.pack.items.iter().filter(spare).max_by_key(|i| (i.cursed(), i.old()));
-    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(s.font()) else {
+    let font = s.font(if sound { FAR } else { ASIDE });
+    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(font) else {
         return Ok(false);
     };
-    let (place, form) = (s.hero.place, s.hero.form);
+    let (place, form, had) = (s.hero.place, s.hero.form, s.blanks());
     let set = g.copies(COPIES, "a fountain", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -902,7 +932,7 @@ async fn rinse(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let s = &t.state;
         let came = t.out.is_ok() && !t.died() && s.view.prompt.is_none() && s.hero.place == place;
-        if came && s.blanks() > 0 && s.pack.relics().amulet && s.hero.form == form {
+        if came && s.blanks() > had && s.pack.relics().amulet && s.hero.form == form {
             Verdict::Worth(s.hero.hp.into())
         } else {
             Verdict::Never
@@ -911,7 +941,7 @@ async fn rinse(g: &mut Game) -> Result<bool, Halt> {
     if let Some(best) = set.best(judge).await {
         g.replay(best.log).await?;
     }
-    let washed = g.state.blanks() > 0;
+    let washed = g.state.blanks() > had;
     if !washed {
         g.state.found.waters.push((place, at));
     }
