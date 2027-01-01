@@ -658,6 +658,9 @@ pub struct Book {
     /// How many doubles of himself the Wizard has made: the game says so, or shows two of him.
     #[serde(default)]
     pub doubles: usize,
+    /// The turn, and whether as a purple worm, at which every set of copies last failed to swallow him.
+    #[serde(default)]
+    pub missed: Option<(i64, bool)>,
 }
 
 /// A leg's work for one relic, from the nemesis, Vlad or the Wizard.

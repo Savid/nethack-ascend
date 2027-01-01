@@ -1925,6 +1925,12 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
     /// gone.
     const SETS: usize = 3;
     let worm = g.state.chooses() && g.state.alters();
+    // The blast that wakes him and the duel after it both ask at one moment, and the same copies play the same: of 113 sets that failed 55 had been played
+    // before.
+    let now = (g.state.hero.turn, worm);
+    if g.state.legs.book.missed == Some(now) {
+        return Ok(false);
+    }
     // One that eats its own kind so does that only with no other body left.
     let sets = match worm && g.state.kin(foe) {
         true => [(true, SETS), (false, 0)],
@@ -1991,6 +1997,7 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
             });
         }
     }
+    g.state.legs.book.missed = Some(now);
     Ok(false)
 }
 
