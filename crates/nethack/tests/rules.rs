@@ -1400,6 +1400,27 @@ fn of_two_looks_for_one_kind_the_one_that_the_game_named_counts() {
     assert_eq!(s.dungeon.looks, mine);
 }
 
+/// A Caveman's scrolls of remove curse were cursed in his pack before he had the Book, and no save knew it. The game doesn't say what a curse hits.
+#[test]
+fn a_scroll_of_remove_curse_is_doubted_once_after_each_curse() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let scroll = |letter, bless| Item {
+        letter: Some(letter),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, bless)
+    };
+    s.pack.items = vec![scroll('a', Bless::Uncursed), scroll('b', Bless::Cursed)];
+    assert!(s.doubted().is_empty());
+    s.take(says(5, "You feel a malignant aura surround you."));
+    assert_eq!(s.doubted(), ['a']);
+    s.found.read = s.hero.cursed_turn;
+    assert!(s.doubted().is_empty());
+    s.take(says(9, "You feel as if you need some help."));
+    assert_eq!(s.doubted(), ['a']);
+}
+
 /// Three cursed scrolls of teleportation fell beside a Caveman as he wished for them, and three other looks went for such then.
 #[test]
 fn what_looks_otherwise_is_not_the_wish_that_is_still_to_come() {

@@ -227,6 +227,9 @@ pub struct Notes {
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,
+    /// The turn of the last curse after which a copy read each of its scrolls of remove curse.
+    #[serde(default)]
+    pub read: Option<i64>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,

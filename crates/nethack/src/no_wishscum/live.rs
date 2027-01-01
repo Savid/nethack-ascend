@@ -644,6 +644,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         enhance(g).await?;
     }
     Box::pin(flee::prove(g)).await?;
+    scribe::doubt(g).await?;
     if trek::surface(g).await? || trek::sink(g).await? {
         return Ok(());
     }
