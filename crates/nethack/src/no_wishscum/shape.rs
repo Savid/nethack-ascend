@@ -1074,7 +1074,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     // In the rock only what is beside it already strikes at it.
     let pressed = g.state.pressed(if g.state.walled() { 1 } else { 2 });
-    if pressed && g.state.shifter().is_some() {
+    if pressed && g.state.shifter().is_some() && !g.state.hoards() {
         return Ok(false);
     }
     // Beside a foe on Air it is no way to a body: 4 sets of 202 found one there, and 33 of 78 with nobody near. The copies that look for the portal
@@ -1408,6 +1408,24 @@ impl State {
     }
 }
 
+impl State {
+    /// Whether the last charge of its wand is no body now, but kept for the Planes: with the Amulet, from above Orcus' town on, till a scroll of charging
+    /// is made by it. 20 of 43 heroes who left Gehennom with no change of body had spent the last one up there, most of them within a minute of the way
+    /// out. Those who came above the town with none were out after 79 s in the middle, and those with some after 63 to 110.
+    ///
+    /// Not where a lord of demons or the rock shuts it in and the ring gives it no body, nor for an illness that only a new one ends, nor where its own
+    /// is nearly gone with no such ring.
+    pub fn hoards(&self) -> bool {
+        let up = self.ruleset.finds_gear && self.pack.relics().amulet && climb::above_town(self);
+        if !up || !self.on_last_change() || self.hero.is(ILL) {
+            return false;
+        }
+        let dies = !self.morphs() && self.hero.below(30) && self.pressed(2);
+        let barred = || climb::hunted(self) || !self.burrows() && !climb::open(self, self.hero.form);
+        !dies && (self.molts() || !barred())
+    }
+}
+
 /// The turns after which it tries again what no copy did by the ring.
 const AGAIN: i64 = 15;
 
@@ -1446,6 +1464,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
+    if s.hoards() && !(g.copy && s.morphs()) {
+        return Ok(false);
+    }
     let wand = s.shifter().or_else(|| s.strains()).is_some();
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
@@ -2164,8 +2185,12 @@ async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
     /// The turns that a copy of something else wears the ring for.
     const WAITS: u8 = 8;
     let waits = g.state.found.waits;
-    if g.state.morphs() && (waits > 0 || g.state.shifter().is_none()) {
+    let hoards = g.state.hoards();
+    if g.state.morphs() && (waits > 0 || hoards || g.state.shifter().is_none()) {
         return wears(g, body, if waits > 0 { waits } else { WAITS }).await;
+    }
+    if hoards {
+        return Ok(false);
     }
     let steers = steer(g).await?;
     let full = g.state.shifter();

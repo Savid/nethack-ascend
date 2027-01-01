@@ -1155,9 +1155,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         None if !s.hero.polymorphed => climb::saves(s),
         _ => false,
     };
-    // The last charge is the xorn that comes to the Plane of Earth.
-    let keeps = !g.state.in_gehennom() && g.state.remakes() == 1 && g.state.chooses();
-    if !lasts && !keeps && shape::turn(g, body).await? {
+    if !lasts && shape::turn(g, body).await? {
         return Ok(true);
     }
     // In the closet of the Valley's stairs only ghosts come to it, and without hands it does not get out.

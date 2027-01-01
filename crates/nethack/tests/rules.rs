@@ -3856,6 +3856,67 @@ fn a_last_charge_goes_into_a_scroll_that_has_served_its_turn() {
     assert!(!goes(20, 1, &[(Kind::SCR_TELEPORTATION, Bless::Cursed)]));
 }
 
+/// Twenty of 43 heroes spent their last charge between Orcus' town and the way out of Gehennom, and stood on the Plane of Earth without one.
+#[test]
+fn the_last_charge_is_kept_above_orcus_town() {
+    let hoards = |ruleset, place, change: &dyn Fn(&mut State)| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.place = place;
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (40, 40, Some(Form::Xorn));
+        let wand = Item {
+            spe: 1,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        };
+        let worn = |k, worn| Item {
+            worn,
+            ..item(k, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+            wand,
+            worn(Kind::RIN_POLYMORPH, Worn::LEFT_RING),
+            worn(Kind::RIN_POLYMORPH_CONTROL, Worn::RIGHT_RING),
+        ];
+        change(&mut s);
+        s.hoards()
+    };
+    let deep = |level| Place::new(Branch::Gehennom, level);
+    let kept = |change: &dyn Fn(&mut State)| hoards(&NO_WISHSCUM, deep(6), change);
+    assert!(kept(&|_| {}));
+    assert!(hoards(&NO_WISHSCUM, Place::new(Branch::Doom, 12), &|_| {}));
+    assert!(!hoards(&NO_WISHSCUM, deep(12), &|_| {}), "the town is before it");
+    assert!(hoards(&NO_WISHSCUM, deep(12), &|s| s.found.town = Some(13)));
+    assert!(
+        !hoards(&NO_WISHSCUM, Place::new(Branch::Planes, 5), &|_| {}),
+        "they are what it is for"
+    );
+    assert!(!hoards(&ANY, deep(6), &|_| {}));
+    assert!(!kept(&|s| drop(s.pack.items.remove(0))), "on the way down");
+    assert!(!kept(&|s| s.pack.items[1].spe = 2), "not the last one");
+    assert!(
+        !kept(&|s| s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Uncursed))),
+        "a scroll fills it"
+    );
+    assert!(
+        !kept(&|s| s.hero.conditions = Conditions::SICK),
+        "nothing else cures it"
+    );
+    // Shut in by rock: it is for that once the ring gave no body.
+    let shut = |s: &mut State| s.hero.form = Some(Form::Lich);
+    assert!(kept(&shut), "the ring comes first");
+    assert!(!kept(&|s| {
+        shut(s);
+        (s.hero.turn, s.found.stiff) = (1000, 995);
+    }));
+    assert!(!kept(&|s| {
+        shut(s);
+        s.pack.items.truncate(2);
+    }));
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]
