@@ -192,6 +192,14 @@ pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
         let level = g.state.level();
         if g.state.in_branch(Branch::Vlad) && to.branch == Branch::Vlad {
             let up = to.level < g.state.hero.place.level;
+            // Rock bars no xorn from stairs that it knows of: a Caveman with eight charges stood two squares from these for 343 s, a wall between them, and
+            // looked for hidden doors.
+            let s = &g.state;
+            let seen = s.level().and_then(|l| l.way(up)).map(|w| w.at);
+            let shut = |at: Square| !s.pack.all().any(|i| i.kind.digs()) && !s.comes_to(at);
+            if s.ruleset.finds_gear && s.chooses() && seen.is_some_and(shut) {
+                shape::turn(g, Form::Xorn).await?;
+            }
             let ladder = look::way(g, up).await?;
             take_stairs(g, ladder, up).await?;
         } else if g.state.in_branch(Branch::Vlad) {

@@ -416,7 +416,7 @@ impl State {
     }
 
     /// The wand that makes another thing of a boulder, where it has a few charges left: nine times in ten that is a statue, which bars nobody (`zap.c`
-    /// `poly_obj`, `objects.h`). A Caveman with ten of them stood for 343 s behind the one before Vlad's hall.
+    /// `poly_obj`, `objects.h`). A Caveman with eight of them stood for 343 s behind the one before Vlad's hall.
     fn recasts(&self) -> Option<char> {
         const KEPT: i16 = 2;
         letter(self, |i| i.kind == Kind::WAN_POLYMORPH && i.spe > KEPT)
