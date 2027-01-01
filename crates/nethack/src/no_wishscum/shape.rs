@@ -1093,7 +1093,8 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
         let s = &c.state;
         let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
         let Some(l) = wand(s).filter(|_| able) else { break };
-        c.keys(format!("z{l}.")).await?;
+        c.keys(format!("z{l}")).await?;
+        c.answer(AIM, ".").await?;
         c.answer("Become what kind of monster", format!(r"{body}\r")).await?;
         if c.state.hero.form == Some(form) {
             regain(c).await?;
@@ -1103,7 +1104,8 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
     Ok(false)
 }
 
-/// What the game asks of a wand that has a charge. An empty one does nothing, for a turn, and asks nothing.
+/// What the game asks of a wand that has a charge. An empty one does nothing, for a turn, and asks nothing: a point sent along with the zap was a rest,
+/// and cost one more.
 const AIM: &str = "In what direction";
 
 /// A copy's zaps of an empty wand of polymorph toward `aim`, `most` of them, till one has its last charge. Says whether one had.
