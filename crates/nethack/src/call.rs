@@ -386,6 +386,10 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
                 (s.found.blinks, "as an arch-lich that teleported on the Astral Plane"),
                 (s.found.crossed, "as an arch-lich that teleported on the Amulet's level"),
                 (
+                    s.found.vaulted,
+                    "as an arch-lich that teleported by a power of its own, on its way up, where the level bars it",
+                ),
+                (
                     s.found.strayed,
                     "as an arch-lich that teleported by chance where the level bars it",
                 ),

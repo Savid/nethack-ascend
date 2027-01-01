@@ -11,12 +11,13 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
-use crate::data::{Class, Kind, Slot};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::{climb, sanctum};
 use crate::machine::Step;
+use crate::map::Level;
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
@@ -552,11 +553,16 @@ const AIM: &str = "In what direction";
 /// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed, unless
 /// that is the last thing for the Astral Plane.
 fn slips(s: &State) -> Vec<String> {
+    let power = s.wills() && s.found.power != Some(false);
+    let power = power.then(|| r"#teleport\r".to_owned());
+    // The wand and the scrolls are for the Planes, and for levels that let everybody teleport.
+    if bars(s) {
+        return power.into_iter().collect();
+    }
     let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
     let scroll =
         scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
-    let power = s.wills().then(|| r"#teleport\r".to_owned());
     power
         .into_iter()
         .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
@@ -564,10 +570,97 @@ fn slips(s: &State) -> Vec<String> {
         .collect()
 }
 
-/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, and in the Sanctum.
+/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, in the Sanctum, and for one with a power of its
+/// own on the way up.
 fn covets(s: &State) -> bool {
     let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) && !climb::hunted(s);
-    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && (bottom || s.at_special("astral"))
+    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && (bottom || s.at_special("astral") || rises(s))
+}
+
+/// The levels above the Sanctum whose own files say `noteleport`.
+const BARRED: [&str; 6] = ["medusa", "castle", "valley", "wizard1", "wizard2", "wizard3"];
+
+/// Whether it stands on one of these with the Amulet. Medusa turns a lich to stone that sees her.
+pub fn bars(s: &State) -> bool {
+    let safe = || s.killed(Species::MEDUSA).is_some() || s.hero.is(Conditions::BLIND);
+    let here = || BARRED.iter().any(|n| s.at_special(n)) && (!s.at_special("medusa") || safe());
+    s.ruleset.finds_gear && s.pack.relics().amulet && here()
+}
+
+/// Whether it may teleport there as an arch-lich, by a power of its own. That bar is for who covets no relic (`teleport.c` `noteleport_level`: "natural
+/// no-teleport level; covetous monsters can bypass these"), and an arch-lich covets the Book (`monsters.h` `M3_WANTSBOOK`). What stops it all the same is
+/// a lord of demons anywhere on the level: once it was refused it asks there no more.
+fn rises(s: &State) -> bool {
+    bars(s) && s.found.power == Some(true) && s.found.refused != Some(s.hero.place) && !climb::hunted(s)
+}
+
+/// The steps from the stairs up that it walks.
+const NEAR: u8 = 10;
+
+/// Where it teleports to on its way up: the stairs up, or the shore that they are on.
+fn aims(s: &State) -> Option<Square> {
+    let level = s.level()?;
+    let shore = || level.shores().first().copied();
+    let bank = || level.banks().first().map(|x| Square::new(*x, 10));
+    level.up().or_else(shore).or_else(bank)
+}
+
+/// Whether it stands by what it [`aims`] at: of the Castle's bank the columns alone are known.
+fn nears(s: &State, to: Square) -> bool {
+    const BANK: u8 = 5;
+    match s.level().and_then(Level::up) {
+        Some(up) => s.hero.at.dist(up) <= NEAR,
+        None if s.at_special("castle") => s.hero.at.x.abs_diff(to.x) <= BANK,
+        None => s.hero.at.dist(to) <= NEAR,
+    }
+}
+
+/// Whether it teleports up there next, and is or becomes an arch-lich for it: it has the power and the energy, a way to go, and no set of copies came to
+/// nothing there a moment ago. Another body is worth the last charge of its wand more than that.
+pub fn vaults(s: &State) -> bool {
+    let vain = (s.found.grounded).is_some_and(|(p, t)| p == s.hero.place && s.hero.turn < t);
+    let far = aims(s).is_some_and(|to| !nears(s, to));
+    let body = s.hero.form == Some(Form::Lich) || s.chooses() && (s.morphs() || s.remakes() > 1) && !climb::entombed(s);
+    rises(s) && s.wills() && far && !vain && body
+}
+
+/// Has a copy ask for a teleport, where nobody knows whether the hero has the power: who has none is told so and loses no turn (`teleport.c` `dotele`).
+/// The power is for good, so it asks once. A tengu has it by its body, which tells nothing of the hero.
+pub async fn learns(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !bars(s) || s.found.power.is_some() || s.hero.form == Some(Form::Tengu) {
+        return Ok(());
+    }
+    let set = g.copies(1, "a power of its own", |_, c| {
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(r"#teleport\r").await
+        })
+    });
+    let mut told = None;
+    let judge = |t: &Tried<()>| {
+        told = Some(t.out.is_ok() && t.state.found.power != Some(false));
+        Verdict::Never
+    };
+    set.best(judge).await;
+    g.state.found.power = told;
+    tracing::info!(?told, energy = g.state.energy(), form = ?g.state.hero.form, text = %g.state.progress().summary, "a power of its own");
+    Ok(())
+}
+
+/// Teleports to the stairs up as an arch-lich on a level of the way up that bars it to others, and goes up them. Says whether it did something.
+pub async fn vault(g: &mut Game) -> Result<bool, Halt> {
+    learns(g).await?;
+    if g.copy || !vaults(&g.state) {
+        return Ok(false);
+    }
+    if g.state.hero.form != Some(Form::Lich) {
+        return shape::turn(g, Form::Lich).await;
+    }
+    let Some(to) = aims(&g.state) else { return Ok(false) };
+    let known = g.state.level().and_then(Level::up).is_some();
+    land(g, to, move |s| nears(s, to), known).await
 }
 
 /// Whether it has nothing to teleport by but what power it may have itself.
@@ -576,7 +669,7 @@ pub fn plods(s: &State) -> bool {
 }
 
 /// Whether it may teleport there and has something to do it by: the level bars that to all but what covets a relic (`teleport.c`
-/// `noteleport_level`), as an arch-lich does the Book. On no other level that bars it does a hero do so by will.
+/// `noteleport_level`), as an arch-lich does the Book.
 pub fn blinks(s: &State) -> bool {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     shown && covets(s) && !slips(s).is_empty()
@@ -594,7 +687,6 @@ pub fn blinking(s: &State, request: &str) -> bool {
 /// Whether it stands as an arch-lich where the level bars teleports to others (`noteleport` in the levels' own files). One that teleports now and
 /// then by itself does so there too, and copies go on from where one came down well: each time is counted, and a win tells of it.
 pub fn strays(s: &State) -> bool {
-    const BARRED: [&str; 6] = ["medusa", "castle", "valley", "wizard1", "wizard2", "wizard3"];
     let sanctum = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
     let barred =
         sanctum || s.in_branch(Branch::Vlad) || s.in_branch(Branch::Planes) || BARRED.iter().any(|n| s.at_special(n));
@@ -610,6 +702,16 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     for keys in slips(&c.state) {
         let turn = c.state.hero.turn;
         c.keys(keys).await?;
+        // Only its own try tells of a lord of demons: one that fell back to its own body may be refused a teleport that came by chance.
+        let barred = c
+            .state
+            .view
+            .messages
+            .iter()
+            .any(|m| m.contains("prevents you from teleporting"));
+        if barred && c.state.hero.form == Some(Form::Lich) {
+            c.state.found.refused = Some(c.state.hero.place);
+        }
         let cursor = at.cursor_to(to);
         c.answer(WHERE, format!("@{cursor}.")).await?;
         if c.state.hero.at != at || c.state.hero.turn > turn {
@@ -723,11 +825,13 @@ pub async fn land(
     let s = &g.state;
     let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
     let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
+    let own = bars(s);
     // Copies that all stood where they were had no such power, nor a wand or a scroll.
-    if g.copy || vain || s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
+    if g.copy || vain || !own && s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
         return Ok(false);
     }
-    let (mut ends, mut best, mut moved) = (BTreeMap::new(), None, false);
+    let depth = s.depth();
+    let (mut ends, mut best, mut moved, mut refused) = (BTreeMap::new(), None, false, false);
     for n in 0..SETS {
         let set = g.copies_from(n * COPIES, COPIES, "a teleport", move |i, c| {
             Box::pin(async move {
@@ -746,7 +850,9 @@ pub async fn land(
                 }
                 if climbs && good(&c.state) {
                     walk(c, to, "the stairs up").await?;
-                    c.keys("<").await?;
+                    if !own || !climb::halts(&c.state) {
+                        c.keys("<").await?;
+                    }
                 }
                 Ok(())
             })
@@ -754,7 +860,10 @@ pub async fn land(
         let judge = |t: &Tried<()>| {
             let s = &t.state;
             moved |= s.found.slips;
-            let there = if climbs { s.hero.place != place } else { good(s) };
+            refused |= own && s.found.refused == Some(place);
+            // The force that throws whoever has the Amulet back down takes it off the level too.
+            let stops = own && s.hero.place == place && s.hero.at == to && climb::halts(s);
+            let there = if climbs { s.depth() < depth || stops } else { good(s) };
             let end = match t.out {
                 _ if t.died() => "died",
                 _ if there => "there",
@@ -773,13 +882,19 @@ pub async fn land(
         }
     }
     let went = best.is_some();
-    g.state.found.rooted = !moved;
+    // Where others got away the lord came only to that copy.
+    refused &= !moved;
+    if own {
+        g.state.found.refused = refused.then_some(place).or(g.state.found.refused);
+    } else {
+        g.state.found.rooted = !moved;
+    }
     if let Some((_, best)) = best {
         g.replay(best.log).await?;
     } else {
         g.state.found.grounded = Some((place, turn + 40));
     }
-    tracing::info!(went, blinks = g.state.found.blinks, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
+    tracing::info!(went, refused, blinks = g.state.found.blinks, vaulted = g.state.found.vaulted, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
     Ok(went)
 }
 

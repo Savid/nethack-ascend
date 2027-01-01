@@ -695,6 +695,7 @@ impl State {
                 // Heard late, it may be of a level she has left.
                 Said::NoTeleport if self.shown.unsure => {}
                 Said::NoTeleport => drop(self.barred.insert(self.hero.place)),
+                Said::Teleports(has) => self.found.power = Some(has),
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
@@ -864,6 +865,7 @@ impl State {
         if climb::LORDS.contains(&species) {
             let near = |p: &Place| p.branch == place.branch && p.level.abs_diff(place.level) < 2;
             self.barred.retain(|p| !near(p));
+            self.found.refused = self.found.refused.filter(|p| !near(p));
         }
     }
 

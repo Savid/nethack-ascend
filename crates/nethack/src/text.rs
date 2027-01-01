@@ -237,6 +237,8 @@ pub enum Said {
     Vibration,
     /// The level lets nobody teleport within it.
     NoTeleport,
+    /// Whether the hero has the power to teleport of its own, in any body (`eat.c` `givit`, `teleport.c` `dotele`).
+    Teleports(bool),
     /// The Amulet's holder was thrown back down.
     MysteriousForce,
     /// A level teleport or a dig the level does not allow.
@@ -308,6 +310,12 @@ const WORDS: &[(&str, Said)] = &[
     ("thunderous rolling", Said::Rumbled),
     ("You beat a deafening row", Said::Deafening),
     ("You feel a strange mental acuity", Said::Gained(Prop::Telepathy)),
+    ("You feel very jumpy", Said::Teleports(true)),
+    ("You feel diffuse", Said::Teleports(true)),
+    ("You feel less jumpy", Said::Teleports(false)),
+    ("You don't know that spell", Said::Teleports(false)),
+    ("You can't cast that spell", Said::Teleports(false)),
+    ("You are not able to teleport at will", Said::Teleports(false)),
     ("You feel in control of yourself", Said::Gained(Prop::TeleportControl)),
     ("You feel controlled", Said::Gained(Prop::TeleportControl)),
     // A Wizard or a Monk drained under the 17th level (`attrib.c`).

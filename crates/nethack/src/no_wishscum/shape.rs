@@ -3,7 +3,7 @@
 
 use super::castle::DOOMED;
 use super::live::shifted;
-use super::{brawl, ink, loot};
+use super::{brawl, ink, jump, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
@@ -438,8 +438,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
     // they had spent 23 as xorns, and 15 lines, not 25.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(40);
-    if valley && !whole && s.chooses() && turn(g, Form::Xorn).await? {
-        return Ok(true);
+    if valley && !whole && s.chooses() {
+        jump::learns(g).await?;
+        // Whoever teleports there as an arch-lich needs no rock: the climb gives it that body.
+        if !jump::vaults(&g.state) && turn(g, Form::Xorn).await? {
+            return Ok(true);
+        }
     }
     let s = &g.state;
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.

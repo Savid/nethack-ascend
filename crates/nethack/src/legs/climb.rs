@@ -640,8 +640,7 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        let dresses = g.state.ruleset.finds_gear && (wades(&g.state) || stares(&g.state) || wary(&g.state));
-        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
+        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && halts(&g.state) {
             return Ok(());
         }
         // Nor does anybody go up to Medusa with open eyes and a blindfold in the pack: heroes that walked to those stairs and took them in one go were stone
@@ -963,6 +962,11 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
 fn wary(s: &State) -> bool {
     let told = s.found.lorded == Some((s.hero.place, false));
     s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom() && above(s).is_some() && !told
+}
+
+/// Whether it stops on the stairs up, for a body that it needs above or for a look there.
+pub fn halts(s: &State) -> bool {
+    s.ruleset.finds_gear && (wades(s) || stares(s) || wary(s))
 }
 
 /// Whether copies saw a lord of demons by the stairs that lead up from here.
