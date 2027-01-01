@@ -2704,7 +2704,7 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
         assert_eq!(next(lives, &[&whole, &robbed]), 1, "{lives} lives lost");
     }
     assert_eq!(next(1, &[&robbed]), 1, "no other");
-    let bare = stood(15, 1000, &RELICS[..1]);
+    let bare = stood(15, 1000, &RELICS[1..2]);
     assert_eq!(next(7, &[&bare, &robbed]), 2, "robbed as well");
     // What fell with its thief on that level is a few steps away.
     let mut near = robbed.clone();
