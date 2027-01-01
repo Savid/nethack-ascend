@@ -16,7 +16,7 @@ use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map, toward};
 use crate::map::route::{Reach, Way, shut_off};
 use crate::map::{Level, Terrain};
-use crate::moves::{back, drink_letter, take_out};
+use crate::moves::{back, drink_letter, take_out, walk};
 use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, loot, shape};
 use crate::play::{Game, Halt, Stop};
@@ -996,6 +996,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const EACH: usize = 64;
     /// How many more sets it may look on for a better one.
     const KEPT: usize = 2;
+    /// How often it asks its ring for the dragon: where the game's dice fall otherwise than its copy's did it is something else, or itself again.
+    const MOLTS: usize = 3;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let due = lorded(s);
@@ -1012,7 +1014,18 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             went => went.map(|_| true),
         };
     }
-    if s.hero.form.is_some() && s.hero.below(95) && !s.pressed(4) {
+    // With an empty wand each copy waited eight turns for a ring that changes it one turn in a hundred, and eight in a hundred went up as a dragon: 8 of 38
+    // such calls slew him, and 36 of 56 with charges. So the hero is the dragon, and every copy goes up as one.
+    let whole = s.hero.form == Some(Form::Dragon) && !s.hero.below(95);
+    let mut dragon = whole;
+    for _ in 0..MOLTS {
+        if dragon || g.state.shifter().is_some() || !shape::molt(g, Form::Dragon).await? {
+            break;
+        }
+        dragon = g.state.hero.form == Some(Form::Dragon);
+    }
+    let s = &g.state;
+    if !dragon && s.hero.form.is_some() && s.hero.below(95) && !s.pressed(4) {
         g.play(Request::search(20)).await?;
         return Ok(g.state.hero.turn > turn);
     }
@@ -1058,6 +1071,11 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                // What has no hands for the dust gets its dice by a step or two. 511 of a Healer's 512 dragons came to nothing below the stairs, and of a Rogue's
+                // that were sent back onto them about half slew him.
+                if c.state.hero.at != up {
+                    loot::quiet(walk(c, up, "back onto the stairs").await)?;
+                }
                 c.state.found.lorded = Some((here, false));
                 // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
                 let stony = i % 8 > 4 || i % 4 == 3;
