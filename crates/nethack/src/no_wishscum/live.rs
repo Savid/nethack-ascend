@@ -577,7 +577,10 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
             // In the rock it can but wait, a turn for each.
             dice::fidget(c, n % 211).await?;
         } else if !wrote(c, n).await? {
-            c.play(Request::after(n as u16, r"\e")).await?;
+            // Who waits there for a hundred turns is found by what walks through walls too: most copies of that Tourist died so.
+            const WAITS: usize = 24;
+            c.play(Request::after(((left + n) % WAITS) as u16, r"\e")).await?;
+            break;
         }
     }
     Ok(())
