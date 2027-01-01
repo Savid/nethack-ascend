@@ -3903,8 +3903,9 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
         (below, true, true, &empty, true, 1000),
         (below, false, true, &empty, false, 300),
         (above, false, false, &empty, false, 0),
-        (above, false, true, &two, false, 1000),
-        (above, false, true, &[(leap, 0, plain)], true, 1000),
+        (above, false, true, &two, true, 1000),
+        // Water blanks a scroll before he is there.
+        (above, false, true, &[(leap, 0, plain)], false, 0),
         // Neither works.
         (
             above,
@@ -6478,8 +6479,16 @@ fn an_arch_lich_teleports_up_by_what_it_can_spare_where_it_has_no_power_of_its_o
         (Form::Lich, false, 2, 0, true, "one of two scrolls"),
         (Form::Lich, false, 0, 2, true, "one of two charges"),
         (Form::Lich, false, 1, 1, true, "one of the two"),
-        (Form::Lich, false, 1, 0, false, "the last is for the Astral Plane"),
-        (Form::Lich, false, 0, 1, false, "the last charge too"),
+        (
+            Form::Lich,
+            false,
+            1,
+            0,
+            true,
+            "water blanks the last scroll before the Astral Plane",
+        ),
+        (Form::Lich, false, 0, 1, true, "the empty wand does for that"),
+        (Form::Lich, false, 0, 0, false, "the empty wand alone"),
         (
             Form::Xorn,
             true,

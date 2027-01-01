@@ -602,7 +602,7 @@ pub async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::ASTRAY);
     let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
-    let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !s.saves_blink();
+    let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
     let zap = || s.pack.find(wand).and_then(|i| i.letter).map(|l| format!("z{l}."));
     let read = || s.pack.find(scroll).and_then(|i| i.letter).map(|l| format!("r{l}"));
     let free = hands && !s.view.engulfed && s.view.prompt.is_none() && !s.barred.contains(&s.hero.place);
