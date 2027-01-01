@@ -1406,7 +1406,7 @@ impl State {
     /// Whether that is the suit that a hero of its own body has in the pack with the Amulet and puts on again for the climb. A Valkyrie brought her banded
     /// mail out of the Sanctum and laid it down for its weight before she had hands to wear it. One of splint or plate weighs more than it is worth there.
     pub fn redresses(&self, i: &Item) -> bool {
-        const MOST: u32 = 250;
+        const MOST: u32 = 350;
         let suit =
             |i: &Item| i.slot() == Some(Slot::Suit) && !i.on() && !i.cursed() && i.ac() > 0 && i.weight() <= MOST;
         let better = |o: &Item| suit(o) && (o.shields_magic(), o.ac(), i.id) > (i.shields_magic(), i.ac(), o.id);
