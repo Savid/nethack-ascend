@@ -2088,6 +2088,37 @@ fn short_of_bodies_paper_makes_those_before_a_second_leap() {
     assert_eq!(makes(&s).0, leaps.0);
 }
 
+/// Of 156 heroes 45 read a scroll of charging into a wand of digging on their way to the Amulet, half of them with a pick-axe in the pack.
+#[test]
+fn a_scroll_of_charging_makes_holes_only_where_nothing_else_leads_out() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 5);
+    s.reached.extend([Goal::Wand, Goal::Bell, Goal::Valley]);
+    let shifts = Item {
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![item(Kind::WAN_DIGGING, 1, Bless::Uncursed)];
+    assert!(s.bores_out(), "nothing else takes it");
+    s.pack.items.push(shifts);
+    assert!(!s.bores_out(), "there are stairs");
+    s.found.penned = Some(s.hero.place);
+    assert!(s.bores_out());
+    let with = |kind, n| {
+        let mut s = s.clone();
+        s.pack.items.push(item(kind, n, Bless::Cursed));
+        s
+    };
+    assert!(with(Kind::SCR_TELEPORTATION, 1).bores_out(), "that leap is for later");
+    assert!(!with(Kind::SCR_TELEPORTATION, 2).bores_out());
+    assert!(!with(Kind::AMULET_OF_YENDOR, 1).bores_out());
+    s.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert!(!s.bores_out());
+}
+
 /// Eleven of 28 heroes with the Amulet held a wand of speed monster, and none of them zapped it on the way up.
 #[test]
 fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {

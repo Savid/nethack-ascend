@@ -813,13 +813,11 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
-    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
     let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges();
-    if let Some(l) = wand.filter(|_| sinks && spare) {
+    if let Some(l) = wand.filter(|_| spare && s.bores_out()) {
         return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
