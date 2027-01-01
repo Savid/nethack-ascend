@@ -3,6 +3,7 @@
 
 use super::live::shifted;
 use super::loot::plays;
+use super::quest::undead;
 use super::scribe;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
@@ -329,18 +330,50 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
 
 /// What the game says was done to a crowd just now.
 pub fn calmed(s: &State) -> Option<&'static str> {
-    const TOLD: [(&str, &str); 3] = [
+    const TOLD: [(&str, &str); 4] = [
         ("neighborhood ", "taming"),
         ("Nothing interesting ", "taming"),
+        ("You turn the pages of the Book of the Dead", "the Book"),
         ("You produce a frightful, grave", "a horn"),
     ];
     let said = |w: &str| s.view.messages.iter().any(|m| m.contains(w));
     TOLD.iter().find(|(w, _)| said(w)).map(|(_, by)| *by)
 }
 
+impl State {
+    /// The blessed Book of the Dead, where it makes peace in Orcus' town: one of the undead, or what may be a vampire in another shape, is hostile and
+    /// within two squares. None of those that it sees resists that, and in the dark it sees only what is beside it (`spell.c` `deadbook`).
+    pub fn recites(&self) -> Option<char> {
+        let shapes = [Species::VAMPIRE_BAT, Species::FOG_CLOUD, Species::WOLF];
+        // One that it cannot name, as it sees things or sees nobody there, is most likely one of them too.
+        let may = |m: &Monster| m.species.is_none() || undead(m) || m.is(&shapes);
+        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
+        let near = || self.foes_in(2).any(may);
+        let book = self.pack.find(|i| i.is(Kind::SPE_BOOK_OF_THE_DEAD, Bless::Blessed))?;
+        book.letter.filter(|_| climb::in_town(self) && shown && near())
+    }
+}
+
+/// Reads that book till none of them is hostile. A blow breaks off the reading, and the book stays what it is. For copies alone.
+pub async fn recite(c: &mut Game, read: &mut i64) -> Result<bool, Halt> {
+    const READS: usize = 6;
+    /// What is no vampire after all is no reason to read again at once.
+    const LASTS: i64 = 5;
+    let turn = c.state.hero.turn;
+    if turn < *read + LASTS {
+        return Ok(false);
+    }
+    for _ in 0..READS {
+        let Some(l) = c.state.recites() else { break };
+        c.keys(format!("r{l}")).await?;
+    }
+    *read = c.state.recites().map_or(0, |_| c.state.hero.turn);
+    Ok(c.state.hero.turn > turn)
+}
+
 /// The next move by which a copy calms the crowd about it in Orcus' town, if it holds what does that. Says whether it made one.
-pub async fn quiet(c: &mut Game) -> Result<bool, Halt> {
-    scribe::soothe(c).await
+pub async fn quiet(c: &mut Game, read: &mut i64) -> Result<bool, Halt> {
+    Ok(scribe::soothe(c).await? || recite(c, read).await?)
 }
 
 /// Has copies calm the crowd about it in Orcus' town, and sees how they fare for some turns beside others that only wait. Where its stairs up are not known
@@ -355,7 +388,7 @@ pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let town = shown && s.pack.relics().amulet && climb::in_town(s);
     let blows = s.loud(false).is_some() && s.foes_in(2).count() > 1;
-    let holds = s.soothes_by().is_some() || blows;
+    let holds = s.soothes_by().is_some() || s.recites().is_some() || blows;
     if g.copy || !town || !holds || s.hero.turn < s.found.hushed {
         return Ok(false);
     }
@@ -363,9 +396,9 @@ pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            let mut blown = 0;
+            let (mut read, mut blown) = (0, 0);
             for _ in 0..MOVES {
-                if i % 4 == 0 || !quiet(c).await? && !scare(c, &mut blown).await? {
+                if i % 4 == 0 || !quiet(c, &mut read).await? && !scare(c, &mut blown).await? {
                     break;
                 }
             }
