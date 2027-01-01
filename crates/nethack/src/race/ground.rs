@@ -298,7 +298,8 @@ impl<'a> Record<'a> {
                 if let Some(end) = &g.end {
                     let row = again.entry(point).or_default();
                     // Who stands beside it with a cockatrice's body in hand stands there in each life: twelve of a Priest's ended so within some seconds.
-                    let stone = brief && matches!(end, End::Restore(why) if why == STONED);
+                    let quick = g.ended.is_some_and(|t| t.saturating_sub(g.born) <= 2 * SUDDEN);
+                    let stone = quick && matches!(end, End::Restore(why) if why == STONED);
                     *row = if stone || comes_again(end) { *row + 1 } else { 0 };
                 }
                 *r.begun.entry(point).or_default() += 1;
