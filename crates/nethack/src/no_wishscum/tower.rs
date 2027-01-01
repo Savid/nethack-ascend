@@ -289,7 +289,8 @@ async fn raid(g: &mut Game) -> Result<bool, Halt> {
             c.keys(":").await?;
             let gone = bare(&c.state);
             open(c, fights, kicks).await?;
-            Ok((to, gone || c.state.here("empty")))
+            // One that tipped it over and was driven off left its candles lying on it.
+            Ok((to, gone || c.state.here("empty") && !c.state.here("candle")))
         })
     });
     let mut empty = Vec::new();
