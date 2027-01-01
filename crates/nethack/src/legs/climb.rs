@@ -130,9 +130,7 @@ pub fn body(s: &State) -> Form {
     if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
         return Form::Xorn;
     }
-    // Above it an arch-lich alone has copies that teleport to the temple: a Caveman, a Priest and a Samurai with one charge left each became a vampire
-    // there, and in none of six games had they the Amulet. That charge may be one wrested from an empty wand.
-    if s.seeks_amulet() && s.bears_leap() {
+    if s.goes_as_lich() {
         return Form::Lich;
     }
     // The last charge is for that one: it outlasts any crowd that it can leave.

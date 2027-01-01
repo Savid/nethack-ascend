@@ -82,6 +82,18 @@ impl State {
             && (there(self.dungeon.vibrating()) || there(self.dungeon.bottom(Branch::Gehennom)))
     }
 
+    /// Whether the body that it takes above the Sanctum is an arch-lich's: that alone teleports in there (`teleport.c` `noteleport_level`), by a wand, be it
+    /// for the last charge of an empty one, or by a scroll. A Caveman and a Priest spent their last charge on a vampire there, and in none of four games had
+    /// they the Amulet. Where wings alone lead to the stairs down it has to have what takes it over there as it is.
+    pub fn goes_as_lich(&self) -> bool {
+        let sound = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION;
+        let any = |is: &dyn Fn(&Item) -> bool| self.pack.items.iter().any(is);
+        let above = self.dungeon.vibrating() == Some(self.hero.place);
+        let crosses = || !self.wants_wings() || any(&|i| sound(i) || wand(i) && i.spe > 0);
+        above && self.seeks_amulet() && any(&|i| sound(i) || wand(i)) && crosses()
+    }
+
     /// The wand that changes it.
     pub fn shifter(&self) -> Option<char> {
         let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
