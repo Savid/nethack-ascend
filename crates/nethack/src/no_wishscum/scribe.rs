@@ -212,8 +212,7 @@ impl State {
         }
         // The way up to the Quest, out of it and down again takes three.
         let need = if self.lacks_bell() { 5 } else { 3 };
-        let more = self.spares_sheet() || self.leaps_held() == 0;
-        let short = more && self.sets_out() && n >= FLOCK && self.pack.count(Kind::SCR_TELEPORTATION) < need;
+        let short = self.sets_out() && n >= FLOCK && self.pack.count(Kind::SCR_TELEPORTATION) < need;
         // They leap for nobody who has nothing that confuses: a Barbarian made three of his three sheets, twice, and walked for 300 s.
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
         let dazes = cursed || self.forgets() || self.pack.holds(DAZE);
@@ -327,16 +326,8 @@ impl State {
     /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
     /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
     pub fn leap_sheets(&self) -> u32 {
-        let (plain, daze) = self.leap_lacks(self.leaps_due());
+        let (plain, daze) = self.leap_lacks();
         plain + daze
-    }
-
-    /// Those that it makes of its paper. Short of bodies one whole leap is enough, as the two sheets of the next are sixteen bodies. The game itself drew
-    /// lots for both (`objnam.c` `readobjnam`): of heroes that asked for three scrolls of charging 34 of the 108 granted three won, and 20 of the 103
-    /// granted one. Of those that asked for three leaps 19 of 99 did, and 16 of 93.
-    fn leaps_made(&self) -> u32 {
-        let most = if self.spares_sheet() { u32::MAX } else { 1 };
-        self.leaps_due().min(most.saturating_sub(self.leaps_held()))
     }
 
     /// The leaps that it has still to read for, whatever does alone counted off: how many scrolls of teleportation go with one that confuses.
@@ -361,8 +352,9 @@ impl State {
         leaps.saturating_sub(orb + self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed))
     }
 
-    /// How many scrolls of teleportation, and how many that confuse, it lacks for so many.
-    fn leap_lacks(&self, due: u32) -> (u32, u32) {
+    /// How many scrolls of teleportation, and how many that confuse, it lacks for those.
+    fn leap_lacks(&self) -> (u32, u32) {
+        let due = self.leaps_due();
         let plain =
             self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
@@ -377,8 +369,7 @@ impl State {
         const FIRST: u32 = 4;
         let short = self.fills() < 2 && !self.affords();
         let least = if short { pile.min(FIRST) } else { 0 };
-        let (plain, daze) = self.leap_lacks(self.leaps_made());
-        pile.saturating_sub((plain + daze).max(batch)).max(least)
+        pile.saturating_sub(self.leap_sheets().max(batch)).max(least)
     }
 
     /// The scroll that it makes next for those leaps, and how many, once it has the Bell: what goes with one that it holds comes first. A sheet is no
@@ -387,7 +378,7 @@ impl State {
         if !self.gears_up() || self.lacks_bell() {
             return None;
         }
-        match self.leap_lacks(self.leaps_made()) {
+        match self.leap_lacks() {
             (0, 0) => None,
             (plain, daze) if daze > plain || plain == 0 => Some((DAZE, daze - plain.min(daze - 1))),
             (plain, 0) => Some((Kind::SCR_TELEPORTATION, plain)),
@@ -813,11 +804,13 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
+    // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
+    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
     let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges();
-    if let Some(l) = wand.filter(|_| spare && s.bores_out()) {
+    if let Some(l) = wand.filter(|_| sinks && spare) {
         return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
@@ -995,8 +988,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let most = if s.booked() { 4 } else { 2 };
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
     // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
-    let short = s.grown_up() && s.gears_up() && !s.spares_sheet();
-    let more = s.fills() >= most && (s.wants_bodies() || short);
+    let more = s.fills() >= most && s.wants_bodies();
     // What armor left for a cursed relic goes for bodies only where no scroll is left that charges.
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
