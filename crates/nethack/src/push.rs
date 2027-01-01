@@ -328,10 +328,11 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         .take(most)
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
-    // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
-    let wall = level.terrain(next) == Terrain::WaterWall;
-    let wades = cross.wet && (wall || !cross.floats && drowns(level.terrain(next)));
-    let keys = if wades { format!("m{}", dir.key()) } else { keys };
+    let keys = if cross.wades(level, next) {
+        format!("m{}", dir.key())
+    } else {
+        keys
+    };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
     // Elsewhere the game marks the square of who is not seen, and the next step at it is a blow. Air and Water keep no marks (`mkmaze.c` `movebubbles`).
