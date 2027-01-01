@@ -941,6 +941,9 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
             }))
         })
     });
+    // Whatever lies behind a boulder is to be seen once that is gone: a Healer with three charges of striking stood in a dead end before one for 250 s.
+    let barred = shut(&g.state).is_some();
+    let freed = move |s: &State| barred && shut(s).is_none();
     let judge = |t: &Tried<i64>| {
         // One that came out half dead among a crowd is worth no more than one that stayed: a Monk dug her way to an ogre queen 21 times.
         let hp = 100 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
@@ -949,7 +952,9 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
         let hale = hp >= LEAST.min(whole);
         match t.out {
             Ok(_) if !t.died() && t.state.hero.place != place => Verdict::Worth(1000 + hp),
-            Ok(nearer) if !t.died() && hale && (open(&t.state) || seen > NEW || nearer >= NEARER) => {
+            Ok(nearer)
+                if !t.died() && hale && (open(&t.state) || seen > NEW || nearer >= NEARER || freed(&t.state)) =>
+            {
                 Verdict::Worth(seen.min(40) + nearer.min(40) + 2 * hp - near + 100 * i64::from(open(&t.state)))
             }
             _ => Verdict::Never,
