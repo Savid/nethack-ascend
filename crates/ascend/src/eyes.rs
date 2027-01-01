@@ -22,7 +22,7 @@ use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, Place, Square};
 use nethack::image::Character;
 use nethack::text::{Conditions, Hunger, Load, Said};
-use screen::glyphs::is_item;
+use screen::glyphs::{BLIND, is_item};
 use screen::link::{LinkError, Term, Terminal, Wire};
 use screen::play::Play;
 use screen::screen::{Phase, View};
@@ -142,10 +142,10 @@ struct Came {
     at: Square,
     /// By stairs or a ladder, and those up.
     stairs: Option<bool>,
+    /// Whether the game says that it stands on their other end, where it was asked.
+    stands: Option<bool>,
     /// Through a hole it made where it stood.
     dug: bool,
-    /// Off to somewhere else on the level as it came.
-    sent: bool,
 }
 
 /// The status line.
@@ -518,6 +518,16 @@ impl Eyes {
         if self.called || whole {
             self.overview(peek, row);
         }
+        // Where somebody's wand sent the hero as it came, no stairs are: a Monk went for four false ones.
+        let sent = late.messages.iter().any(|m| m.contains("in a different location"));
+        // The Amulet's force throws who climbs in Gehennom down again, beside no stairs (`do.c` `goto_level`): one had 43 false ones on a level.
+        let stairs = late.climbs().filter(|up| {
+            let (low, high) = if *up { (self.place, from) } else { (from, self.place) };
+            !sent && (from.branch != self.place.branch || low.level + 1 == high.level)
+        });
+        let stands = stairs
+            .filter(|_| new_level && self.open)
+            .and_then(|up| self.on_stairs(peek, !up));
         peek.close();
         let mut news = News::default();
         let mut ground = self
@@ -525,19 +535,13 @@ impl Eyes {
             .remove(&self.place)
             .unwrap_or_else(|| Arc::new(Ground::new(self.place)));
         let g = Arc::make_mut(&mut ground);
-        // Where somebody's wand sent the hero as it came, no stairs are: a Monk went for four false ones.
-        let sent = late.messages.iter().any(|m| m.contains("in a different location"));
         if new_level {
-            // The Amulet's force throws who climbs in Gehennom down again, beside no stairs (`do.c` `goto_level`): one had 43 false ones on a level.
-            let up = late.climbs() == Some(true);
-            let (low, high) = if up { (self.place, from) } else { (from, self.place) };
-            let near = from.branch != self.place.branch || low.level + 1 == high.level;
             let came = Came {
                 from,
                 at: before.at,
-                stairs: late.climbs().filter(|_| near),
+                stairs,
+                stands,
                 dug: late.messages.iter().any(|m| m.contains("You dig a hole through")),
-                sent,
             };
             self.arrive(g, &mut news, self.open.then_some(came));
         }
@@ -571,13 +575,13 @@ impl Eyes {
         }
         // Where a monster stood on them, the hero came out beside them, and a corpse on them shows in their place: a Rogue found no way
         // out of Vlad's Tower in 150 games.
-        let way = |m: &String| {
-            let ladder = m.contains(" ladder ");
-            let is = |way: &str| m.contains("There is a") && (ladder || m.contains(" staircase ")) && m.contains(way);
-            let up = is("case up") || is("ladder up");
-            (up || is("case down") || is("ladder down")).then_some((up, ladder))
-        };
-        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back().filter(|_| !sent) {
+        if let Some((up, ladder)) = late
+            .messages
+            .iter()
+            .filter_map(|m| steps_told(m))
+            .next_back()
+            .filter(|_| !sent)
+        {
             g.steps(&mut news, self.now.at, up, ladder);
         }
         // It came out beside them, then.
@@ -875,6 +879,18 @@ impl Eyes {
         }
     }
 
+    /// Whether the hero, who came by stairs, stands on their other end, which go `up` or down: a look at what is under it takes no time, but for a
+    /// blind one. `None` where it need not ask or cannot tell.
+    fn on_stairs<W: Wire>(&self, peek: &mut Peek<W>, up: bool) -> Option<bool> {
+        let known = self.levels.get(&self.place).and_then(|g| g.stair(self.now.at));
+        if known.is_some_and(|w| w.up == up) || self.now.swallowed || peek.view().cond.contains(BLIND) {
+            return None;
+        }
+        let said = peek.read(b":");
+        let told = said.iter().any(|m| m.contains(" here"));
+        told.then(|| said.iter().filter_map(|m| steps_told(m)).any(|(is, _)| is == up))
+    }
+
     /// The hero has come to a level: by stairs it stands on their other end.
     fn arrive(&mut self, g: &mut Ground, news: &mut News, came: Option<Came>) {
         let Some(came) = came else {
@@ -885,10 +901,23 @@ impl Eyes {
             return;
         };
         let ladder = || self.levels.get(&came.from)?.stair(came.at).map(|w| w.ladder);
-        if let Some(up) = came.stairs.filter(|_| !came.sent) {
-            // Who comes to stairs that a monster stands on may end up beside them.
-            let known = g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at);
-            g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
+        // The stairs up out of the Valley end anywhere on the Castle's level, which has none down (`do.c` `goto_level`, `castle.lua`). Taken for some they made
+        // another maze of it, and its stairs up and its trap doors were forgotten.
+        let bare = came.from.branch == Branch::Gehennom && self.place.branch == Branch::Doom;
+        if let Some(up) = came.stairs.filter(|_| !bare) {
+            // Who comes to stairs that a monster stands on may end up beside them (`do.c` `u_collide_m`). Stairs noted where none are stood for the
+            // stairs up that a Rogue was put down on, and he looked for those for 110 s.
+            let known = match came.stands {
+                Some(true) => {
+                    g.steps(news, self.now.at, !up, ladder().unwrap_or(false));
+                    Some(self.now.at)
+                }
+                Some(false) => g.beside(self.now.at, !up).map(|w| w.at),
+                None => Some(g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at)),
+            };
+            if let Some(known) = known {
+                g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
+            }
         } else if self.place.branch != came.from.branch && came.from.branch != Branch::Planes {
             // A portal's other end is one too.
             if [Branch::Quest, Branch::Ludios]
@@ -904,7 +933,7 @@ impl Eyes {
             if came.dug {
                 from.name_trap(&mut News::default(), came.at, ground::HOLE);
             }
-            if let Some(up) = came.stairs.filter(|_| !came.sent) {
+            if let Some(up) = came.stairs {
                 from.leads(came.at, up, place, came.from.branch != place.branch);
             }
         }
@@ -928,6 +957,14 @@ impl Eyes {
             }
         }
     }
+}
+
+/// The stairs or the ladder that the game says the hero stands on, whether those go up, and whether it is a ladder.
+fn steps_told(said: &str) -> Option<(bool, bool)> {
+    let ladder = said.contains(" ladder ");
+    let is = |way: &str| said.contains("There is a") && (ladder || said.contains(" staircase ")) && said.contains(way);
+    let up = is("case up") || is("ladder up");
+    (up || is("case down") || is("ladder down")).then_some((up, ladder))
 }
 
 /// Takes a `+` for the door it is once the game says that it is locked. One whose walls are not seen looks like a book on the floor, and
@@ -1076,6 +1113,74 @@ mod tests {
         };
         assert!(land(["---", ".@.", "---"]), "a hall");
         assert!(!land(["/-\\", "|@|", "\\-/"]), "a stomach");
+    }
+
+    /// It took the square that it landed on for stairs down.
+    #[test]
+    fn nobody_comes_out_of_the_valley_on_stairs() {
+        let stairs = |from: Place, to: Place, up: bool| {
+            let mut eyes = Eyes::new(Memory::default(), false);
+            (eyes.place, eyes.now.at, eyes.now.turn) = (to, Square::new(5, 14), 900);
+            let mut ground = Ground::new(to);
+            let came = Came {
+                from,
+                at: Square::new(69, 18),
+                stairs: Some(up),
+                stands: None,
+                dug: false,
+            };
+            eyes.arrive(&mut ground, &mut News::default(), Some(came));
+            ground.stair(eyes.now.at).map(|w| w.up)
+        };
+        let (castle, valley) = (Place::new(Branch::Doom, 27), Place::new(Branch::Gehennom, 1));
+        assert_eq!(stairs(valley, castle, true), None);
+        assert_eq!(stairs(Place::new(Branch::Gehennom, 2), valley, true), Some(false));
+        assert_eq!(
+            stairs(Place::new(Branch::Mines, 1), Place::new(Branch::Doom, 2), true),
+            Some(false)
+        );
+        assert_eq!(stairs(castle, Place::new(Branch::Doom, 26), true), Some(false));
+    }
+
+    /// Who comes to stairs that a monster stands on is put down on them or beside them, and the game says nothing of it. Up to six squares of Orcus' town were
+    /// taken for stairs down.
+    #[test]
+    fn whoever_is_put_down_beside_the_stairs_notes_none_under_it() {
+        let (below, place) = (Place::new(Branch::Gehennom, 19), Place::new(Branch::Gehennom, 18));
+        let (at, near) = (Square::new(69, 14), Square::new(69, 15));
+        let come = |said: &str, known: Option<Square>| {
+            let mut eyes = Eyes::new(Memory::default(), false);
+            (eyes.place, eyes.now.at, eyes.now.turn) = (place, at, 900);
+            let mut ground = Ground::new(place);
+            if let Some(known) = known {
+                ground.came_by(&mut News::default(), known, false, false, None);
+            }
+            let stands = (!said.is_empty()).then(|| steps_told(said) == Some((false, false)));
+            let came = Came {
+                from: below,
+                at: Square::new(41, 13),
+                stairs: Some(true),
+                stands,
+                dug: false,
+            };
+            eyes.arrive(&mut ground, &mut News::default(), Some(came));
+            let found = [at, near].map(|s| ground.stair(s).map(|w| (w.up, w.to)));
+            found.map(|w| w == Some((false, Some(below))))
+        };
+        let (on, off) = (
+            "There is a staircase down to level 44 here.",
+            "You see no objects here.",
+        );
+        assert_eq!(come(on, None), [true, false]);
+        assert_eq!(come(off, None), [false, false]);
+        assert_eq!(come(off, Some(near)), [false, true]);
+        assert_eq!(
+            come(on, Some(near)),
+            [true, false],
+            "what was noted beside it was false"
+        );
+        assert_eq!(come("There is a staircase up to level 42 here.", None), [false, false]);
+        assert_eq!(come("", None), [true, false], "nobody asked");
     }
 
     /// What the program knew of a saved game comes back from its record. Three games played on without that were all lost.

@@ -3,11 +3,11 @@
 
 use super::castle::DOOMED;
 use super::live::shifted;
-use super::{brawl, ink, loot, past};
+use super::{brawl, ink, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Place, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::legs::vlad::DEEPEST;
@@ -72,14 +72,11 @@ impl State {
         self.pack.items.iter().any(jumps)
     }
 
-    /// Whether it is on its way from the ritual to the Amulet, which a hero of its own body goes in whatever body brings it there. In the Sanctum an
-    /// arch-lich alone teleports (`teleport.c` `noteleport_level`), and of 18 heroes the five that had the Amulet were such with something to do it by, out
-    /// of eight. A Valkyrie with three scrolls for that and five charges stood above it in her own body for 35 lives.
+    /// Whether the ritual is done and the Amulet yet to be had, and it stands above the Sanctum or in it.
     pub fn seeks_amulet(&self) -> bool {
-        let there = |p: Option<Place>| p == Some(self.hero.place);
-        self.invoked()
-            && !self.pack.relics().amulet
-            && (there(self.dungeon.vibrating()) || there(self.dungeon.bottom(Branch::Gehennom)))
+        let here = |p: Option<Place>| p == Some(self.hero.place);
+        let there = here(self.dungeon.vibrating()) || here(self.dungeon.bottom(Branch::Gehennom));
+        self.ruleset.finds_gear && self.invoked() && !self.pack.relics().amulet && there
     }
 
     /// Whether the body that it takes above the Sanctum is an arch-lich's: that alone teleports in there (`teleport.c` `noteleport_level`), by a wand, be it
@@ -121,7 +118,9 @@ impl State {
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
-            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
+            let down = || self.wants_wings() || valley() && !self.pack.relics().amulet;
+            // Above the Sanctum it is for the body that teleports there.
+            climbs() || leaves() || self.in_gehennom() && down() || self.chooses() && self.goes_as_lich()
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
@@ -177,13 +176,34 @@ impl State {
     /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed() && !self.sears(i));
-        self.chooses() && !self.ring_bound() && items().any(sound)
+        let goes = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || self.spins_for_good(i) && !self.sears(i));
+        self.chooses() && !self.ring_bound() && items().any(goes)
+    }
+
+    /// Whether it puts that ring on though it may never come off again. With the Amulet that is all the same: in 11 of 265 games the hero took his for
+    /// cursed, left it in the pack all the way up, and had no new body by it. A Barbarian's was not even cursed, by NetHack's own bytes.
+    fn spins_for_good(&self, ring: &Item) -> bool {
+        !ring.cursed() || self.pack.relics().amulet
     }
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
     pub fn molts(&self) -> bool {
-        self.morphs() && !(self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn)
+        self.molts_at(self.hero.at)
+    }
+
+    /// The same for when it stands on another square of its level.
+    pub fn molts_at(&self, at: Square) -> bool {
+        self.morphs() && !self.stiffened(at, AGAIN)
+    }
+
+    /// Whether no copy that wore it was changed in the last `turns`. On the shore of Medusa's sea what failed elsewhere does not count: beside her at the
+    /// stairs every copy of a Samurai died that waited for it, and the next ones waded in as a xorn and never came out.
+    fn stiffened(&self, at: Square, turns: i64) -> bool {
+        /// The squares within which the same foes are about.
+        const SAME: u8 = 3;
+        let here = |s: Spot| s.place == self.hero.place && s.at.dist(at) <= SAME;
+        let elsewhere = climb::by_medusa(self) && self.found.stiff_at.is_some_and(|s| !here(s));
+        (self.found.stiff..self.found.stiff + turns).contains(&self.hero.turn) && !elsewhere
     }
 
     /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
@@ -1655,7 +1675,11 @@ pub async fn rescue(g: &mut Game) -> Result<bool, Halt> {
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
     let winged = form == Form::Vampire;
-    let form = s.takes_for(form);
+    let form = if winged && s.remakes() < 2 && s.goes_as_lich() {
+        Form::Lich
+    } else {
+        s.takes_for(form)
+    };
     if s.hero.form == Some(form) && !s.hero.is(ILL) {
         return Ok(false);
     }
@@ -1756,13 +1780,18 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let planes = g.state.in_branch(Branch::Planes);
     let falls = planes && form == Form::Air && !g.state.hero.floats();
     let again = if falls { SOON } else { AGAIN };
-    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + again).contains(&begun) {
+    if !g.state.morphs() || g.state.stiffened(g.state.hero.at, again) {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     // In the rock only what is beside it already strikes at it.
     let pressed = g.state.pressed(if g.state.walled() { 1 } else { 2 });
     if pressed && g.state.shifter().is_some() {
+        return Ok(false);
+    }
+    // Beside a foe on Air it is no way to a body: 4 sets of 202 found one there, and 33 of 78 with nobody near. The copies that look for the portal
+    // are for that turn.
+    if g.state.ruleset.finds_gear && g.state.pressed(1) && planes && g.state.depth() == AIR {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
@@ -1812,6 +1841,10 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         g.state.found.stiff = begun;
+        g.state.found.stiff_at = Some(Spot {
+            place: g.state.hero.place,
+            at: g.state.hero.at,
+        });
         // So many turns with no change: it is another ring.
         const ENOUGH: usize = 128;
         /// The changes after which it is that ring for sure. A body with no hands gives its copies few dice of their own: a Samurai that sixty changes had
@@ -1950,8 +1983,17 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.wearing(kind) {
             continue;
         }
-        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Kind::RIN_POLYMORPH_CONTROL);
-        let Some(l) = g.state.pack.find(sound).and_then(|i| i.letter) else {
+        let s = &g.state;
+        let goes = |i: &Item| i.kind == kind && (kind == Kind::RIN_POLYMORPH_CONTROL || s.spins_for_good(i));
+        // One that is not cursed comes first.
+        let Some(l) = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| goes(i))
+            .min_by_key(|i| i.cursed())
+            .and_then(|i| i.letter)
+        else {
             return Ok(false);
         };
         g.keys(format!("P{l}")).await?;
@@ -1967,9 +2009,10 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
 pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let hands = s.hero.form.is_none_or(Form::hands);
+    // A dragon has no hands, and claws that a ring goes on (`do_wear.c` `accessory_or_armor_on`).
+    let limbs = s.hero.form.is_none_or(Form::sheds_rings);
     let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    if g.copy || !shown || !hands || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
+    if g.copy || !shown || !limbs || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -1981,10 +2024,66 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
         on => on?,
     };
     if !on {
-        g.state.found.stiff = turn;
+        (g.state.found.stiff, g.state.found.stiff_at) = (turn, None);
     }
     tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
     Ok(g.state.hero.turn > turn)
+}
+
+impl State {
+    /// The cursed ring that keeps the one of polymorph off its hand, where it can eat that: a xorn lives on metal, and the game lets it eat a ring that it
+    /// wears, cursed or not, and under cursed gloves too (`eat.c` `doeat`).
+    pub fn eats_ring(&self) -> Option<char> {
+        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        let binds = |i: &Item| i.metal_ring() && i.on() && i.cursed() && !both.contains(&i.kind);
+        let eats = self.hero.form == Some(Form::Xorn);
+        // What holds it up over water goes with the ring.
+        let falls = drowns(self.underfoot());
+        let ring = self.pack.items.iter().find(|i| binds(i));
+        ring.filter(|_| eats && !falls && self.bodiless())
+            .and_then(|i| i.letter)
+    }
+}
+
+/// Eats the cursed ring that keeps the one of polymorph off its hand. What is cursed is rotten as well, which may blind it or lay it out for ten turns
+/// (`eat.c` `rottenfood`), so copies eat first. They choke if it is one bite too many, which a satiated one seldom does by a ring. A Ranger went up as a
+/// xorn of 13 HP with such a ring on. Says whether it did something.
+pub async fn eat_ring(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let (turn, place) = (s.hero.turn, s.hero.place);
+    let waits = (s.found.stiff..s.found.stiff + AGAIN).contains(&turn);
+    let Some(ring) = s.eats_ring().filter(|_| !g.copy && shown && !waits && !s.pressed(1)) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "a ring to eat", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.keys("me").await?;
+            c.answer("What do you want to eat", ring).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let ate = s.pack.letter(ring).is_none_or(|i| !i.on());
+        let dazed = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        if t.out != Ok(true) || t.died() || !ate || dazed || s.view.prompt.is_some() || s.hero.place != place {
+            return Verdict::Never;
+        }
+        Verdict::Worth(i64::from(s.hero.hp) - 2 * (s.hero.turn - turn))
+    };
+    let best = set.best(judge).await;
+    let ate = best.is_some();
+    match best {
+        Some(best) => {
+            g.replay(best.log).await?;
+        }
+        None => (g.state.found.stiff, g.state.found.stiff_at) = (turn, None),
+    }
+    tracing::info!(ate, said = ?g.state.view.messages, text = %g.state.progress().summary, "a cursed ring eaten");
+    Ok(ate)
 }
 
 /// Takes the ring of polymorph off, which would change it once more. What has no limbs gets no ring off (`do_wear.c` `select_off`): an elemental and
@@ -2052,7 +2151,12 @@ impl State {
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
     pub fn browses(&self) -> bool {
         let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
-        let said = || self.view.messages.iter().any(|m| m.contains(SENSED));
+        // An answer to some other question plays nothing there and leaves the words in the prompt alone: 126 of 192 copies that waited for a Tourist's ring of
+        // polymorph stood before that map till their turns were over.
+        let said = || {
+            let mut words = self.view.messages.iter().chain(&self.view.prompt);
+            words.any(|m| m.contains(SENSED))
+        };
         self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
     }
 
@@ -2074,9 +2178,9 @@ impl State {
         // A whole one of the kind that it is in, which it chose for where it is.
         let form = match self.hero.form {
             _ if self.ruleset.own_body => Form::Lich,
-            _ if planes => past::suits(self.depth()),
+            _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
-            _ if amulet && self.walled() => Form::Xorn,
+            _ if amulet && (self.walled() || self.pocketed()) => Form::Xorn,
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
@@ -2099,11 +2203,20 @@ const BECOMES: &str = "Become what kind of monster";
 /// What the game says as it opens the map of what is around the hero.
 const SENSED: &str = "You sense your surroundings";
 
+impl State {
+    /// Whether it is stunned, and no body is to be had that it chooses: nothing asks into what the ring of polymorph changes it then (`polyself.c`
+    /// `polyself`), and a wand that it points at itself goes off some other way (`cmd.c` `getdir`). Of 99 tries right after copies had waited in vain for
+    /// a steady head 92 came to nothing, and a Tourist went from 133 HP to 5 in four turns of them.
+    pub fn reels(&self) -> bool {
+        self.ruleset.finds_gear && self.hero.is(Conditions::STUNNED)
+    }
+}
+
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
-/// turns.
+/// turns. Not while it [`State::reels`].
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
-    if s.stays() {
+    if s.stays() || s.reels() {
         return Ok(false);
     }
     let form = s.takes_for(form);
@@ -2121,11 +2234,15 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    let wand = s.shifter().or_else(|| s.strains()).is_some();
+    // The ring changes what has no hands too, but no wand does: a Monk tried his as a cockatrice, 96 copies for each turn, and stood for 93 s.
+    let zaps = s.hero.form.is_none_or(Form::hands);
+    let wand = zaps && s.shifter().or_else(|| s.strains()).is_some();
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
-    let penned = s.found.penned == Some(s.hero.place);
+    // On a floor that the rock shuts in it waits for nothing: a Valkyrie stood on one for 163 s with the last charge in her wand.
+    let pocketed = form == Form::Xorn && s.pack.relics().amulet && s.pocketed();
+    let penned = s.found.penned == Some(s.hero.place) || pocketed;
     let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40)) && !penned;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
@@ -2810,6 +2927,33 @@ async fn change(g: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     Ok(if ill { !h.is(ILL) } else { h.form.is_some_and(fits) })
 }
 
+/// What it says to be where the game asks that and nobody had a body in mind.
+pub fn asked_for(s: &State) -> Form {
+    match s.hero.form {
+        // An arch-lich keeps on all that it wears, but falls into water.
+        Some(form) if s.ruleset.own_body && climb::soars(s) => form,
+        _ if s.ruleset.own_body => Form::Lich,
+        // The genetic engineers that come to a hero on the Planes ask too.
+        _ if s.in_branch(Branch::Planes) => s.suited(),
+        // One bite of a worm is the high priest's end.
+        _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
+            Form::Worm
+        }
+        Some(Form::Xorn) => Form::Xorn,
+        // Over water its wings are all that bears it: vampires halfway over Medusa's sea became xorns, fell in, and lost cloak, scrolls and half of their HP.
+        Some(form) if climb::soars(s) || s.hero.floats() && drowns(s.underfoot()) => form,
+        // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
+        // So did a Valkyrie for 163 s on the one square of floor in the rock of Baalzebub's lair.
+        _ if s.pack.relics().amulet && (s.walled() || s.pocketed()) => Form::Xorn,
+        // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
+        // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
+        _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
+        // It has the most HP, they come back, and it has hands. An elemental has 40, and a Barbarian came to Orcus as one with three charges
+        // that she could not zap.
+        _ => Form::Lich,
+    }
+}
+
 /// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as
 /// something that lays eggs, under a pack it could not move. Says whether it was asked.
 pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
@@ -2818,25 +2962,7 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     if !s.ruleset.finds_gear || !s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
         return Ok(false);
     }
-    let form = match s.hero.form {
-        // An arch-lich keeps on all that it wears.
-        _ if s.ruleset.own_body => Form::Lich,
-        // The genetic engineers that come to a hero on the Planes ask too.
-        _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
-        // One bite of a worm is the high priest's end.
-        _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
-            Form::Worm
-        }
-        Some(Form::Xorn) => Form::Xorn,
-        // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
-        _ if s.pack.relics().amulet && s.walled() => Form::Xorn,
-        // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
-        // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
-        _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
-        // It has the most HP, they come back, and it has hands. An elemental has 40, and a Barbarian came to Orcus as one with three charges
-        // that she could not zap.
-        _ => Form::Lich,
-    };
+    let form = asked_for(s);
     // It has to be something.
     let mut bodies = [form].into_iter().chain(Form::ALL);
     let body = bodies.find_map(|f| g.state.hero.body(f)).unwrap_or_default();
@@ -3133,6 +3259,29 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(made = g.state.morphs(), ?ends, ?looks, took, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, text = %g.state.progress().summary, "a ring of polymorph");
     Ok(true)
+}
+
+/// Has copies try on the way up which of the rings that take the hand of the one that gives bodies come off again, once and after each curse that it heard
+/// of since. One that was cursed in the pack went on for a hop, and there was no new body after that. It takes no turn.
+pub async fn tries_rings(g: &mut Game) -> Result<(), Halt> {
+    const TAKE_IT: [Kind; 2] = [Kind::RIN_TELEPORT_CONTROL, Kind::RIN_LEVITATION];
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let due = s.found.tested.is_none_or(|t| s.hero.cursed_turn > Some(t));
+    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.pack.gives_bodies();
+    if g.copy || !climbs || !due || !shown || !hands || s.pressed(2) || s.greasy() || s.ring_bound() {
+        return Ok(());
+    }
+    let doubtful = |i: &&Item| TAKE_IT.contains(&i.kind) && !i.on() && !i.cursed();
+    let rings: Vec<char> = s.pack.items.iter().filter(doubtful).filter_map(|i| i.letter).collect();
+    g.state.found.tested = Some(s.hero.turn);
+    if rings.is_empty() {
+        return Ok(());
+    }
+    let sound = sound_rings(g, rings.clone()).await?;
+    tracing::info!(?rings, ?sound, text = %g.state.progress().summary, "which rings come off again");
+    Ok(())
 }
 
 /// Those of the rings that come off again, as a copy for each sees that puts it on. None where the ring on its other hand does not.

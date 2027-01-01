@@ -72,6 +72,9 @@ pub struct State {
     /// The square that its last blow went to.
     #[serde(skip)]
     pub blow: Option<Square>,
+    /// Whether it is shut in on the Plane of Air or Fire by what an air elemental can do nothing to ([`planes::hems`](crate::legs::planes)).
+    #[serde(skip)]
+    pub hemmed: bool,
     /// Shared with the other seats of its dungeon until one learns something.
     pub dungeon: Arc<Dungeon>,
     /// The levels the game has let the hero teleport nowhere on.
@@ -291,6 +294,8 @@ impl State {
             });
         }
         self.reach();
+        let whole = !self.ruleset.finds_gear || self.pack.relics().cover(self.relics_due());
+        self.legs.robbed_at = self.legs.robbed_at.or(Some(self.hero.turn)).filter(|_| !whole);
     }
 
     /// What a replay compares with the copy it replays, `None` when a menu or a prompt hides the hero's HP.

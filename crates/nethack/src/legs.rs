@@ -73,6 +73,9 @@ pub struct Legs {
     /// The turn till which she sees the invisible.
     #[serde(default)]
     pub sighted: i64,
+    /// Since which turn a hero that finds its gear is without a relic that it had and still needs.
+    #[serde(default)]
+    pub robbed_at: Option<i64>,
 }
 
 /// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the
@@ -244,7 +247,22 @@ impl State {
     /// Whether a relic is still with who stole it from the hero, or lies where he fell.
     pub fn stolen(&self, relic: Kind) -> bool {
         let his = |h: &Holder| h.stolen && h.relic == relic;
-        !self.pack.holds(relic) && !self.invoked() && self.legs.holders.iter().any(his)
+        !self.pack.holds(relic) && !self.invoked() && self.legs.holders.iter().any(his) && !self.out_of_reach(relic)
+    }
+
+    /// Whether a stolen relic is not worth the hunt any more. The Wizard fell with it and it lay nowhere that he did: in lava, or with a double of him that
+    /// is not about. A Knight had looked where both of hers fell, one of them over lava, and went on after a third for her Bell for 400 s.
+    ///
+    /// Or the hero has been without for too long. Of 80 hunts for the Book 77 were over in 125 turns, and a Monk went after his for 2,700, with twelve
+    /// saves that held it.
+    fn out_of_reach(&self, relic: Kind) -> bool {
+        const HUNT: i64 = 300;
+        const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+        let long = self.legs.robbed_at.is_some_and(|t| self.hero.turn > t + HUNT);
+        let his = |h: &Holder| h.stolen && !h.dead && h.species == WIZARD;
+        let looked = || self.killed(WIZARD).is_some() && self.unsearched().is_none();
+        let fell = || self.legs.holder(relic).is_some_and(|h| his(&h)) && looked() && !self.sees_wizard();
+        self.ruleset.finds_gear && (long || fell())
     }
 
     /// A relic of the ritual that it had and has no more, where nobody it knows of has that and it looks for it no longer. The Wizard stole the Bell and the
@@ -255,7 +273,7 @@ impl State {
             (Goal::Bell, RELICS[1], "the Bell of Opening"),
             (Goal::Book, RELICS[2], "the Book of the Dead"),
         ];
-        let sought = |k: Kind| self.legs.hunt.is_some_and(|h| h.relic == k && !h.lost);
+        let sought = |k: Kind| self.legs.hunt.is_some_and(|h| h.relic == k && !h.lost) && !self.out_of_reach(k);
         let gone = |(goal, k, _): &&(Goal, Kind, &str)| {
             self.reached.contains(goal) && !self.pack.holds(*k) && !self.stolen(*k) && !sought(*k)
         };

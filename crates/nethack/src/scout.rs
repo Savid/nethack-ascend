@@ -14,7 +14,7 @@ use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::legs::climb;
-use crate::legs::planes::{EARTH, WATER, readings};
+use crate::legs::planes::{EARTH, WATER, flown, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::no_wishscum::trek::{USED, dry};
@@ -24,7 +24,7 @@ use crate::proto::Request;
 use crate::proto::reply::Death;
 use crate::proto::request::WAIT;
 use crate::race::watch::Bare;
-use crate::state::State;
+use crate::state::{Form, State};
 
 /// The most requests a copy plays on a level, and the most time it has from when its set was begun. Each blow stops the digging on
 /// the Plane of Earth: at 160 requests hale copies ended there well on their way, and a seat with room for one stood for 357 s.
@@ -168,7 +168,14 @@ impl Trail {
             // on by a turn or two for each set. One that has the HP for it is as far on as it has killed.
             const KILL: i64 = 5;
             let kills = g.state.kills.len().saturating_sub(self.before.kills.len()) as i64;
-            let worth = worth + if self.before.sturdy() { KILL * kills } else { 0 };
+            // A dragon that is shut in on the Plane of Air or Fire is as far on as its breath has cleared the way.
+            let clears = g.state.hero.form == Some(Form::Dragon) && flown(g.state.depth());
+            let worth = worth
+                + if self.before.sturdy() || clears {
+                    KILL * kills
+                } else {
+                    0
+                };
             let ran = Ran {
                 worth,
                 steps: g.log().len(),

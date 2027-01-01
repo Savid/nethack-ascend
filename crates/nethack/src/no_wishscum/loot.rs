@@ -2099,6 +2099,7 @@ async fn tip(c: &mut Game, at: Square) -> Result<(), Halt> {
                 .collect();
             let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
             let keys = match out {
+                _ if let Some(keys) = super::castle::tips_over(&menu) => keys,
                 Some((k, _)) => k.to_string(),
                 None if asked.contains("tip it") => "y".to_owned(),
                 None if asked.is_empty() && menu.is_empty() => break,

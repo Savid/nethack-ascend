@@ -514,6 +514,13 @@ impl Dungeon {
     /// Names a level by NetHack's own maps, once what was seen of it fits one that may be there. `code` is the role's, by which
     /// the Quest's go.
     pub(crate) fn fits(&mut self, place: Place, code: &str) {
+        // The Castle is the level above the Valley (`dungeon.lua`), whatever else was noted of it. Whoever came back up from there had stairs down in
+        // its notes, and forgot the name: with that went where the stairs up and the trap doors are, and that a xorn wades the moat.
+        let valley = self.first.iter().find(|f| f.0 == Branch::Gehennom).map(|f| f.1);
+        if place.branch == Branch::Doom && valley == Some(self.depth(place) + 1) {
+            self.names(place, "castle");
+            return;
+        }
         let goal = format!("{code}-goal");
         let may: &[&str] = match (place.branch, place.level) {
             // The Castle ends the Dungeons, on their 25th level at the highest (`dungeon.lua`). A maze above that looked like it, and a
@@ -618,15 +625,17 @@ impl Dungeon {
         }
     }
 
-    /// Takes in where stairs are that something lies on.
+    /// Takes in where stairs are that something lies on, as the bare map shows them. It tells which way they go too: a Rogue had those up of a level of
+    /// Gehennom down as stairs that he had come by, and nothing that he saw of them was believed.
     pub fn stands(&mut self, place: Place, at: Square, up: bool) {
-        if let Some(level) = self
-            .levels
-            .get_mut(&place)
-            .filter(|l| l.stairs.iter().all(|k| k.at != at))
-        {
+        let same = |l: &Level| l.stairs.iter().any(|k| k.at == at && k.up == up);
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| !same(l)) {
             let level = Arc::make_mut(level);
             let ladder = level.in_tower(at);
+            if level.stairs.iter().any(|k| k.at == at) {
+                level.stairs.retain(|k| k.at != at);
+                level.ways.retain(|w| w.0 != at);
+            }
             level.stairs.push(Stairs {
                 at,
                 up,
@@ -880,6 +889,16 @@ pub enum Terrain {
     Raised,
     Air,
     Cloud,
+}
+
+impl Terrain {
+    /// Whether what keeps a xorn out there is rock, or a wall that it took the square for: not open floor, and not water.
+    pub fn firms(self) -> bool {
+        !matches!(
+            self,
+            Terrain::Floor | Terrain::Water | Terrain::WaterWall | Terrain::Raised | Terrain::Lava
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1221,9 +1240,9 @@ impl Level {
         }
     }
 
-    /// Whether a way is from the same square, or the one into the same other branch.
+    /// Whether a way is from the same square, or the one into the same other branch, or to the same level from beside it: no two stairs stand so.
     fn is_way(&self, way: (Square, Place), at: Square, to: Place) -> bool {
-        way.0 == at || way.1 == to && to.branch != self.place.branch
+        way.0 == at || way.1 == to && (to.branch != self.place.branch || way.0.dist(at) <= 1)
     }
 
     /// Says where the stairs lead, up and down, and the portal, as far as that is known: they were taken, no others may be there,
@@ -1986,6 +2005,25 @@ mod tests {
         }
     }
 
+    /// A Rogue came up beside stairs that somebody stood on, on the stairs up, which were taken for the ones that he had come by.
+    #[test]
+    fn the_bare_map_tells_which_way_stairs_go() {
+        let (place, below) = (Place::new(Branch::Gehennom, 18), Place::new(Branch::Gehennom, 19));
+        let (up, down) = (Square::new(69, 14), Square::new(69, 15));
+        let level = Level::blank(Spot { place, at: up }, 43, "a level".to_owned());
+        let mut dungeon = Dungeon::new("a dungeon".to_owned());
+        dungeon.levels.insert(place, Arc::new(level));
+        dungeon.stands(place, up, false);
+        dungeon.look(place, |l| l.leads(up, below));
+        assert_eq!(dungeon.level(place).and_then(|l| l.up()), None);
+        dungeon.stands(place, up, true);
+        dungeon.stands(place, down, false);
+        dungeon.look(place, |l| l.leads(down, below));
+        let level = dungeon.level(place).expect("the level");
+        assert_eq!((level.up(), level.way(false).map(|w| w.at)), (Some(up), Some(down)));
+        assert_eq!(level.ways, [(down, below)]);
+    }
+
     /// Whoever comes up into Orcus' town stands on one of four squares, and the stairs up are at the other end of the level.
     #[test]
     fn orcus_town_is_known_from_its_stairs_down() {
@@ -2043,6 +2081,31 @@ mod tests {
             let mut level = Level::blank(entry, 39, "a level".to_owned());
             level.special = name.to_owned();
             assert_eq!(level.upward(), column, "{name} {x}");
+        }
+    }
+
+    /// Heroes with the Amulet who came up from the Valley took the Castle for a maze, as its notes had stairs down then.
+    #[test]
+    fn the_level_above_the_valley_is_the_castle() {
+        let place = Place::new(Branch::Doom, 27);
+        for (valley, name) in [(28, "castle"), (30, "")] {
+            for had in ["castle", ""] {
+                let entry = Spot {
+                    place,
+                    at: Square::new(75, 9),
+                };
+                let mut level = Level::blank(entry, 27, "a level".to_owned());
+                level.special = had.to_owned();
+                let mut dungeon = Dungeon::new("a dungeon".to_owned());
+                dungeon.enter(place, 27);
+                dungeon.levels.insert(place, Arc::new(level));
+                dungeon.look(place, |_| {});
+                dungeon.enter(Place::new(Branch::Gehennom, 1), valley);
+                dungeon.stands(place, Square::new(73, 15), false);
+                dungeon.fits(place, "Bar");
+                assert_eq!(dungeon.level(place).map(|l| l.special.as_str()), Some(name), "{had:?}");
+                assert_eq!(dungeon.special("castle"), (!name.is_empty()).then_some(place));
+            }
         }
     }
 

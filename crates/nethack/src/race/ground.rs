@@ -15,11 +15,14 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::Holder;
+use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{Course, WANDLESS};
+use crate::race::watch::{Course, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Item, Relics, Sighting, State};
+use crate::state::{Bless, Form, Item, Relics, Sighting, State};
+use crate::text::Conditions;
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -40,6 +43,12 @@ const TWICE: usize = 2;
 const BARREN: usize = 2;
 /// How many lives after one that stood still begin elsewhere, where an older save holds as much.
 const ELSEWHERE: usize = 3;
+/// The HP of its own under which a save out of Gehennom with the Amulet is poor, and those from which one is well off. Of the lives that came onto the
+/// Plane of Earth none of 83 with fewer than the first came past Air, two of 21 between them, seven of 22 with more than the second. The last is where
+/// more of them help no further.
+const WEAK: i32 = 30;
+const HALE: i32 = 65;
+const SOUND: i32 = 100;
 /// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
 const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
@@ -113,10 +122,18 @@ pub struct Record<'a> {
     /// before that holds.
     hunted: usize,
     fresh: u32,
+    /// The lives with each Amulet that began in Orcus' town or below it without a potion that lifts a hero over it, and ended there. By the turn that it
+    /// was taken on.
+    sunk: BTreeMap<Option<i64>, usize>,
     /// Whether some game did the ritual.
     rited: bool,
     /// The saves that a life which stood still of late began from, or made where it stood.
     aside: BTreeSet<PointId>,
+    /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
+    risen: bool,
+    lost_on_air: bool,
+    /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
+    out: bool,
 }
 
 /// How good a point is, compared in order.
@@ -153,6 +170,11 @@ fn moment(s: &State) -> (Place, i64) {
 
 fn level(s: &State) -> &str {
     s.level().map_or("", |l| &l.id)
+}
+
+/// Whether a game can go on from a point. One of a hero past saving would end at once, whatever relic it holds.
+fn lives(p: &Point<State>) -> bool {
+    p.stage == Kept::Ready && p.state.dying().is_none()
 }
 
 fn bad(end: &End) -> bool {
@@ -234,8 +256,18 @@ impl<'a> Record<'a> {
             bereft: 0,
             hunted: 0,
             fresh: 0,
+            sunk: BTreeMap::new(),
             rited: run.games.values().any(|g| g.state.invoked()),
             aside: aside(run),
+            risen: run
+                .games
+                .values()
+                .any(|g| g.end.is_some() && g.state.pack.relics().amulet && g.state.in_branch(Branch::Planes)),
+            lost_on_air: run
+                .games
+                .values()
+                .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
+            out: run.points.values().any(|p| lives(p) && p.state.came_out()),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -295,9 +327,16 @@ impl<'a> Record<'a> {
                         false => usize::from(g.state.in_branch(Branch::Quest)),
                     };
                 }
+                let sinks = |s: &State| s.below_town() && s.lifts_held() == 0;
+                if failed && g.state.below_town() && run.points.get(&point).is_some_and(|p| sinks(&p.state)) {
+                    *r.sunk.entry(g.state.amulet_at).or_default() += 1;
+                }
                 if let Some(end) = &g.end {
                     let row = again.entry(point).or_default();
-                    *row = if comes_again(end) { *row + 1 } else { 0 };
+                    // Who stands beside it with a cockatrice's body in hand stands there in each life: twelve of a Priest's ended so within some seconds.
+                    let quick = g.ended.is_some_and(|t| t.saturating_sub(g.born) <= 2 * SUDDEN);
+                    let stone = quick && matches!(end, End::Restore(why) if why == STONED);
+                    *row = if stone || comes_again(end) { *row + 1 } else { 0 };
                 }
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
@@ -392,10 +431,12 @@ impl<'a> Record<'a> {
         self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
     }
 
-    /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.
+    /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
+    /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
-        let lives = |p: &Point<State>| p.stage == Kept::Ready && p.state.dying().is_none();
-        let kept = self.run.points.iter().filter(move |(_, p)| lives(p));
+        let out = self.out;
+        let may = move |p: &Point<State>| lives(p) && (!out || p.state.came_out());
+        let kept = self.run.points.iter().filter(move |(_, p)| may(p));
         kept.map(|(id, p)| (*id, p))
     }
 
@@ -514,6 +555,110 @@ impl<'a> Record<'a> {
         poor && self.richer(p)
     }
 
+    /// Whether a point has lost a relic that an older one still holds, with every other that this one had by then. Whatever it reached without that one
+    /// counts for nothing. In one round three heroes began lives from such points, and none had it back or did the ritual: a Barbarian 29, with 30
+    /// points that held all three, as he had been beaten from those more often; a Monk 32; and a Knight, whose Bell was gone as she took up the Book, 44 in
+    /// 324 s, with one from 16 s before.
+    ///
+    /// Its first lives may have it back where the thief is about or fell on that very level.
+    fn robbed(&self, p: &State) -> bool {
+        const LIVES: usize = 2;
+        const ABOUT: i64 = 20;
+        let lacks = |p: &State| {
+            let (due, has) = (p.relics_due(), p.pack.relics());
+            Relics {
+                bell: due.bell && !has.bell,
+                candelabrum: due.candelabrum && !has.candelabrum,
+                book: due.book && !has.book,
+                amulet: due.amulet && !has.amulet,
+            }
+        };
+        let gone = lacks(p);
+        if !p.ruleset.finds_gear || gone == Relics::default() {
+            return false;
+        }
+        let holds = |(id, point): (PointId, &Point<State>)| {
+            let q = &point.state;
+            q.hero.turn < p.hero.turn
+                && q.pack.relics().of(gone) > 0
+                && lacks(q) == Relics::default()
+                && q.hero.wishes >= p.hero.wishes
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+        };
+        let seen = |h: &Holder| p.sighting(h.species).is_some_and(|s| p.hero.turn <= s.turn + ABOUT);
+        let near = |h: &Holder| h.at.place == p.hero.place && (h.dead || seen(h)) && p.stolen(h.relic);
+        let begun = || {
+            let same = self.run.points.iter().filter(|(_, q)| lacks(&q.state) == gone);
+            same.filter_map(|(id, _)| self.failed.get(id)).sum::<usize>()
+        };
+        let chance = p.legs.holders.iter().any(near) && begun() < LIVES;
+        !chance && self.ready().any(holds)
+    }
+
+    /// Whether a point lacks what some games have ended for the want of before the ritual, and an older one with the Bell and the Candelabrum holds it: the
+    /// scroll that lifts the curse of a relic, or seven candles. Of 53 heroes with games that ended for that curse 25 of the 27 with one or two came to
+    /// the ritual, and 11 of the 26 with more. A Barbarian's two scrolls were washed blank in a moat: 95 games ended so, and 283 of 301 began from saves
+    /// without one. That its relics are not cursed now helps little, as the Wizard curses them again.
+    fn wanting(&self, p: &State) -> bool {
+        const ENDS: usize = 3;
+        if !p.ruleset.finds_gear || p.invoked() || p.pack.relics().amulet {
+            return false;
+        }
+        let ended = |what: &str| self.lacks.get(what).is_some_and(|all| all.len() >= ENDS);
+        let better = |has: fn(&State) -> bool| {
+            let older = |(id, point): (PointId, &Point<State>)| {
+                let q = &point.state;
+                let relics = q.pack.relics();
+                has(q)
+                    && relics.bell
+                    && relics.candelabrum
+                    && relics.cover(q.relics_due())
+                    && q.hero.turn < p.hero.turn
+                    && q.hero.wishes >= p.hero.wishes
+                    && self.spent.get(&id).is_none_or(|n| *n < SPENT)
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+                    && !self.stuck(q)
+            };
+            !has(p) && self.ready().any(older)
+        };
+        ended("it lacks what lifts the curse of a relic") && better(State::frees)
+            || ended("it lacks seven candles") && better(State::candled)
+    }
+
+    /// Whether a point in Orcus' town or below it holds no potion that lifts its hero over it, and lives from such ones have come to nothing, where an older
+    /// one of the same climb has one.
+    ///
+    /// From the third such life on 28 heroes of recorded games came past the town once in 457 s. From a save with one heroes did once in 22 s, counted with
+    /// all lives after it, where it lay up to three levels below the town, in 87 s up to six, in 125 s up to nine and in 159 s from deeper: so it pays
+    /// from all the way down. [`no_wishscum::lifts`] counts it for ten levels, and a dozen bodies or a fresh save outweighed that.
+    fn sinks(&self, p: &State) -> bool {
+        const LIVES: usize = 3;
+        /// The games from a save that has one after which it is no better.
+        const TRIED: usize = 6;
+        let lives = self.sunk.get(&p.amulet_at).copied().unwrap_or(0);
+        p.ruleset.finds_gear
+            && lives >= LIVES
+            && p.below_town()
+            && p.lifts_held() == 0
+            // One that drank it as nothing else led on is further than the save before that.
+            && !p.found.drunk
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                q.amulet_at == p.amulet_at
+                    && q.below_town()
+                    && q.lifts_held() > 0
+                    && q.hero.turn < p.hero.turn
+                    && q.hero.wishes >= p.hero.wishes
+                    && self.failed.get(&id).is_none_or(|n| *n < TRIED)
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+                    && !self.stuck(q)
+                    && !self.robbed(q)
+            })
+    }
+
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
     /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
     /// or that is left for any other ([`Self::shut`]).
@@ -556,6 +701,92 @@ impl<'a> Record<'a> {
                     && !self.stuck(q)
                     && !self.broke(q)
                     && !self.barren(other, point)
+            })
+    }
+
+    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::poor_aloft`]) up
+    /// to the Plane of Air. In recorded games 533 lives began from such poor
+    /// ones after the first came to a plane, 1,953 s, and none came past Air; from the better ones 5 of 169 did, in 1,095 s. A Monk began ten with 4 to 23
+    /// HP of his own and had 165 on Dlvl 10, seventeen seconds before. The way back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in
+    /// 8 s, from the ten levels below once in 14 and 21 s, and from the next five once in 43. Further on than Air the poor ones do as well as others.
+    ///
+    /// And one on Air is, however whole, for a good one from below it once a game has ended there: a hero comes past Air within some 7 s of its arrival or
+    /// not at all. Of 217 lives that began on Air after such an end none came past it, in 773 s, and those from good saves below it did once in 145 s.
+    ///
+    /// Where none below is that good, one on Air is left after three lives from it for any there that is not poor. In the crowd that shut a hero in other
+    /// dice change little: in 117 recorded games 22 of 300 first lives from such saves came past it, 5 of 131 second and third ones, and none of the 135
+    /// after them, in 370 s. Of the lives that came in by the portal once more one in four did.
+    fn poor_up_there(&self, id: PointId, p: &State) -> bool {
+        const LIVES: usize = 3;
+        if self.lost_on_air && p.on_air() {
+            let penned = self.failed.get(&id).is_some_and(|n| *n >= LIVES);
+            return self.leads_on(p, |q| q.depth() > AIR && (q.whole_aloft() || penned && !q.poor_aloft()));
+        }
+        p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
+    }
+
+    /// Whether a point on the Plane of Fire in whose body few HP are left is left for another, once a game has ended there. Of 29 lives that began there with
+    /// fewer than 54 one came further, of 35 with more 27 did: a Tourist lost 19 in a row among the crowd that had closed about him, and came on in all
+    /// seven from the save of his arrival, 30 turns before.
+    ///
+    /// So one from there with more HP is the first choice, which costs no plane again. Where there is none the way back is long, over Earth and Air, and it
+    /// is left after three lives that ended there, for a good one from before: one on those planes if there is any, as it has come further.
+    fn thin_on_fire(&self, p: &State) -> bool {
+        const THIN: i32 = 54;
+        const LIVES: usize = 3;
+        let thin = |s: &State| s.hero.hp < THIN && !s.holds_body();
+        let fire = |s: &State| s.in_branch(Branch::Planes) && s.depth() == FIRE;
+        let lives = self.lost.get(level(p)).copied().unwrap_or(0);
+        lives > 0
+            && fire(p)
+            && thin(p)
+            && (self.leads_on(p, |q| fire(q) && !thin(q))
+                || lives >= LIVES && self.leads_on(p, |q| q.depth() > FIRE && q.whole_aloft()))
+    }
+
+    /// Whether a point where the hero is stunned on a plane is left for one from a few turns before it with a clear head, on the same plane, or below Earth
+    /// for one there. Not for one on the plane before: that would have to be crossed again.
+    ///
+    /// And whether one where it is blind on Earth is for an older one that sees, there or on the first levels: that passes more slowly, and a Tourist found
+    /// no way over in six lives from such saves, where the one from Dlvl 1 got on. An air elemental has no eyes, and is no worse for it.
+    fn dazed(&self, p: &State) -> bool {
+        const TURNS: i64 = 50;
+        const LEVELS: i16 = 5;
+        let blind = |s: &State| s.hero.is(Conditions::BLIND) && s.hero.form != Some(Form::Air);
+        let gropes = p.on_earth() && blind(p);
+        let before = |q: &State| {
+            let (same, below) = (q.hero.place == p.hero.place, q.in_branch(Branch::Doom) && p.on_earth());
+            let soon = (p.hero.turn - TURNS..p.hero.turn).contains(&q.hero.turn);
+            let clears = p.reels_aloft() && soon && (same || below);
+            let sees = gropes && !blind(q) && !q.poor_aloft() && q.hero.turn < p.hero.turn;
+            !q.hero.is(Conditions::STUNNED) && (clears || sees && (same || below && q.depth() <= LEVELS))
+        };
+        (p.reels_aloft() || gropes)
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                before(q)
+                    && q.goes_on_aloft()
+                    && q.hero.wishes >= p.hero.wishes
+                    && !self.hopeless(q)
+                    && !self.stuck(q)
+                    && !self.shut(id, q)
+                    && !self.poor_up_there(id, q)
+            })
+    }
+
+    /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom that `may` be is fit to go on from.
+    fn leads_on(&self, p: &State, may: impl Fn(&State) -> bool) -> bool {
+        self.risen
+            && p.ruleset.finds_gear
+            && p.pack.relics().amulet
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                q.goes_on_aloft()
+                    && may(q)
+                    && q.hero.wishes >= p.hero.wishes
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+                    && !self.stuck(q)
             })
     }
 
@@ -614,7 +845,13 @@ impl<'a> Record<'a> {
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                // Of two in the Dungeons the one with more HP of its own goes on, though it stands up to ten levels lower.
+                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p, State::whole_aloft) {
+                    3 * i64::from((SOUND - p.hero.own_hp().0).clamp(0, SOUND))
+                } else {
+                    0
+                };
+                rank[1] + bodies - worn - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(
@@ -623,7 +860,13 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
-                        || self.stood(id, p),
+                        || self.stood(id, p)
+                        || self.robbed(p)
+                        || self.wanting(p)
+                        || self.sinks(p)
+                        || self.poor_up_there(id, p)
+                        || self.thin_on_fire(p)
+                        || self.dazed(p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -793,7 +1036,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    let leads = |p: &Point<State>| {
+        let s = &p.state;
+        !record.hopeless(s) && !record.stuck(s) && !record.robbed(s) && !record.wanting(s)
+    };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -885,7 +1131,11 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.stood(*id, &p.state));
+            .filter(|(id, p)| {
+                let s = &p.state;
+                let left = record.barren(*id, p) || record.stood(*id, s) || record.poor_up_there(*id, s);
+                !record.shut(*id, s) && !left
+            });
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -997,6 +1247,44 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + 4 * self.fills()
     }
 
+    /// Whether it has a charge for another body, or what puts one into its wand. The ring of polymorph is none in hand up there: with a foe beside the
+    /// hero 4 sets of copies in 202 that wore it on the Plane of Air changed him and 59 in 425 on that of Earth, with nobody near 33 in 78 and 50 in 212.
+    /// Nearly all poor lives held it, and with it the one that says into what.
+    fn holds_body(&self) -> bool {
+        self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
+    }
+
+    /// Whether a hero that finds its gear stands on the Plane of Earth.
+    fn on_earth(&self) -> bool {
+        self.ruleset.finds_gear && self.in_branch(Branch::Planes) && self.depth() == EARTH
+    }
+
+    /// Whether it stands on the Plane of Air with the Amulet.
+    fn on_air(&self) -> bool {
+        self.in_branch(Branch::Planes) && self.depth() == AIR && self.pack.relics().amulet
+    }
+
+    /// Whether it has few HP of its own and no other body in hand.
+    fn poor_aloft(&self) -> bool {
+        self.hero.own_hp().0 < WEAK && !self.holds_body()
+    }
+
+    /// Whether a hero that finds its gear is out of Gehennom with the Amulet.
+    fn came_out(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_gehennom()
+    }
+
+    /// Whether it is out of Gehennom with the Amulet and fit to go on.
+    fn goes_on_aloft(&self) -> bool {
+        let out = self.in_branch(Branch::Doom) || self.in_branch(Branch::Planes);
+        out && self.pack.relics().amulet && self.fit()
+    }
+
+    /// Whether it has many HP of its own, or another body in hand, as a save has that is one to go back to from the planes.
+    fn whole_aloft(&self) -> bool {
+        self.hero.own_hp().0 >= HALE || self.holds_body()
+    }
+
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
     fn jumps_below(&self) -> bool {
         let reads = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
@@ -1034,7 +1322,7 @@ impl State {
     }
 
     /// The relics the line has had and still needs. The invocation spends its three.
-    fn relics_due(&self) -> Relics {
+    pub(crate) fn relics_due(&self) -> Relics {
         let had = |g| self.reached.contains(&g);
         let due = !self.invoked();
         Relics {

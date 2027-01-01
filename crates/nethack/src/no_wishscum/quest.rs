@@ -18,7 +18,7 @@ use crate::look;
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Terrain};
 use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, take_stairs, walk_until};
-use crate::play::{Game, Halt, Stop};
+use crate::play::{Game, Halt, Stop, VAIN};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::state::{Bless, Form, Item, Prop, Sighting, State};
@@ -1119,6 +1119,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             let out = pursue(c, i, until, turns, base, &mut marks).await;
             let left = match out {
                 Ok(left) => left,
+                // It came to a stand, and what it did before is as good as it was.
+                Err(Halt::Lost(why)) if why == VAIN => Left::Nothing,
                 Err(Halt::Over(_) | Halt::Lost(_)) => {
                     // The copy's end is told by its marks.
                     return Ok((Left::Nothing, marks, Some(c.state.hero.turn)));

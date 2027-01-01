@@ -597,7 +597,7 @@ async fn wrest(g: &mut Game) -> Result<bool, Halt> {
 
 /// Teleports about a level whose way on nobody has seen: copies land here and there and look about, and the hero goes as the one that
 /// saw the most. A Valkyrie with nothing to dig with stood for minutes in a maze that two boulders shut. Says whether it went.
-async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+pub async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const COPIES: usize = 48;
     /// Stretches that a copy walks from where it lands.
     const LOOKS: usize = 6;
@@ -1245,6 +1245,8 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let left = if adrift { left + UNSEEN } else { left };
         // Water blanks its scrolls, those of charging too, a shock may burst the wand that gives it its bodies, and thieves are about.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
+        // Without that one a cursed relic ends its way at the vibrating square.
+        let cure = washed > 0 && !t.before.invoked() && t.before.frees() && !g.state.frees();
         // With the Amulet the rings count in what the way has cost it (`scout.rs`).
         let robbed = match t.before.pack.relics().amulet {
             true => 100 * u32::from(g.state.burst(&t.before)),
@@ -1254,7 +1256,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
         // A lich's spell ends a worn helm, and a body with no hands drops it: nobody finds another down there.
         let bared = (shape::PIECE * (loot::light(&t.before) - loot::light(&g.state)).max(0)) as u32;
-        let lost = 3 * washed + robbed + bared + if thrown { 400 } else { 0 };
+        let lost = 3 * washed + if cure { 150 } else { 0 } + robbed + bared + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
         if climb(g).await?

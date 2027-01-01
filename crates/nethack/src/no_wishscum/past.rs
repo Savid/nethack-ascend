@@ -17,7 +17,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, flown, haunted, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -254,6 +254,13 @@ async fn returns(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(false);
     }
+    // Its last charge is an arch-lich's there: over the water it teleports, and has the rest of that for the Sanctum.
+    let hops = !downs.is_empty() && s.remakes() < 2 && s.goes_as_lich();
+    if hops && trek::hop(g, trek::Aim::Down).await? {
+        tracing::info!(at = ?g.state.hero.at, ?downs, form = ?g.state.hero.form, text = %g.state.progress().summary, "a hop to the stairs down");
+        return Ok(true);
+    }
+    let s = &g.state;
     // A xorn walks through it, but what it has written is blank then.
     let form = if s.soaks() || s.lasts() {
         Form::Vampire
@@ -978,6 +985,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.unclad() && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    shape::tries_rings(g).await?;
+    if shape::eat_ring(g).await? {
+        return Ok(true);
+    }
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
@@ -1061,9 +1072,16 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     } else {
         1
     };
-    let spare = held > last || !climb::beneath_orcus(&g.state);
-    if spare && (climb::by_medusa(&g.state) || !open(&g.state)) && lift(g, 1).await? {
+    // The last one is worth more in Orcus' town than any wait below it, but for who has nothing else: a Rogue stood whole before lava for 48 s with one.
+    let marooned = climb::marooned(&g.state);
+    let spare = held > last || marooned || !climb::beneath_orcus(&g.state);
+    let parts = marooned && held == 1 && climb::beneath_orcus(&g.state);
+    g.state.found.drunk |= parts;
+    if spare && (climb::by_medusa(&g.state) || marooned || !open(&g.state)) && lift(g, 1).await? {
         return Ok(true);
+    }
+    if parts && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
+        g.state.found.drunk = false;
     }
     let deep = g.state.in_gehennom() && open(&g.state);
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
@@ -1071,7 +1089,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Baalzebub's lair has walls all about the stairs that lead there from below.
     // And a maze with walls of lava none that a xorn goes through.
     let fiery = g.state.level().is_some_and(Level::fiery);
-    let walled = g.state.found.walled == Some(g.state.hero.place) && !fiery;
+    let walled = (g.state.found.walled == Some(g.state.hero.place) || g.state.pocketed()) && !fiery;
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -1134,7 +1152,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
         Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,
         // The ring's bodies cost nothing: a Barbarian with it stood for 38 minutes as an arch-lich in the water that he had waded into as a xorn.
-        Some(Form::Lich) => body == Form::Lich || !spare && !s.morphs(),
+        // A Wizard stood whole before a river of lava for 80 s, looking for other ways, with a charge and a scroll for it kept.
+        Some(Form::Lich) => body == Form::Lich || !spare && !s.morphs() && !climb::parted(s),
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(form) if form == s.takes_for(Form::Vampire) => body != Form::Xorn,
@@ -1414,6 +1433,21 @@ pub fn suits(depth: i16) -> Form {
     }
 }
 
+impl State {
+    /// The body that it asks for where its ring of polymorph changes it on one of the Planes. An air elemental can only engulf, and nothing that is huge
+    /// lets itself be engulfed (`mhitm.c` `engulf_target`): not another one, no vortex and no fog cloud. Nor can any of these do anything to it, and a
+    /// Tourist with all his HP stood among eight of them for two minutes. A black dragon is too big for them as well, flies, and its breath leaves
+    /// nothing of who stands in a line. Fire's own elementals and vortices are as large.
+    pub fn suited(&self) -> Form {
+        // A look begins with nothing but what the one before it came to: a dragon became an elemental again there, in the middle of the crowd.
+        let fights = self.hero.form == Some(Form::Dragon) && self.pressed(1);
+        match (self.hemmed || fights || self.course.shut > 0) && flown(self.depth()) {
+            true => Form::Dragon,
+            false => suits(self.depth()),
+        }
+    }
+}
+
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
@@ -1435,7 +1469,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && !g.state.alters();
-    let body = suits(if next { AIR } else { depth });
+    let body = match depth {
+        // By the ring it comes to a body among its foes there, as it does not on Air.
+        FIRE => g.state.suited(),
+        _ if next => suits(AIR),
+        _ => suits(depth),
+    };
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && !portal && Box::pin(petrify(g)).await? || crouch(g).await? {
         return Ok(true);
@@ -1488,11 +1527,18 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !portal && Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
-    let (turn, at) = (g.state.hero.turn, g.state.hero.at);
+    let (turn, at, form, fell) = (
+        g.state.hero.turn,
+        g.state.hero.at,
+        g.state.hero.form,
+        g.state.kills.len(),
+    );
     let went = Box::pin(cross(g)).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
     let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
-    g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };
+    let fell = g.state.kills.len() > fell;
+    let flies = g.state.ruleset.finds_gear && flown(depth);
+    g.state.course.shut = g.state.course.shut_after(flies, stood, (form, g.state.hero.form), fell);
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
@@ -1622,6 +1668,31 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
 impl State {
     pub fn walled(&self) -> bool {
         matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
+    }
+
+    /// Whether it stands on a few squares that rock shuts in, where a xorn came and nobody else gets out. Baalzebub's lair has two such, of one square each
+    /// (`baalz.lua`). What is dark beside it is rock, or it would see the floor there.
+    pub fn pocketed(&self) -> bool {
+        const FEW: usize = 8;
+        let at = self.hero.at;
+        let Some(level) = self.level().filter(|_| !self.hero.is(Conditions::BLIND)) else {
+            return false;
+        };
+        let way = Way {
+            phases: false,
+            secrets: true,
+            ..self.gait(&[])
+        };
+        let reach = Reach::new(level, at, &way);
+        let within = |q: &Square| reach.cost(*q).is_some();
+        let pocket: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(within).take(FEW + 1).collect();
+        let shuts = |q: Square| match level.terrain(q) {
+            Terrain::Rock | Terrain::Wall => true,
+            Terrain::Unseen => q.dist(at) <= 1,
+            _ => false,
+        };
+        let shut = |q: &Square| q.around().all(|(_, n)| within(&n) || shuts(n));
+        !self.walled() && pocket.len() <= FEW && pocket.iter().all(shut) && !level.ups().iter().any(within)
     }
 
     /// Whether it is in rock where nothing that stands on a floor comes beside it.

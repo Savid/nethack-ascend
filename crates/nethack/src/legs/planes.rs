@@ -23,8 +23,8 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{
-    advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike,
-    swim, uncurse, vanish, ward,
+    advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, lunge, regain, rings, sharpen, step,
+    strike, swim, uncurse, vanish, ward,
 };
 use crate::race::watch::Bare;
 use crate::scout::{TRIES, Trail, scout};
@@ -375,6 +375,100 @@ const CHANGES: u8 = 8;
 /// How often a copy zaps an empty wand of polymorph beside Earth's portal.
 const STRAINS: usize = 12;
 
+/// What a moment counts for less at which an air elemental stands where it stood before, in steps: among those that it can do nothing to it has all its
+/// HP, and no moment seemed to cost less.
+const STOOD: u32 = 10;
+
+/// Whether an air elemental flies over the plane of that depth to its portal, and may be shut in there by who is as large: other elementals, and vortices.
+pub fn flown(depth: i16) -> bool {
+    matches!(depth, AIR | FIRE)
+}
+
+/// Whether the last step ended at somebody that it does not see.
+fn bumped(s: &State) -> bool {
+    let told = |m: &String| m.contains("something there you can't see");
+    s.view.messages.iter().any(told)
+}
+
+/// The squares about an air elemental on Air or Fire that it found shut, from where it stands.
+struct Hedge {
+    at: Square,
+    shut: Vec<Square>,
+    waits: u16,
+}
+
+/// One move of a blind air elemental that a step did not take on. Air keeps no mark of who was not seen (`mkmaze.c` `fixup_special`, `movebubbles`), so
+/// the next step there is no blow as elsewhere but the first one once more: copies of a Tourist took 24,000 such turns on one square. Some strike once
+/// where a step ended. Who is not huge it engulfs or misses, and the game says so; of the others it says nothing, and the square is shut. With all of
+/// them shut it waits for its ring of polymorph, which changes it once in a hundred turns: nobody there can hurt it, and as a dragon it breaks out.
+/// Fire keeps its marks, and a step at one is the blow itself. Those about it do hurt it there, so most copies die in that wait, and some are changed first.
+async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square, probes: bool) -> Result<(), Halt> {
+    /// The moves of a wait, three to a turn, how many such waits it looks round again after, and how many a copy makes with that ring and without.
+    const MOVES: u16 = 24;
+    const AGAIN: u16 = 3;
+    const MOST: u16 = 30;
+    const FEW: u16 = 4;
+    let at = g.state.hero.at;
+    let open = |(_, q): &(Dir, Square)| !hedge.shut.contains(q);
+    if let Some((dir, next)) = at.around().filter(open).min_by_key(|(_, q)| q.dist(to)) {
+        if !g.state.gazes(dir) {
+            let gives = |s: &State| {
+                let told = ["You engulf", "You miss", "You kill", "You destroy"];
+                s.view.messages.iter().any(|m| told.iter().any(|w| m.contains(w)))
+            };
+            let marked = g.state.depth() == FIRE && g.state.monster_at(next).is_some();
+            step(g, dir.key().to_string()).await?;
+            let met = bumped(&g.state) || marked && !gives(&g.state) && !g.state.view.engulfed;
+            if g.state.hero.at != at || !met || g.state.view.prompt.is_some() {
+                return Ok(());
+            }
+            // A blow at an energy vortex costs it a fifth of its HP: one copy in four makes any, and none at a square that it came back to.
+            if probes && hedge.waits == 0 {
+                lunge(g, dir, 1).await?;
+                if gives(&g.state) {
+                    return Ok(());
+                }
+            }
+        }
+        hedge.shut.push(next);
+        return Ok(());
+    }
+    let turns = g.state.pack.wearing(Kind::RIN_POLYMORPH) && g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    hedge.waits += 1;
+    if hedge.waits > if turns { MOST } else { FEW } {
+        return Err(Stop::Stuck("among those that it can do nothing to".to_owned()).into());
+    }
+    g.state.hemmed = turns;
+    if hedge.waits.is_multiple_of(AGAIN) {
+        hedge.shut.clear();
+    }
+    g.play(Request::search(MOVES)).await
+}
+
+/// One move of a black dragon on Air or Fire that somebody stands in the way of: its breath while it has the energy for one, else its teeth. Says whether
+/// it made one.
+async fn clears_air(g: &mut Game, to: Square, nth: usize) -> Result<bool, Halt> {
+    let s = &g.state;
+    // An energy vortex resists its breath, and gives each bite back as a shock.
+    let proof = |q: Square| {
+        s.monster_at(q)
+            .is_some_and(|m| m.species.is_some() && m.species == Species::named("energy vortex"))
+    };
+    let mut near: Vec<(Dir, Square)> = s.hero.at.around().filter(|(_, q)| !proof(*q)).collect();
+    near.sort_by_key(|(_, q)| q.dist(to));
+    let Some(&(dir, next)) = near.get(nth % 3) else {
+        return Ok(false);
+    };
+    let held = s.monster_at(next).is_some_and(Monster::hostile) || bumped(s);
+    if !held || s.view.engulfed || s.gazes(dir) {
+        return Ok(false);
+    }
+    if !shape::breathe(g, next).await? {
+        lunge(g, dir, 2).await?;
+    }
+    Ok(true)
+}
+
 /// How often a copy tries its rings on.
 const DRESSED: u8 = 4;
 
@@ -490,7 +584,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
     let (mut helps, mut carried) = (false, false);
     let (mut left, mut stands, mut stood) = (None, 0, None);
-    let mut last = None;
+    let (mut last, mut hedge) = (None, None);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -563,7 +657,9 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         } else {
             marks.len() as u32
         };
-        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
+        let flies = g.state.ruleset.finds_gear && flown(plane) && g.state.hero.form == Some(Form::Air);
+        let stood = if flies && at == t.before.hero.at { STOOD } else { 0 };
+        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest + stood).await?;
         // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
         // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
         // dizzy: some copy gets the last charge out. An elemental goes blind, and finds the portals by where copies walked.
@@ -654,15 +750,39 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let idle = if changes { t.idle.max(2) } else { t.idle };
         // One that has no eyes stops before whatever it runs into, turn after turn: all copies of a set died so on one square of Air. It strikes
         // that, or goes round. The game says so once, and 32 copies of a Knight then flew at one square of Air for 500 turns.
-        let blocked = |m: &String| m.contains("something there you can't see");
         let feels = g.state.ruleset.finds_gear || g.state.hero.form == Some(Form::Air);
         stands = if left == Some(at) { stands + 1 } else { 0 };
-        if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || g.state.view.messages.iter().any(blocked)) {
+        if flies && g.state.hero.is(Conditions::BLIND) && !inside {
+            hedge = hedge.filter(|h: &Hedge| h.at == at);
+            if hedge.is_some() || stands > 1 || bumped(&g.state) {
+                let found = || Hedge {
+                    at,
+                    shut: Vec::new(),
+                    waits: 0,
+                };
+                let probes = t.index.is_multiple_of(4);
+                hems(g, hedge.get_or_insert_with(found), to, probes).await?;
+                continue;
+            }
+        }
+        g.state.hemmed = false;
+        if flown(plane)
+            && g.state.ruleset.finds_gear
+            && g.state.hero.form == Some(Form::Dragon)
+            && clears_air(g, to, t.index + stands).await?
+        {
+            stands += 1;
+            continue;
+        }
+        if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || bumped(&g.state)) {
             let mut near: Vec<(Dir, Square)> = at.around().collect();
             near.sort_by_key(|(_, s)| s.dist(to));
-            let nth = (t.index + g.log().len()) % 4;
-            if let Some((dir, _)) = near.get(nth) {
+            // Somebody may stand on each of the four that are nearest, and the way out is behind it.
+            let gear = g.state.ruleset.finds_gear;
+            let nth = (t.index + g.log().len()) % if gear { near.len() } else { 4 };
+            if let Some((dir, sq)) = near.get(nth) {
                 match nth {
+                    0 if gear && g.state.monster_at(*sq).is_none() => lunge(g, *dir, 2).await?,
                     0 => strike(g, *dir, 2).await?,
                     _ => step(g, dir.key().to_string()).await?,
                 }
