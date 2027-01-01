@@ -424,7 +424,7 @@ pub struct Notes {
     pub tried: BTreeSet<u32>,
     /// The scrolls that copies read for one of the two of its leap, by their numbers.
     #[serde(default)]
-    pub read: BTreeSet<u32>,
+    pub sampled: BTreeSet<u32>,
     /// How often it laid its paper down on its way to the Castle, to make scrolls of enchant armor of it.
     #[serde(default)]
     pub plated: u8,

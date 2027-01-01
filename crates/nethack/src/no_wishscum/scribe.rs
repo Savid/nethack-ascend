@@ -1294,7 +1294,7 @@ async fn knows(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let new = |i: &&Item| {
         let own = i.kind.class() == Class::Scroll && i.kind.is_unknown() && !i.name.contains("unpaid");
-        own && !s.found.read.contains(&i.id)
+        own && !s.found.sampled.contains(&i.id)
     };
     let all: Vec<(u32, char)> = (s.pack.items.iter().filter(new))
         .filter_map(|i| Some((i.id, i.letter?)))
@@ -1325,7 +1325,7 @@ async fn knows(g: &mut Game) -> Result<bool, Halt> {
             Verdict::Never
         })
         .await;
-    g.state.found.read.extend(all.iter().map(|(id, _)| *id));
+    g.state.found.sampled.extend(all.iter().map(|(id, _)| *id));
     for (l, kind) in &found {
         learn(g, &[*l], |i| i.kind = *kind);
     }
