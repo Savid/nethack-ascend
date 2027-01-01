@@ -23,8 +23,8 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{
-    advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike,
-    swim, uncurse, vanish, ward,
+    advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, lunge, regain, rings, sharpen, step,
+    strike, swim, uncurse, vanish, ward,
 };
 use crate::race::watch::Bare;
 use crate::scout::{TRIES, Trail, scout};
@@ -412,7 +412,7 @@ async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
             }
             // A blow at an energy vortex costs it a fifth of its HP, so there is none at a square that it came back to.
             if hedge.waits == 0 {
-                strike(g, dir, 1).await?;
+                lunge(g, dir, 1).await?;
                 let gives = |m: &String| {
                     ["You engulf", "You miss", "You kill", "You destroy"]
                         .iter()
@@ -443,7 +443,10 @@ async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
 async fn clears_air(g: &mut Game, to: Square, nth: usize) -> Result<bool, Halt> {
     let s = &g.state;
     // An energy vortex resists its breath, and gives each bite back as a shock.
-    let proof = |q: Square| s.monster_at(q).is_some_and(|m| m.is(&[Species::ENERGY_VORTEX]));
+    let proof = |q: Square| {
+        s.monster_at(q)
+            .is_some_and(|m| m.species.is_some() && m.species == Species::named("energy vortex"))
+    };
     let mut near: Vec<(Dir, Square)> = s.hero.at.around().filter(|(_, q)| !proof(*q)).collect();
     near.sort_by_key(|(_, q)| q.dist(to));
     let Some(&(dir, next)) = near.get(nth % 3) else {
@@ -454,7 +457,7 @@ async fn clears_air(g: &mut Game, to: Square, nth: usize) -> Result<bool, Halt> 
         return Ok(false);
     }
     if !shape::breathe(g, next).await? {
-        strike(g, dir, 2).await?;
+        lunge(g, dir, 2).await?;
     }
     Ok(true)
 }
@@ -766,9 +769,12 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || bumped(&g.state)) {
             let mut near: Vec<(Dir, Square)> = at.around().collect();
             near.sort_by_key(|(_, s)| s.dist(to));
-            let nth = (t.index + g.log().len()) % 4;
-            if let Some((dir, _)) = near.get(nth) {
+            // Somebody may stand on each of the four that are nearest, and the way out is behind it.
+            let gear = g.state.ruleset.finds_gear;
+            let nth = (t.index + g.log().len()) % if gear { near.len() } else { 4 };
+            if let Some((dir, sq)) = near.get(nth) {
                 match nth {
+                    0 if gear && g.state.monster_at(*sq).is_none() => lunge(g, *dir, 2).await?,
                     0 => strike(g, *dir, 2).await?,
                     _ => step(g, dir.key().to_string()).await?,
                 }
