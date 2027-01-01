@@ -276,13 +276,15 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
             _ if finds => BLOW * t.log.iter().filter(|s| s.request.contains("\"fight\"")).count() as i64,
             _ => 0,
         };
+        // No copy that ate its own kind is played on.
+        let kin = finds && g.state.kin(foe);
         let met = g
             .rehearse((copies, copies), "duel", KILL, gain, move |i, c| {
                 let rounds = if finds { BOUTS[i % BOUTS.len()] } else { ROUNDS };
                 Box::pin(async move {
                     // A mind flayer hits twice as hard as an arch-lich, which the touch of death does nothing to. The Wizard calls for help
                     // till he is dead, so most strike hard.
-                    let body = if i / BOUTS.len() % 4 == 3 {
+                    let body = if kin || i / BOUTS.len() % 4 == 3 {
                         Form::Lich
                     } else {
                         Form::Flayer

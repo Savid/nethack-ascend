@@ -331,10 +331,17 @@ impl State {
     /// Whether it would eat the brains of its own kind, and can go on in another body. Each turn of that costs 2 to 5 Luck and wakes all about
     /// it for good (`eat.c` `maybe_cannibal`): of ten heroes six came to a Luck of -9, and no god heard those.
     pub fn eats_kin(&self) -> bool {
-        let h = &self.hero;
-        let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| h.race.owns(m));
+        let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| self.kin(m));
         let able = self.chooses() && self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
-        h.form == Some(Form::Flayer) && !self.cannibal() && able && kin()
+        self.hero.form == Some(Form::Flayer) && able && kin()
+    }
+
+    /// Whether a mind flayer's tentacles make a cannibal of it with this one: one of its own race, or another flayer. The Wizard of Yendor is a human. From
+    /// then on every monster that sees it wakes, and that stays when its Luck has come back: of 162 recorded games 21 had the Book so, and those heroes took
+    /// twice as long as others for each leg after it.
+    pub fn kin(&self, foe: Species) -> bool {
+        let flayer = matches!(foe, Species::MIND_FLAYER | Species::MASTER_MIND_FLAYER);
+        !self.cannibal() && (flayer || self.hero.race.owns(foe))
     }
 
     /// Whether its own kind is food like any other (`eat.c` `CANNIBAL_ALLOWED`).
@@ -1918,7 +1925,11 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
     /// gone.
     const SETS: usize = 3;
     let worm = g.state.chooses() && g.state.alters();
-    let sets = [(true, usize::from(worm)), (false, SETS)];
+    // One that eats its own kind so does that only with no other body left.
+    let sets = match worm && g.state.kin(foe) {
+        true => [(true, SETS), (false, 0)],
+        false => [(true, usize::from(worm)), (false, SETS)],
+    };
     for (worm, n) in sets
         .into_iter()
         .flat_map(|(worm, sets)| (0..sets).map(move |n| (worm, n)))

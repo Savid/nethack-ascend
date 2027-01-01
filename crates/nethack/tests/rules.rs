@@ -2837,6 +2837,30 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
     assert_eq!(ended(3, Some("it lacks seven candles"), &[&dark, &washed]), 2);
 }
 
+/// Twenty-one heroes ate the Wizard's brain as mind flayers, and all of them were human as he is (`eat.c` `maybe_cannibal`).
+#[test]
+fn a_mind_flayer_does_not_eat_its_own_kind() {
+    use nethack::data::role::Race;
+    let eats = |race, role, foe| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.race, s.hero.role) = (race, role);
+        s.kin(foe)
+    };
+    for (race, role, kin) in [
+        (Race::Human, Role::Knight, true),
+        (Race::Human, Role::Caveman, false),
+        (Race::Elf, Role::Ranger, false),
+        (Race::Orc, Role::Rogue, false),
+    ] {
+        assert_eq!(eats(race, role, Species::WIZARD_OF_YENDOR), kin, "{race:?} {role:?}");
+    }
+    assert!(eats(Race::Elf, Role::Ranger, Species::MASTER_MIND_FLAYER));
+    assert!(!eats(Race::Orc, Role::Rogue, Species::MIND_FLAYER));
+}
+
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
 /// seventeen seconds before.
 #[test]
