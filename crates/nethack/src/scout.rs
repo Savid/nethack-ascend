@@ -14,7 +14,7 @@ use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::legs::climb;
-use crate::legs::planes::{AIR, EARTH, WATER, readings};
+use crate::legs::planes::{EARTH, WATER, flown, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::no_wishscum::trek::{USED, dry};
@@ -162,8 +162,8 @@ impl Trail {
             // on by a turn or two for each set. One that has the HP for it is as far on as it has killed.
             const KILL: i64 = 5;
             let kills = g.state.kills.len().saturating_sub(self.before.kills.len()) as i64;
-            // A dragon that is shut in on the Plane of Air is as far on as its breath has cleared the way.
-            let clears = g.state.hero.form == Some(Form::Dragon) && g.state.depth() == AIR;
+            // A dragon that is shut in on the Plane of Air or Fire is as far on as its breath has cleared the way.
+            let clears = g.state.hero.form == Some(Form::Dragon) && flown(g.state.depth());
             let worth = worth
                 + if self.before.sturdy() || clears {
                     KILL * kills

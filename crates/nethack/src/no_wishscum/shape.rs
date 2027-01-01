@@ -149,8 +149,14 @@ impl State {
     /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed() && !self.sears(i));
-        self.chooses() && !self.ring_bound() && items().any(sound)
+        let goes = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || self.spins_for_good(i) && !self.sears(i));
+        self.chooses() && !self.ring_bound() && items().any(goes)
+    }
+
+    /// Whether it puts that ring on though it may never come off again. With the Amulet that is all the same: in 11 of 265 games the hero took his for
+    /// cursed, left it in the pack all the way up, and had no new body by it. A Barbarian's was not even cursed, by NetHack's own bytes.
+    fn spins_for_good(&self, ring: &Item) -> bool {
+        !ring.cursed() || self.pack.relics().amulet
     }
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
@@ -1302,8 +1308,17 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.wearing(kind) {
             continue;
         }
-        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Kind::RIN_POLYMORPH_CONTROL);
-        let Some(l) = g.state.pack.find(sound).and_then(|i| i.letter) else {
+        let s = &g.state;
+        let goes = |i: &Item| i.kind == kind && (kind == Kind::RIN_POLYMORPH_CONTROL || s.spins_for_good(i));
+        // One that is not cursed comes first.
+        let Some(l) = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| goes(i))
+            .min_by_key(|i| i.cursed())
+            .and_then(|i| i.letter)
+        else {
             return Ok(false);
         };
         g.keys(format!("P{l}")).await?;
@@ -1319,9 +1334,10 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
 pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let hands = s.hero.form.is_none_or(Form::hands);
+    // A dragon has no hands, and claws that a ring goes on (`do_wear.c` `accessory_or_armor_on`).
+    let limbs = s.hero.form.is_none_or(Form::sheds_rings);
     let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    if g.copy || !shown || !hands || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
+    if g.copy || !shown || !limbs || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -1337,6 +1353,62 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
     Ok(g.state.hero.turn > turn)
+}
+
+impl State {
+    /// The cursed ring that keeps the one of polymorph off its hand, where it can eat that: a xorn lives on metal, and the game lets it eat a ring that it
+    /// wears, cursed or not, and under cursed gloves too (`eat.c` `doeat`).
+    pub fn eats_ring(&self) -> Option<char> {
+        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        let binds = |i: &Item| i.metal_ring() && i.on() && i.cursed() && !both.contains(&i.kind);
+        let eats = self.hero.form == Some(Form::Xorn);
+        // What holds it up over water goes with the ring.
+        let falls = drowns(self.underfoot());
+        let ring = self.pack.items.iter().find(|i| binds(i));
+        ring.filter(|_| eats && !falls && self.bodiless())
+            .and_then(|i| i.letter)
+    }
+}
+
+/// Eats the cursed ring that keeps the one of polymorph off its hand. What is cursed is rotten as well, which may blind it or lay it out for ten turns
+/// (`eat.c` `rottenfood`), so copies eat first. They choke if it is one bite too many, which a satiated one seldom does by a ring. A Ranger went up as a
+/// xorn of 13 HP with such a ring on. Says whether it did something.
+pub async fn eat_ring(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let (turn, place) = (s.hero.turn, s.hero.place);
+    let waits = (s.found.stiff..s.found.stiff + AGAIN).contains(&turn);
+    let Some(ring) = s.eats_ring().filter(|_| !g.copy && shown && !waits && !s.pressed(1)) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "a ring to eat", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.keys("me").await?;
+            c.answer("What do you want to eat", ring).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let ate = s.pack.letter(ring).is_none_or(|i| !i.on());
+        let dazed = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        if t.out != Ok(true) || t.died() || !ate || dazed || s.view.prompt.is_some() || s.hero.place != place {
+            return Verdict::Never;
+        }
+        Verdict::Worth(i64::from(s.hero.hp) - 2 * (s.hero.turn - turn))
+    };
+    let best = set.best(judge).await;
+    let ate = best.is_some();
+    match best {
+        Some(best) => {
+            g.replay(best.log).await?;
+        }
+        None => g.state.found.stiff = turn,
+    }
+    tracing::info!(ate, said = ?g.state.view.messages, text = %g.state.progress().summary, "a cursed ring eaten");
+    Ok(ate)
 }
 
 /// Takes the ring of polymorph off, which would change it once more. What has no limbs gets no ring off (`do_wear.c` `select_off`): an elemental and
@@ -2458,6 +2530,29 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(made = g.state.morphs(), ?ends, ?looks, took, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, text = %g.state.progress().summary, "a ring of polymorph");
     Ok(true)
+}
+
+/// Has copies try on the way up which of the rings that take the hand of the one that gives bodies come off again, once and after each curse that it heard
+/// of since. One that was cursed in the pack went on for a hop, and there was no new body after that. It takes no turn.
+pub async fn tries_rings(g: &mut Game) -> Result<(), Halt> {
+    const TAKE_IT: [Kind; 2] = [Kind::RIN_TELEPORT_CONTROL, Kind::RIN_LEVITATION];
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let due = s.found.tested.is_none_or(|t| s.hero.cursed_turn > Some(t));
+    let climbs = s.ruleset.finds_gear && s.pack.relics().amulet && s.pack.gives_bodies();
+    if g.copy || !climbs || !due || !shown || !hands || s.pressed(2) || s.greasy() || s.ring_bound() {
+        return Ok(());
+    }
+    let doubtful = |i: &&Item| TAKE_IT.contains(&i.kind) && !i.on() && !i.cursed();
+    let rings: Vec<char> = s.pack.items.iter().filter(doubtful).filter_map(|i| i.letter).collect();
+    g.state.found.tested = Some(s.hero.turn);
+    if rings.is_empty() {
+        return Ok(());
+    }
+    let sound = sound_rings(g, rings.clone()).await?;
+    tracing::info!(?rings, ?sound, text = %g.state.progress().summary, "which rings come off again");
+    Ok(())
 }
 
 /// Those of the rings that come off again, as a copy for each sees that puts it on. None where the ring on its other hand does not.

@@ -17,7 +17,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, flown, haunted, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -983,6 +983,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if g.state.unclad() && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    shape::tries_rings(g).await?;
+    if shape::eat_ring(g).await? {
+        return Ok(true);
+    }
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
@@ -1421,11 +1425,11 @@ impl State {
     /// The body that it asks for where its ring of polymorph changes it on one of the Planes. An air elemental can only engulf, and nothing that is huge
     /// lets itself be engulfed (`mhitm.c` `engulf_target`): not another one, no vortex and no fog cloud. Nor can any of these do anything to it, and a
     /// Tourist with all his HP stood among eight of them for two minutes. A black dragon is too big for them as well, flies, and its breath leaves
-    /// nothing of who stands in a line.
+    /// nothing of who stands in a line. Fire's own elementals and vortices are as large.
     pub fn suited(&self) -> Form {
         // A look begins with nothing but what the one before it came to: a dragon became an elemental again there, in the middle of the crowd.
         let fights = self.hero.form == Some(Form::Dragon) && self.pressed(1);
-        match (self.hemmed || fights || self.course.shut > 0) && self.depth() == AIR {
+        match (self.hemmed || fights || self.course.shut > 0) && flown(self.depth()) {
             true => Form::Dragon,
             false => suits(self.depth()),
         }
@@ -1453,7 +1457,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && !g.state.alters();
-    let body = suits(if next { AIR } else { depth });
+    let body = match depth {
+        // By the ring it comes to a body among its foes there, as it does not on Air.
+        FIRE => g.state.suited(),
+        _ if next => suits(AIR),
+        _ => suits(depth),
+    };
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && !portal && Box::pin(petrify(g)).await? || crouch(g).await? {
         return Ok(true);
@@ -1514,8 +1523,8 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
     let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
     let fell = g.state.kills.len() > fell;
-    let air = g.state.ruleset.finds_gear && depth == AIR;
-    g.state.course.shut = g.state.course.shut_after(air, stood, (form, g.state.hero.form), fell);
+    let flies = g.state.ruleset.finds_gear && flown(depth);
+    g.state.course.shut = g.state.course.shut_after(flies, stood, (form, g.state.hero.form), fell);
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),

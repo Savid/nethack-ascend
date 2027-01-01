@@ -215,6 +215,9 @@ pub struct Notes {
     pub mapped: Vec<Place>,
     #[serde(default)]
     pub cancels: u8,
+    /// The turn that its copies last tried on, with the Amulet, which of its rings come off again.
+    #[serde(default)]
+    pub tested: Option<i64>,
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,
@@ -718,11 +721,12 @@ pub fn wish(s: &State) -> Option<Wish> {
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
-        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
+        // An empty wand is no reason to ask for another one: of 31 heroes who asked for the potions with time left 29 came past Orcus' town,
+        // and of 12 who asked for a wand, a ring or charges 5. Only who has neither the ring nor a charge has no body to go on in.
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
+            && (!s.lacks_spin() || s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
         }

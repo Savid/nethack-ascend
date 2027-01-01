@@ -13,6 +13,7 @@ use crate::data::role::Race;
 use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
+use crate::legs::climb;
 use crate::legs::stock::asked;
 use crate::map::{Door, Level, Terrain};
 use crate::proto::Request;
@@ -619,9 +620,13 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         }
         // But no foot kicks a door from the air, and no hand pushes a boulder.
         _ if lifts && s.ruleset.finds_gear && shut_beside(s) => None,
+        // Where its feet take it to the stairs that hand is for the ring that gives bodies.
+        _ if lifts && s.ruleset.finds_gear && s.pack.gives_bodies() && climb::afoot(s) => None,
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
         k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
+        // And a new body is worth more than free action: every copy of a Monk that was to take the one ring off for the other was refused.
+        K::RIN_FREE_ACTION if s.ruleset.finds_gear && s.pack.gives_bodies() => None,
         K::RIN_FREE_ACTION if below && s.pressed(8) && !s.in_branch(Branch::Planes) => Some(Refusal::FreeActionOff),
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),
         _ => None,

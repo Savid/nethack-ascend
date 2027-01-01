@@ -2751,6 +2751,22 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         }
         assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
     }
+    // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
+    let body = |turn: i64, hp: i32| {
+        let mut s = stood(plane(-3), turn, 11, 0);
+        s.hero.hp = hp;
+        s
+    };
+    let (came, shut) = (body(1300, 78), body(1380, 35));
+    assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
+    assert_eq!(begins(&shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
+    assert_eq!(after(2, &shut, &[&whole, &shut]), 2, "a long way back");
+    assert_eq!(begins(&shut, &[&valley, &worn, &shut]), 3, "no good one");
+    for lives in 3..5 {
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
+        assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
+        assert_eq!(after(lives, &shut, &[&whole, &shut]), 1, "to Dlvl 10");
+    }
     // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
     let reels = |depth: i16, turn: i64| {
         let mut s = stood(plane(depth), turn, 120, 0);
@@ -2992,7 +3008,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
     };
     const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
     let race = race(&NO_WISHSCUM);
-    let begins = |end: End, wishes| {
+    let after = |end: End, wishes, secs| {
         let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
         let mut run = Archive {
             now: Duration::from_secs(600),
@@ -3010,7 +3026,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
                 after: None,
             };
             line.born = run.now;
-            run.now += Duration::from_secs(30);
+            run.now += Duration::from_secs(secs);
             line.ended = Some(run.now);
             line.end = Some(end.clone());
             run.games.insert(GameId(n), line);
@@ -3021,12 +3037,17 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
         }
         from
     };
+    let begins = |end: End, wishes| after(end, wishes, 30);
     let shut = || End::Restore("shut in for good".to_owned());
     let back = begins(shut(), 0);
     assert_eq!(back[3..], [1, 1], "{back:?}");
     assert!(!back[..3].contains(&1), "{back:?}");
     assert!(!begins(shut(), 1).contains(&1));
     assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+    // Stone comes again where it comes at once.
+    let stone = || End::Restore("turning to stone with no cure at hand".to_owned());
+    assert!(after(stone(), 0, 2).contains(&1));
+    assert!(!after(stone(), 0, 30).contains(&1));
 }
 
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
@@ -4843,6 +4864,142 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
     }
 }
 
+/// A Ranger's ring of teleport control was cursed on the hand for 379 s, and the scroll that frees no more than what is worn does for that.
+#[test]
+fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let bound = Item {
+        worn: Worn::RIGHT_RING,
+        ..item(Kind::RIN_TELEPORT_CONTROL, 1, Bless::Cursed)
+    };
+    let scroll = Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![bound, scroll, item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    // A blessed one spoils what lifts by its curse, and only its name tells that this one is not.
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert_eq!(s.freer(), None);
+    s.pack.items[1].name = "an uncursed scroll of remove curse".to_owned();
+    assert_eq!(s.freer(), Some('r'));
+    s.pack.items.pop();
+    // Cursed gloves let no ring on or off either.
+    s.pack.items[0] = Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Cursed)
+    };
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!((s.bodiless(), s.freer()), (false, None));
+    s.take(says(
+        5,
+        "You sit on the opulent throne.  You feel like you need some help.",
+    ));
+    assert!(s.hero.cursed_turn.is_some());
+}
+
+/// A xorn eats metal, and a ring that it wears too. Of a Monk's rings the one of teleport control was of copper, and a Ranger's of iron.
+#[test]
+fn a_xorn_eats_the_cursed_ring_that_keeps_its_hand() {
+    let hero = |look: &str, bless, form| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.form = form;
+        s.pack.items = vec![
+            Item {
+                letter: Some('r'),
+                look: look.to_owned(),
+                worn: Worn::LEFT_RING,
+                ..item(Kind::RIN_TELEPORT_CONTROL, 1, bless)
+            },
+            Item {
+                look: "iron".to_owned(),
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Cursed)
+            },
+            item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+        ];
+        s
+    };
+    let (xorn, cursed) = (Some(Form::Xorn), Bless::Cursed);
+    assert_eq!(hero("copper", cursed, xorn).eats_ring(), Some('r'));
+    let mut full = hero("iron", cursed, xorn);
+    full.hero.hunger = Hunger::Satiated;
+    assert_eq!(full.eats_ring(), Some('r'), "copies find out whether it chokes");
+    assert_eq!(hero("jade", cursed, xorn).eats_ring(), None, "no metal");
+    assert_eq!(hero("copper", cursed, Some(Form::Lich)).eats_ring(), None);
+    assert_eq!(
+        hero("copper", Bless::Uncursed, xorn).eats_ring(),
+        None,
+        "that one comes off"
+    );
+}
+
+/// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
+#[test]
+fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {
+    const WALL: u8 = 1;
+    let refused = |other: Kind, spins: bool, shut: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (17..24).flat_map(|x| (8..13).map(move |y| (x, y)));
+        let land = land.map(|(x, y)| {
+            let ground = if shut && x == 22 { WALL } else { FLOOR };
+            format!("[{},{ground}]", Square::new(x, y).cell())
+        });
+        let land: Vec<String> = land.collect();
+        let up = Square::new(23, 10).cell();
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(
+                r#""whole":1,"hero":{hero},"land":[{}],"ways":[{{"i":{up},"up":1}}]"#,
+                land.join(",")
+            ),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("ogre king"),
+            name: "ogre king".to_owned(),
+            glyph: 'O',
+            at: Square::new(20, 12),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.pack.items = vec![
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+            Item {
+                letter: Some('a'),
+                worn: Worn::LEFT_RING,
+                ..item(other, 1, Bless::Uncursed)
+            },
+            Item {
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+            },
+        ];
+        if spins {
+            s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+        }
+        nethack::guard::refuse(&s, &Request::keys("Ra")).is_some()
+    };
+    let (acts, floats) = (Kind::RIN_FREE_ACTION, Kind::RIN_LEVITATION);
+    assert!(refused(acts, false, false) && !refused(acts, true, false));
+    assert!(refused(floats, false, false) && !refused(floats, true, false));
+    assert!(refused(floats, true, true), "its feet do not take it to the stairs");
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
@@ -5133,7 +5290,9 @@ fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
     };
     assert_eq!(on(4, -2, true), Form::Dragon);
     assert_eq!(on(4, -2, false), Form::Air);
-    assert_eq!(on(3, -3, true), Form::Air, "on Fire");
+    assert_eq!(on(3, -3, true), Form::Dragon, "on Fire");
+    assert_eq!(on(3, -3, false), Form::Air);
+    assert_eq!(on(2, -4, true), Form::Air, "on Water");
 }
 
 /// A Samurai stood four looks long on one square of Air as a dragon, with somebody turned to dust in each, and his life was ended as one shut in.
@@ -5189,6 +5348,9 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     // A xorn with the Amulet goes through on purpose.
     maze.hero.form = Some(Form::Xorn);
     assert!(!maze.submerged());
+    let wades = |x| maze.way(&[]).wades(maze.level().expect("a level"), Square::new(x, 12));
+    assert!(wades(25), "its step into one takes an `m`");
+    assert!(!wades(24));
 }
 
 /// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
