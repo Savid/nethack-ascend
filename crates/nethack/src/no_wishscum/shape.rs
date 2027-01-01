@@ -17,8 +17,9 @@ use crate::map::{Level, Terrain};
 use crate::moves::{mend, pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::push::lifts;
-use crate::state::{Artifact, Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1217,6 +1218,93 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// How many genetic engineers it sees.
+    pub fn engineers(&self) -> usize {
+        let is = |m: &&Monster| m.is(&[Species::GENETIC_ENGINEER]);
+        self.foes().filter(is).count()
+    }
+
+    /// The cursed scroll of genocide that sends in genetic engineers (`read.c` `do_genocide`), each of whose touches makes something else of the hero and
+    /// with the ring of polymorph control asks what (`mhitm.c` `mon_poly`). It is for one with the Amulet that no charge is left to, and that is in no
+    /// whole strong body. Magic resistance stops them, and in a crowd they find no square beside it: in plain NetHack they brought nothing there, and more
+    /// than twice the turns to one who had read it before.
+    pub fn breeds(&self) -> Option<char> {
+        /// The HP of a strong body: an arch-lich comes with some 110.
+        const STRONG: i32 = 80;
+        const AGAIN: i64 = 20;
+        let h = &self.hero;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let sound = !h.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && !h.lycanthrope;
+        let hands = h.form.map_or(!h.polymorphed, Form::hands);
+        let spent = self.shifter().is_none() && !self.fills_wands();
+        let gone = h.genocided.contains(&Species::GENETIC_ENGINEER);
+        let takes = self.chooses() && !self.has(Prop::MagicResistance) && !gone;
+        let calm = self.foes_in(2).count() < 2 && !self.walled();
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_branch(Branch::Planes);
+        let due = h.hp < STRONG && self.found.brooded.is_none_or(|t| h.turn >= t + AGAIN);
+        let able = shown && sound && hands && spent && takes && calm && climbs && due;
+        let scroll = self.pack.find(|i| i.is(Kind::SCR_GENOCIDE, Bless::Cursed));
+        scroll.filter(|_| able).and_then(|i| i.letter)
+    }
+}
+
+/// Has copies read that scroll and stand among the genetic engineers for some turns, and does so itself where the best of them came out of it in another
+/// body and better than those that only waited. Says whether it did.
+pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const TURNS: i64 = 6;
+    let Some(scroll) = g.state.breeds().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let (from, here) = (g.state.clone(), g.state.hero.place);
+    let waits = |i: usize| i.is_multiple_of(4);
+    let set = g.copies(COPIES, "bodies by engineers", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let mut came = 0;
+            if !waits(i) && steer(c).await? {
+                c.state.found.breeds = Some(here);
+                c.keys(format!("r{scroll}")).await?;
+                c.answer("type of monster", r"genetic engineer\r").await?;
+                came = c.state.engineers();
+            }
+            let end = c.state.hero.turn + TURNS;
+            while c.state.hero.turn < end {
+                c.keys("ms").await?;
+            }
+            Ok(came)
+        })
+    });
+    // How many read it, how many of those were changed, and how many of them and of the others died.
+    let (mut read, mut changed, mut dead, mut idle) = (0, 0, 0, 0);
+    let judge = |t: &Tried<usize>| {
+        let (s, bred) = (&t.state, t.state.found.bred > from.found.bred);
+        read += usize::from(s.found.breeds == Some(here));
+        changed += usize::from(bred);
+        *(if waits(t.index) { &mut idle } else { &mut dead }) += usize::from(t.died());
+        match t.out {
+            Ok(_) if !t.died() && (waits(t.index) || bred && s.hero.form.is_some()) => {
+                let light = PIECE * loot::light(s) - s.robbed_of(&from) / 10;
+                Verdict::Worth(i64::from(s.hero.hp) - 5 * i64::from(s.hero.ac) + light)
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.best(judge).await;
+    g.state.found.brooded = Some(from.hero.turn);
+    let bodies = best.as_ref().map_or(0, |t| t.state.found.bred - from.found.bred);
+    let came = best.as_ref().map_or(0, |t| *t.out.as_ref().unwrap_or(&0));
+    if let Some(best) = best.filter(|_| bodies > 0) {
+        g.state.found.breeds = Some(here);
+        g.replay(best.log).await?;
+    }
+    let (was, h) = (&from.hero, &g.state.hero);
+    tracing::info!(came, bodies, was = ?was.form, had = was.hp, form = ?h.form, hp = h.hp, own = ?h.own_hp(), xl = h.xl, ac = h.ac, read, changed, dead, idle, foes = %g.state.about(), text = %g.state.progress().summary, "genetic engineers by a cursed scroll");
+    Ok(bodies > 0)
+}
+
 /// Changes a body that is half worn for a whole one of the same kind, as that costs nothing with the ring: in a crowd every copy of a hero whose body had
 /// ended was dead before the next one came. Says whether it did.
 pub async fn freshen(g: &mut Game) -> Result<bool, Halt> {
@@ -1487,11 +1575,24 @@ impl State {
     /// (`mhitm.c` `mon_poly`), a step or more before the answer. A Valkyrie took a worthless ring for this one, and her zaps with that on counted for
     /// its work: five of them, and nothing told her any more that it was none.
     pub fn molted(&mut self) -> bool {
-        const TOUCHED: &str = "subjected to a freakish metamorphosis";
         let touched = self.view.messages.iter().any(|m| m.contains(TOUCHED));
         let other = self.ruleset.finds_gear && (self.found.touched_up || self.zapped().is_some() || touched);
         self.found.touched_up = other && self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
         self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH) && !other
+    }
+
+    /// Whether the genetic engineers that a scroll of its own sent in are on this level.
+    pub fn attended(&self) -> bool {
+        self.found.breeds == Some(self.hero.place)
+    }
+
+    /// Whether one of those just had it choose another body.
+    pub fn rebred(&mut self) -> bool {
+        let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
+        let felt = self.view.messages.iter().any(|m| m.contains(TOUCHED));
+        let done = self.found.touched && self.view.answered(BECOMES);
+        self.found.touched = asks && (felt || self.found.touched && !done);
+        done && self.attended()
     }
 
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
@@ -1526,6 +1627,7 @@ impl State {
             _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
             _ if amulet && (self.walled() || self.pocketed()) => Form::Xorn,
+            _ if amulet && self.attended() => climb::body(self),
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
@@ -1545,6 +1647,8 @@ impl State {
 const AGAIN: i64 = 15;
 
 const BECOMES: &str = "Become what kind of monster";
+/// What the game says as a genetic engineer touches the hero.
+const TOUCHED: &str = "subjected to a freakish metamorphosis";
 /// What the game says as it opens the map of what is around the hero.
 const SENSED: &str = "You sense your surroundings";
 

@@ -6885,3 +6885,69 @@ fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!vaults(&s), "on the way down");
 }
+
+/// Most heroes that are lost after the Amulet has been lifted have no change of body left. Genetic engineers give one by each touch.
+#[test]
+fn a_hero_with_no_charge_left_sends_in_genetic_engineers_by_a_cursed_scroll_of_genocide() {
+    let held = |kind: Kind, letter: char, bless: Bless, worn: Worn| Item {
+        letter: Some(letter),
+        worn,
+        ..item(kind, 1, bless)
+    };
+    let stands = || {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.take(view(5, r#""hero":{"x":20,"y":8,"dn":1,"dl":12,"dep":39}"#));
+        (s.hero.hp, s.hero.hp_max) = (40, 120);
+        s.pack.items = vec![
+            held(Kind::AMULET_OF_YENDOR, 'a', Bless::Uncursed, Worn::default()),
+            held(Kind::RIN_POLYMORPH_CONTROL, 'c', Bless::Uncursed, Worn::LEFT_RING),
+            held(Kind::SCR_GENOCIDE, 'g', Bless::Cursed, Worn::default()),
+        ];
+        s
+    };
+    assert_eq!(stands().breeds(), Some('g'));
+    // Each of these alone is against it.
+    type Change = fn(&mut State);
+    let against: [(&str, Change); 7] = [
+        ("any other scroll wipes them out", |s| {
+            s.pack.items[2].bless = Bless::Uncursed
+        }),
+        ("nothing asks what it becomes", |s| drop(s.pack.items.remove(1))),
+        ("without the Amulet", |s| drop(s.pack.items.remove(0))),
+        ("a whole strong body", |s| {
+            (s.hero.form, s.hero.hp, s.hero.hp_max) = (Some(Form::Lich), 110, 110);
+        }),
+        ("a charge is left", |s| {
+            s.pack.items.push(Item {
+                letter: Some('w'),
+                spe: 1,
+                ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+            });
+        }),
+        ("magic resistance stops their touch", |s| {
+            s.pack.items.push(Item {
+                worn: Worn::ARMOR,
+                ..item(Kind::CLOAK_OF_MAGIC_RESISTANCE, 1, Bless::Uncursed)
+            });
+        }),
+        ("a crowd leaves them no square", |s| {
+            let shade = |x: u8| Monster {
+                species: Some(Species::SHADE),
+                name: "shade".to_owned(),
+                glyph: ' ',
+                at: Square::new(x, 8),
+                mood: Mood::Hostile,
+                still: false,
+            };
+            s.view.monsters = vec![shade(19), shade(21)];
+        }),
+    ];
+    for (why, change) in against {
+        let mut s = stands();
+        change(&mut s);
+        assert_eq!(s.breeds(), None, "{why}");
+    }
+}

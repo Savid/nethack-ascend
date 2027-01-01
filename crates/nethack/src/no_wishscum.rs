@@ -325,6 +325,17 @@ pub struct Notes {
     /// How often it became something else by a ring of polymorph that copies wore: a win tells of it.
     #[serde(default)]
     pub molts: u32,
+    /// How often genetic engineers that a scroll of its own sent in made something else of it, and the level on which it read that.
+    #[serde(default)]
+    pub bred: u32,
+    #[serde(default)]
+    pub breeds: Option<Place>,
+    /// When copies last read such a scroll.
+    #[serde(skip)]
+    pub brooded: Option<i64>,
+    /// That one of them touched it, and the game asks what it becomes.
+    #[serde(skip)]
+    pub touched: bool,
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,

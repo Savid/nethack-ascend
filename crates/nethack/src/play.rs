@@ -371,6 +371,7 @@ impl Game {
             let follows = !self.thrown && step.expect.is_some();
             let (from, known) = (self.state.hero.place, self.state.dungeon.clone());
             let off = self.state.hero.at;
+            let (was, had) = (self.state.hero.form, self.state.hero.hp);
             if !refused {
                 self.state.does(&step.request);
             }
@@ -402,6 +403,12 @@ impl Game {
             *count += u32::from(blinked);
             let molted = self.state.molted();
             self.state.found.molts += u32::from(molted);
+            let bred = self.state.rebred();
+            self.state.found.bred += u32::from(bred);
+            if bred && !self.copy {
+                let s = &self.state;
+                tracing::info!(n = s.found.bred, ?was, had, form = ?s.hero.form, hp = s.hero.hp, near = s.engineers(), "a genetic engineer changed it");
+            }
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
             let to = self.state.hero.place;
