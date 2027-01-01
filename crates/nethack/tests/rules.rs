@@ -2242,6 +2242,61 @@ fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
     assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
 }
 
+/// A Caveman with ten blank sheets and ink for five scrolls wished for the leap up to his Quest, and the wish was worth two scrolls that charge.
+#[test]
+fn a_hero_that_makes_its_own_leap_wishes_for_charges() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    // Medusa's sea lies between it and the Quest.
+    let sea: Vec<String> = (20..40)
+        .flat_map(|x| (5..12).map(move |y| format!("[{},38]", Square::new(x, y).cell())))
+        .collect();
+    let hero = r#"{"x":10,"y":11,"dn":0,"dl":22,"dep":22}"#;
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, sea.join(",")),
+        )],
+    });
+    s.reached.insert(Goal::Wand);
+    (s.found.wished, s.found.charged) = (true, true);
+    let wand = |spe| Item {
+        letter: Some('p'),
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand(5), item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    let with = |more: &[(Kind, u32)]| {
+        let mut s = s.clone();
+        s.pack
+            .items
+            .extend(more.iter().map(|(k, n)| item(*k, *n, Bless::Uncursed)));
+        s
+    };
+    let (blank, daze, leap) = (
+        Kind::SCR_BLANK_PAPER,
+        Kind::SCR_CONFUSE_MONSTER,
+        Kind::SCR_TELEPORTATION,
+    );
+    assert!(s.asks_leap() && s.makes_leap().is_none(), "no paper");
+    assert_eq!(with(&[(blank, 3)]).makes_leap(), None, "they are worth the wish");
+    assert_eq!(with(&[(blank, 4)]).makes_leap(), Some(daze));
+    assert_eq!(with(&[(blank, 1), (daze, 1)]).makes_leap(), Some(leap));
+    let mut poor = with(&[(blank, 4)]);
+    poor.pack.items[0] = wand(3);
+    assert_eq!(poor.makes_leap(), None, "no body is left to read in");
+    let own = with(&[(daze, 1), (leap, 1)]);
+    assert!(!own.asks_leap() && own.makes_leap().is_none());
+    assert_eq!(wish(&own), Some(Kind::SCR_CHARGING));
+    let rich = with(&[(daze, 1), (leap, 1), (Kind::SCR_CHARGING, 4)]);
+    assert_eq!(wish(&rich), Some(Kind::SPEED_BOOTS), "it has bodies enough");
+}
+
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
 #[test]
 fn a_worm_with_the_bell_goes_back_for_its_armor() {

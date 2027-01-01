@@ -422,6 +422,9 @@ pub struct Notes {
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,
+    /// The scrolls that copies read for one of the two of its leap, by their numbers.
+    #[serde(default)]
+    pub read: BTreeSet<u32>,
     /// How often it laid its paper down on its way to the Castle, to make scrolls of enchant armor of it.
     #[serde(default)]
     pub plated: u8,
@@ -806,6 +809,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // With a leap of its own the wish is for bodies. Of heroes who asked for three scrolls of charging 44 of the 88 that were given three won
+        // within three minutes, and 38 of the 97 that were given one. Of those who asked for three leaps it was 28 of 85, and 36 of 85.
+        _ if !last && s.strands() && !s.affords() => CHARGES,
         // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 15 of 40 without. Of those that held some at
         // the Castle 35 of 40 took the Amulet, and 324 of 507 without. They come before the ring that gives bodies for no charge, and before all that no
         // count has shown to help: a marker, holes, more leaps than the first, mail that the first xorn bursts.

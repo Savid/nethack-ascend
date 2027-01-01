@@ -2,7 +2,7 @@
 //! that is wrested.
 
 use super::live::shifted;
-use super::{brawl, ink, jump, loot, scribe, shape};
+use super::{brawl, ink, loot, scribe, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::guard::Refusal;
@@ -52,8 +52,8 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     if !g.state.found.wished && g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
-    // What it writes for the way up it need not wish for.
-    if g.state.found.charged && g.state.shifter().is_some() && jump::write(g).await? {
+    // What it writes or makes for the way up it need not wish for.
+    if g.state.asks_leap() && Box::pin(scribe::spares_wish(g)).await? {
         return Ok(true);
     }
     if g.state.recharges() {

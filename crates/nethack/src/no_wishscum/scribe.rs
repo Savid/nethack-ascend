@@ -1244,6 +1244,94 @@ impl State {
     }
 }
 
+impl State {
+    /// The one of the two scrolls of its way up that it makes next of one old sheet, by a zap each, where [`haul`] found them not in one. A leap of its
+    /// own costs two sheets and two charges, and the wish that it saves brings two scrolls that charge on the average.
+    pub fn makes_leap(&self) -> Option<Kind> {
+        /// With fewer sheets those that charge are worth as much as the wish, where it lacks both.
+        const SHEETS: u32 = 4;
+        /// What the zaps leave it: a body to read in, and one more.
+        const LEFT: u32 = 2;
+        const TRIES: u8 = 2;
+        let lacks: Vec<Kind> = PAIR.into_iter().filter(|k| !self.pack.holds(*k)).collect();
+        let paper = if lacks.len() > 1 { SHEETS } else { 1 };
+        // One of them goes into the wand of wishing.
+        let fills = self.fills().saturating_sub(u32::from(self.recharges()));
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH) + EACH_FILL * fills;
+        let able = self.shifter().is_some() && bodies >= lacks.len() as u32 + LEFT;
+        let vain = self.found.flown.max(self.found.brewed) >= TRIES;
+        let due = self.strands() && !self.bears_up() && self.pile() >= paper && able && !vain;
+        lacks.first().copied().filter(|_| due)
+    }
+}
+
+/// Finds its way up past Medusa's level without a wish: among the scrolls that it does not know, by its ink, or by a zap at an old sheet for each of
+/// the two that take it there. Says whether it did something.
+pub async fn spares_wish(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || g.state.view.prompt.is_some() || g.state.view.engulfed {
+        return Ok(false);
+    }
+    if jump::tell(g).await? || knows(g).await? {
+        return Ok(true);
+    }
+    if g.state.shifter().is_some() && jump::write(g).await? {
+        return Ok(true);
+    }
+    if !g.state.brews() || g.state.pressed(1) || g.state.may_be_swamp() {
+        return Ok(false);
+    }
+    match g.state.makes_leap() {
+        Some(kind) => change(g, Item::sound, 1, kind).await,
+        None => Ok(false),
+    }
+}
+
+/// Has copies read each scroll that it does not know, for one of the two that take it up. Says whether one is.
+async fn knows(g: &mut Game) -> Result<bool, Halt> {
+    const EACH: usize = 3;
+    const MOST: usize = 32;
+    let s = &g.state;
+    let new = |i: &&Item| {
+        let own = i.kind.class() == Class::Scroll && i.kind.is_unknown() && !i.name.contains("unpaid");
+        own && !s.found.read.contains(&i.id)
+    };
+    let all: Vec<(u32, char)> = (s.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.id, i.letter?)))
+        .collect();
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    if all.is_empty() || !hands || s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) {
+        return Ok(false);
+    }
+    let wand = s.chargeable().unwrap_or('-');
+    let each = all.clone();
+    let set = g.copies((EACH * all.len()).min(MOST), "what a scroll is", move |i, c| {
+        let (_, l) = each[i % each.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            match reveals(c, l, wand).await {
+                Err(Halt::Refused(Refusal::Fishes)) => Ok((l, Some(Kind::SCR_TELEPORTATION))),
+                kind => Ok((l, kind?)),
+            }
+        })
+    });
+    let mut found = Vec::new();
+    let _ = set
+        .best(|t: &Tried<(char, Option<Kind>)>| {
+            if let Ok((l, Some(kind))) = t.out {
+                found.push((l, kind));
+            }
+            Verdict::Never
+        })
+        .await;
+    g.state.found.read.extend(all.iter().map(|(id, _)| *id));
+    for (l, kind) in &found {
+        learn(g, &[*l], |i| i.kind = *kind);
+    }
+    tracing::info!(stacks = all.len(), ?found, text = %g.state.progress().summary, "what its unknown scrolls are");
+    Ok(found.iter().any(|(_, k)| PAIR.contains(k)))
+}
+
 /// Makes the scrolls that take it back up to the Quest or down again, and one that charges, of its old ones by one zap at them all, before it wishes for any. Ten
 /// become all three 1 time in 67 (`objects.h`), so of 512 copies some see that, and the hero goes on as the one that got the most. Says whether
 /// it did something.

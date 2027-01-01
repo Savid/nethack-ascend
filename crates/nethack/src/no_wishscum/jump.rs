@@ -189,6 +189,11 @@ impl State {
         cursed || self.pair().is_some()
     }
 
+    /// Whether its next wish goes for the leap past Medusa's level.
+    pub fn asks_leap(&self) -> bool {
+        self.strands() && super::wish(self).is_some_and(|w| w.kind == Kind::SCR_TELEPORTATION)
+    }
+
     /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
     pub fn leaps(&self, depth: i16) -> bool {
         let quest = self.in_branch(Branch::Quest) && self.orb().is_some();
