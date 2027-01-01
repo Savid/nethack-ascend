@@ -4863,9 +4863,18 @@ fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
     assert_eq!((s.bodiless(), s.freer()), (false, None), "with no ring for the hand");
     s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
     assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
-    // What lifts by its curse keeps that, as such a scroll leaves the open pack alone.
+    // A blessed one spoils what lifts by its curse, and only its name tells that this one is not.
     s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert_eq!(s.freer(), None);
+    s.pack.items[1].name = "an uncursed scroll of remove curse".to_owned();
     assert_eq!(s.freer(), Some('r'));
+    s.pack.items.pop();
+    // Cursed gloves let no ring on or off either.
+    s.pack.items[0] = Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Cursed)
+    };
+    assert_eq!((s.bodiless(), s.freer()), (true, Some('r')));
     s.pack.items[0].bless = Bless::Uncursed;
     assert_eq!((s.bodiless(), s.freer()), (false, None));
     s.take(says(

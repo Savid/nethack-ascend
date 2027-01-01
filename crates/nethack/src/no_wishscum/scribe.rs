@@ -654,10 +654,12 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    /// Whether a cursed ring keeps the one that gives it bodies off its hand on the way up.
+    /// Whether a cursed ring, or cursed gloves, keep the one that gives it bodies off its hand on the way up.
     pub fn bodiless(&self) -> bool {
         const BOTH: [Kind; 2] = [Kind::RIN_POLYMORPH, Kind::RIN_POLYMORPH_CONTROL];
-        let on = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.cursed() && !BOTH.contains(&i.kind);
+        let ring = |i: &Item| i.kind.class() == Class::Ring && !BOTH.contains(&i.kind);
+        let bars = |i: &Item| i.on() && i.cursed() && (ring(i) || i.slot() == Some(Slot::Gloves));
+        let both = BOTH.into_iter().all(|k| self.pack.wearing(k));
         let has = |kind: Kind| {
             self.pack
                 .items
@@ -665,7 +667,14 @@ impl State {
                 .any(|i| i.kind == kind && (i.on() || !i.cursed()))
         };
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
-        climbs && BOTH.into_iter().all(has) && self.pack.items.iter().any(on)
+        climbs && !both && BOTH.into_iter().all(has) && self.pack.items.iter().any(bars)
+    }
+
+    /// Whether it has what a blessed scroll of remove curse would spoil. By its curse a potion lifts it a level, and a scroll shows the portal of a plane
+    /// to who has nothing to confuse itself with.
+    fn dreads_cure(&self) -> bool {
+        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
+        self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0
     }
 
     /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears, or any
@@ -684,13 +693,14 @@ impl State {
         let reads = !dazed && self.hero.form.is_none_or(Form::hands);
         let bound = self.pack.sum(|i| i.cursed() && GOES_BY.contains(&i.kind));
         let on = |i: &Item| i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) && i.kind != Pack::STAYS;
-        // By its curse a potion lifts it a level, and a scroll shows the portal of a plane to who has nothing to confuse itself with.
-        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
-        let keeps = self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0;
-        let due = climbs && reads && !keeps && (bound >= WORTH || self.pack.items.iter().any(on));
+        let due = climbs && reads && !self.dreads_cure() && (bound >= WORTH || self.pack.items.iter().any(on));
         let scroll = self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed));
-        // One that is not blessed frees what is worn alone.
-        let plain = || self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Uncursed));
+        // One that is not blessed frees what is worn alone, and only its name tells that it is not.
+        let tame = |i: &Item| i.name.contains("uncursed") || !self.dreads_cure();
+        let plain = || {
+            self.pack
+                .find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Uncursed) && tame(i))
+        };
         let frees = || plain().filter(|_| climbs && reads && self.bodiless());
         scroll.filter(|_| due).or_else(frees)?.letter
     }
@@ -716,7 +726,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // A scroll that frees its hand is worth any other, and a charge too: with that ring on it gets a body every hundred turns for none. A Samurai went up
     // eight levels in 148 s in his own body and the last of others, a charge and two scrolls in his pack.
-    if g.state.bodiless() && !g.state.frees() && !g.copy && g.state.found.brewed < VAIN {
+    let binds = g.state.bodiless() && !g.state.dreads_cure();
+    if binds && !g.state.frees() && !g.copy && g.state.found.brewed < VAIN {
         if g.state.writes(Kind::SCR_REMOVE_CURSE) && ink::write(g, Kind::SCR_REMOVE_CURSE).await? {
             return Ok(true);
         }
