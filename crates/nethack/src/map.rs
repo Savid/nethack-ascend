@@ -517,12 +517,12 @@ impl Dungeon {
         // The Castle is the level above the Valley (`dungeon.lua`), whatever else was noted of it. Whoever came back up from there had stairs down in
         // its notes, and forgot the name: with that went where the stairs up and the trap doors are, and that a xorn wades the moat.
         let valley = self.first.iter().find(|f| f.0 == Branch::Gehennom).map(|f| f.1);
-        if place.branch == Branch::Doom && valley == Some(self.depth(place) + 1) {
+        let walked = self.level(place).is_some_and(|l| l.walked);
+        if walked && place.branch == Branch::Doom && valley == Some(self.depth(place) + 1) {
             self.names(place, "castle");
             return;
         }
         let goal = format!("{code}-goal");
-        let walked = self.level(place).is_some_and(|l| l.walked);
         let may: &[&str] = match (place.branch, place.level) {
             // The Castle ends the Dungeons, on their 25th level at the highest (`dungeon.lua`). A maze above that looked like it, and a
             // hero went about its halls for 20 minutes.
@@ -2123,6 +2123,7 @@ mod tests {
                     at: Square::new(75, 9),
                 };
                 let mut level = Level::blank(entry, 27, "a level".to_owned());
+                level.walked = true;
                 level.special = had.to_owned();
                 let mut dungeon = Dungeon::new("a dungeon".to_owned());
                 dungeon.enter(place, 27);
