@@ -452,6 +452,40 @@ fn holy_water_cures_a_chaotic_hero_too() {
     }
 }
 
+/// A scroll of remove curse tells nobody whether it was blessed, and frees the whole pack if it was. Scrolls of charging are tried again then. The
+/// potions that lift her are worth too much as cursed ones to be taken for others.
+#[test]
+fn a_lifted_curse_lets_scrolls_of_charging_be_tried_again() {
+    let (fills, gain) = (Kind::SCR_CHARGING, Kind::POT_GAIN_LEVEL);
+    for (bless, text, left) in [
+        (Bless::Uncursed, "You feel like someone is helping you.", (0, 3)),
+        (Bless::Blessed, "You feel like someone is helping you.", (0, 0)),
+        (
+            Bless::Uncursed,
+            "You feel like someone is helping you.  The scroll disintegrates.",
+            (5, 3),
+        ),
+    ] {
+        let mut s = State::default();
+        let pack = [
+            (1, Kind::SCR_REMOVE_CURSE, 1, bless),
+            (2, fills, 5, Bless::Cursed),
+            (3, gain, 3, Bless::Cursed),
+        ];
+        s.pack.items = (pack.into_iter())
+            .map(|(id, kind, count, bless)| Item {
+                id,
+                letter: Some((b'a' + id as u8) as char),
+                ..item(kind, count, bless)
+            })
+            .collect();
+        s.does(&Request::keys("rb").json());
+        s.take(says(1, text));
+        let of = |kind| s.pack.count_of(kind, Bless::Cursed);
+        assert_eq!((of(fills), of(gain)), left, "{bless:?}: {text}");
+    }
+}
+
 /// The climb rests on cursed potions, and no row says that what was wished for is cursed. One wish's answer was lost, its potions
 /// were taken for sound, and the next move was to drink them.
 #[test]

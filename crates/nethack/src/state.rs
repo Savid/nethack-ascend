@@ -444,7 +444,8 @@ impl State {
         }
     }
 
-    /// A scroll lifted the curses of the open pack, or, not blessed, of what is worn and wielded.
+    /// A scroll lifted the curses of the open pack, or, not blessed, of what is worn and wielded. It may have been blessed untold: so scrolls of
+    /// charging are tried again, which costs one set of copies. A Ranger climbed with an empty wand, and five good ones in his pack held for cursed.
     fn uncursed(&mut self) {
         // A cursed one says the same and does nothing (`read.c` `seffect_remove_curse`).
         if self.view.messages.iter().any(|m| m.contains("scroll disintegrates")) {
@@ -458,7 +459,8 @@ impl State {
         };
         self.hero.cursed_turn = self.hero.cursed_turn.filter(|_| !all);
         self.pack.learn(|i| {
-            if i.cursed() && (all || i.worn != Worn::default() || i.kind == Kind::LOADSTONE) {
+            let tried = matches!(i.kind, Kind::LOADSTONE | Kind::SCR_CHARGING);
+            if i.cursed() && (all || i.worn != Worn::default() || tried) {
                 i.bless = Bless::Uncursed;
             }
         });
