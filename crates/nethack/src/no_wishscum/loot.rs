@@ -546,13 +546,18 @@ impl State {
             let cost = ways.cost(k.at.at).filter(|c| *c <= far)?;
             Some((cost, k.at.at))
         });
-        let lies = self.found.things.iter().filter(|(cell, what)| {
-            let blown = of(**what).is_some_and(|k| PLAYS.contains(&k) && brass(k.info().name));
-            mute && blown && new(&Square::of_cell((**cell).into()))
-        });
-        let lies = lies.filter_map(|(cell, _)| {
+        // At the Castle the bridge and whoever fought beside it left soldiers' things in heaps, of which the map shows the top: a Barbarian stood one
+        // step from a bugle under 29 others. It looks at each but once.
+        const HEAP: u32 = 3;
+        let lies = self.found.things.iter().filter(|_| mute).filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
-            Some((ways.cost(at).filter(|c| *c <= NEAR)?, at))
+            let blown = of(*what).is_some_and(|k| PLAYS.contains(&k) && brass(k.info().name));
+            let far = match blown {
+                true => NEAR,
+                false if self.at_special("castle") => HEAP,
+                false => return None,
+            };
+            Some((ways.cost(at).filter(|c| *c <= far && new(&at))?, at))
         });
         near.chain(lies).min().map(|(_, at)| at)
     }

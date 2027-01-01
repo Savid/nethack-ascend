@@ -7053,6 +7053,25 @@ fn a_hero_with_the_castles_wand_goes_a_few_steps_for_a_bugle() {
         .things
         .insert(Square::new(8, 10).cell() as u16, Kind::BUGLE.0.into());
     assert_eq!(s.fallen(), Some(Square::new(8, 10)));
+    // Of a heap the map shows the top. Only at the Castle it is what soldiers left.
+    let mut s = stands(true);
+    s.found
+        .things
+        .insert(Square::new(6, 10).cell() as u16, Kind::IRON_SHOES.0.into());
+    assert_eq!(s.fallen(), None);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+    s.reached.insert(Goal::Wand);
+    let floor = |q: &Square| s.level().is_some_and(|l| l.terrain(*q) == Terrain::Floor);
+    let heap = s.hero.at.around().map(|(_, q)| q).find(floor).expect("a floor");
+    s.found.things.insert(heap.cell() as u16, Kind::IRON_SHOES.0.into());
+    assert_eq!(s.fallen(), Some(heap));
+    s.found.left.insert(heap.cell() as u16);
+    assert_eq!(s.fallen(), None, "it looks but once");
+    let mut s = stands(true);
     s.pack.items.push(Item {
         id: 7,
         letter: Some('h'),
