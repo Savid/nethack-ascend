@@ -6922,6 +6922,44 @@ fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich
     assert!(!vaults(&s), "on the way down");
 }
 
+/// A Tourist with the Amulet waded through Juiblex' swamp as a xorn where land led round the water, and four scrolls of charging turned blank.
+#[test]
+fn a_xorn_goes_round_the_swamps_water_for_the_sake_of_its_scrolls_of_charging() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    // Water all over, but for a strip of land with a bend in it.
+    let all = (1..80).flat_map(|x| (1..21).map(move |y| (x, y)));
+    let land = all.map(|(x, y)| {
+        let strip = (10..=30).contains(&x) && y == 12 || [10, 30].contains(&x) && (10..=12).contains(&y);
+        format!("[{},{}]", Square::new(x, y).cell(), if strip { FLOOR } else { 38 })
+    });
+    let land: Vec<String> = land.collect();
+    let hero = r#"{"x":10,"y":10,"dn":1,"dl":5,"dep":31}"#;
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        )],
+    });
+    assert_eq!(s.dungeon.special("juiblex"), Some(s.hero.place));
+    s.hero.form = Some(Form::Xorn);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let bathes = |s: &State, to| {
+        let level = s.level().expect("the swamp");
+        let path = route(level, s.hero.at, to, &s.way(&[])).expect("a way");
+        path.iter().any(|(_, q)| level.terrain(*q) == Terrain::Water)
+    };
+    let (over, pool) = (Square::new(30, 10), Square::new(20, 8));
+    assert!(bathes(&s, over), "with nothing to lose");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert!(!bathes(&s, over));
+    assert!(bathes(&s, pool), "where no land leads");
+}
+
 /// On a Monk's level all four squares from which two blasts reach the Wizard however it is turned were lava, and he asked for them 416 times.
 #[test]
 fn a_blast_goes_out_from_either_side_of_the_tower_where_lava_lies_on_the_best_squares() {

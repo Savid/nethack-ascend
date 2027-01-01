@@ -15,6 +15,9 @@ pub struct Way<'a> {
     pub floats: bool,
     /// It walks through water, and carries nothing that water spoils.
     pub wet: bool,
+    /// It goes into water only where no land leads on. In Juiblex' swamp a xorn with the Amulet waded for choice, as what is in the open costs it more, and
+    /// washed four scrolls of charging blank, some 24 bodies for a Tourist.
+    pub dry: bool,
     /// It digs through rock and walls that can be.
     pub digs: bool,
     /// It walks through rock, walls and doors, and keeps to them where it can.
@@ -47,6 +50,7 @@ const PLAIN: u32 = 1;
 const BARE: u32 = 9;
 const EDGE: u32 = 6;
 const SWIM: u32 = 4;
+const BATH: u32 = 500;
 const WALL: u32 = 15;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
@@ -122,7 +126,7 @@ impl Way<'_> {
             }
             Terrain::SecretDoor | Terrain::SecretCorridor if self.secrets => SEARCH,
             Terrain::Water | Terrain::Raised | Terrain::Lava if self.floats => PLAIN,
-            Terrain::Water | Terrain::Raised if self.wet => SWIM,
+            Terrain::Water | Terrain::Raised if self.wet => if self.dry { BATH } else { SWIM },
             // It stands to the ceiling: wings are no way over it, and who does not breathe walks through (`trap.c` `drown`). One whose body gives
             // out in there drowns, so it goes across and not along.
             Terrain::WaterWall if self.wet && level.place.branch != Branch::Planes => WALL,
