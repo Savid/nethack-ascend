@@ -410,10 +410,17 @@ async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
             if g.state.hero.at != at || !bumped(&g.state) || g.state.view.prompt.is_some() {
                 return Ok(());
             }
-            strike(g, dir, 1).await?;
-            let gives = |m: &String| m.starts_with("You ") && !m.contains("hear") && !m.contains("feel");
-            if g.state.view.messages.iter().any(gives) {
-                return Ok(());
+            // A blow at an energy vortex costs it a fifth of its HP, so there is none at a square that it came back to.
+            if hedge.waits == 0 {
+                strike(g, dir, 1).await?;
+                let gives = |m: &String| {
+                    ["You engulf", "You miss", "You kill", "You destroy"]
+                        .iter()
+                        .any(|w| m.contains(w))
+                };
+                if g.state.view.messages.iter().any(gives) {
+                    return Ok(());
+                }
             }
         }
         hedge.shut.push(next);
