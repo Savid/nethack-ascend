@@ -442,7 +442,7 @@ impl Folder {
     fn keeps(&self) -> Result<()> {
         let names: HashSet<&str> = self.files.iter().filter_map(|(name, _)| level_of(name)).collect();
         // One that comes upon the bones of another hero removes those, and takes none that it can't remove.
-        if self.files.iter().any(|(name, _)| name.as_bytes().starts_with(b"bon")) {
+        if names.is_empty() || self.files.iter().any(|(name, _)| name.as_bytes().starts_with(b"bon")) {
             return Ok(());
         }
         for name in names {
@@ -563,9 +563,9 @@ impl Made {
         Ok(())
     }
 
-    /// The folder it plays in.
-    pub fn plays_in(&self) -> &Path {
-        &self.dir
+    /// The folder it plays in, where that is not the one that it was made for.
+    pub fn plays_in(&self) -> Option<PathBuf> {
+        (self.dir != self.own).then(|| self.dir.clone())
     }
 
     /// Puts its files into its folder, and nothing else, if they are not there.
@@ -886,9 +886,32 @@ mod tests {
             assert_eq!(asks(made, READ)?, "two");
             assert_eq!(asks(made, "read -r l <other; echo $l")?, "new");
         }
+        // A game that removes its levels as its hero dies leaves them to the next, and what it wrote on a level that had none yet to nobody but
+        // its own copies.
+        let all = ["d", "e", "f"].map(|name| top.join(name));
+        asks(&mut save, "echo one >game.0; echo two >game.12")?;
+        let mut others = save.fork(&kept, &all[..2])?;
+        let (mut last, mut dies) = (one(others.split_off(1))?, one(others)?);
+        const FIRST: &str = "read -r l <game.12; echo $l";
+        assert_eq!(asks(&mut dies, FIRST)?, "two");
+        asks(&mut dies, "rm -f game.0 game.12 2>&1; echo six >game.13")?;
+        let mut heir = one(dies.fork(&all[0], std::slice::from_ref(&all[2]))?)?;
+        while !dies.waits() {
+            dies.nap(Duration::from_millis(1));
+        }
+        dies.rests()?;
+        assert_eq!(asks(&mut last, FIRST)?, "two");
+        assert_eq!(asks(&mut last, "[ -s game.13 ] || echo empty")?, "empty");
+        last.lands()?;
+        assert_eq!(asks(&mut last, "[ -e game.13 ] || echo none")?, "none");
+        assert_eq!(asks(&mut heir, "read -r l <game.13; echo $l")?, "six");
+        drop((last, dies, heir));
         drop((back, save, its, next, source, held));
         game.kill()?;
         game.wait()?;
+        for folder in folders().drain(..) {
+            lets(&folder.at, true)?;
+        }
         std::fs::remove_dir_all(top)
     }
 

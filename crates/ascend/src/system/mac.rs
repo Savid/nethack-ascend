@@ -363,6 +363,11 @@ impl Made {
         self.line.copies(from, to)
     }
 
+    /// The folder it plays in, where that is not the one that it was made for.
+    pub fn plays_in(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Its files lie in its folder from the first, and take no room of their own there till it writes them.
     pub fn lands(&mut self) -> Result<()> {
         Ok(())

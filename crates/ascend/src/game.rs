@@ -245,10 +245,7 @@ impl Game {
 
     /// The directory it plays in.
     pub fn play(&self) -> PathBuf {
-        #[cfg(target_os = "linux")]
-        return self.made.plays_in().to_owned();
-        #[cfg(not(target_os = "linux"))]
-        self.dir.play()
+        self.made.plays_in().unwrap_or_else(|| self.dir.play())
     }
 
     pub fn made(&mut self) -> &mut Made {
