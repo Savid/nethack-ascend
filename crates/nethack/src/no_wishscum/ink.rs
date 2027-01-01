@@ -42,9 +42,14 @@ impl State {
 
     /// Whether its marker may do for a scroll of a kind, had it one to write on.
     pub fn inks(&self, kind: Kind) -> bool {
-        let inked = self.found.dry.is_none_or(|dry| costs(kind) < dry) && !self.found.unwritten.contains(&kind);
+        let inked = self.inked(kind) && !self.found.unwritten.contains(&kind);
         let pen = self.pack.find(|i| i.kind == Kind::MAGIC_MARKER);
         inked && pen.is_some_and(|pen| !pen.cursed() || serves(kind))
+    }
+
+    /// Whether it has a marker, cursed or not, and that may have ink for one.
+    pub fn inked(&self, kind: Kind) -> bool {
+        self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none_or(|dry| costs(kind) < dry)
     }
 
     /// The marker and the scroll it can write one of a kind with, the `nth` of those that are not known to be cursed.

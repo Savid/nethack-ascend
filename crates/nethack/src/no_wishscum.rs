@@ -390,6 +390,9 @@ pub struct Notes {
     /// What the scroll takes that its marker had no ink left for.
     #[serde(default)]
     pub dry: Option<u8>,
+    /// The level on which no copy filled its wand by ink.
+    #[serde(skip)]
+    pub uninked: Option<Place>,
     /// The scrolls that no copy could write, though the ink did for them.
     #[serde(default)]
     pub unwritten: Vec<Kind>,
