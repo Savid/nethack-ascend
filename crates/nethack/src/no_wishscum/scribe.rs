@@ -1274,11 +1274,11 @@ pub async fn spares_wish(g: &mut Game) -> Result<bool, Halt> {
     if jump::tell(g).await? || knows(g).await? {
         return Ok(true);
     }
-    if g.state.shifter().is_some() && jump::write(g).await? {
-        return Ok(true);
-    }
-    if !g.state.brews() || g.state.pressed(1) || g.state.may_be_swamp() {
+    if !g.state.brews() || g.state.may_be_swamp() {
         return Ok(false);
+    }
+    if jump::write(g).await? {
+        return Ok(true);
     }
     match g.state.makes_leap() {
         Some(kind) => change(g, Item::sound, 1, kind).await,
