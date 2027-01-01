@@ -2512,7 +2512,10 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
                 _ => true,
             }
         };
-        let heavy = first_down(s, most, spare);
+        // An empty wand of teleportation goes after all else that it has no use for: an arch-lich wrests its last charge on the Astral Plane. An
+        // Archeologist laid two of them down for her leap to the square of the ritual, and had nothing to teleport by from there on.
+        let hop = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION).map(|i| i.id);
+        let heavy = first_down(s, most, |i| spare(i) && hop != Some(i.id)).or_else(|| first_down(s, most, spare));
         // With the Bell it leaps down too, to the Valley: 10 of the 16 light pieces that heroes left behind on their way there lay beside a mattock or a
         // sword that they took along.
         let down = s.in_gehennom() || s.pack.relics().bell;
