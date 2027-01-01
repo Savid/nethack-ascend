@@ -977,6 +977,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     shape::tries_rings(g).await?;
+    if shape::eat_ring(g).await? {
+        return Ok(true);
+    }
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }

@@ -4884,6 +4884,43 @@ fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
     assert!(s.hero.cursed_turn.is_some());
 }
 
+/// A xorn eats metal, and a ring that it wears too. Of a Monk's rings the one of teleport control was of copper, and a Ranger's of iron.
+#[test]
+fn a_xorn_eats_the_cursed_ring_that_keeps_its_hand() {
+    let hero = |look: &str, bless, form| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.form = form;
+        s.pack.items = vec![
+            Item {
+                letter: Some('r'),
+                look: look.to_owned(),
+                worn: Worn::LEFT_RING,
+                ..item(Kind::RIN_TELEPORT_CONTROL, 1, bless)
+            },
+            Item {
+                look: "iron".to_owned(),
+                worn: Worn::RIGHT_RING,
+                ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Cursed)
+            },
+            item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+            item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+        ];
+        s
+    };
+    let (xorn, cursed) = (Some(Form::Xorn), Bless::Cursed);
+    assert_eq!(hero("copper", cursed, xorn).eats_ring(), Some('r'));
+    assert_eq!(hero("jade", cursed, xorn).eats_ring(), None, "no metal");
+    assert_eq!(hero("copper", cursed, Some(Form::Lich)).eats_ring(), None);
+    assert_eq!(
+        hero("copper", Bless::Uncursed, xorn).eats_ring(),
+        None,
+        "that one comes off"
+    );
+}
+
 /// On the way up two heroes had another ring on the hand of the ring that gives bodies for good, as the guard let nobody take that off.
 #[test]
 fn the_hand_for_new_bodies_is_free_where_no_ring_is_needed() {

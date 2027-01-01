@@ -244,6 +244,24 @@ impl Item {
         self.kind.class() == Class::Ring && self.look == "silver"
     }
 
+    /// Whether it is a ring of metal, as 11 of the 28 looks are (`objects.h`).
+    pub fn metal_ring(&self) -> bool {
+        const METAL: [&str; 11] = [
+            "brass",
+            "bronze",
+            "copper",
+            "engagement",
+            "gold",
+            "iron",
+            "shiny",
+            "silver",
+            "steel",
+            "twisted",
+            "wire",
+        ];
+        self.kind.class() == Class::Ring && METAL.contains(&self.look.as_str())
+    }
+
     /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
     fn likely(&self) -> Kind {
         let alike = |k: &Kind| k.class() == Class::Armor && k.info().look == self.look;

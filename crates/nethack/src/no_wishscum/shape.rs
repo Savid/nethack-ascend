@@ -1320,6 +1320,61 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+impl State {
+    /// The cursed ring that keeps the one of polymorph off its hand, where it can eat that: a xorn lives on metal, and the game lets it eat a ring that it
+    /// wears, cursed or not, and under cursed gloves too (`eat.c` `doeat`).
+    pub fn eats_ring(&self) -> Option<char> {
+        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        let binds = |i: &Item| i.metal_ring() && i.on() && i.cursed() && !both.contains(&i.kind);
+        let able = self.hero.form == Some(Form::Xorn) && self.hero.hunger != Hunger::Satiated;
+        // What holds it up over water goes with the ring.
+        let falls = drowns(self.underfoot());
+        let ring = self.pack.items.iter().find(|i| binds(i));
+        ring.filter(|_| able && !falls && self.bodiless())
+            .and_then(|i| i.letter)
+    }
+}
+
+/// Eats the cursed ring that keeps the one of polymorph off its hand. What is cursed is rotten as well, which may blind it or lay it out for ten turns
+/// (`eat.c` `rottenfood`), so copies eat first. A Ranger went up as a xorn of 13 HP with such a ring on. Says whether it did something.
+pub async fn eat_ring(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let (turn, place) = (s.hero.turn, s.hero.place);
+    let waits = (s.found.stiff..s.found.stiff + AGAIN).contains(&turn);
+    let Some(ring) = s.eats_ring().filter(|_| !g.copy && shown && !waits && !s.pressed(1)) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "a ring to eat", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.keys("me").await?;
+            c.answer("What do you want to eat", ring).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let ate = s.pack.letter(ring).is_none_or(|i| !i.on());
+        let dazed = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        if t.out != Ok(true) || t.died() || !ate || dazed || s.view.prompt.is_some() || s.hero.place != place {
+            return Verdict::Never;
+        }
+        Verdict::Worth(i64::from(s.hero.hp) - 2 * (s.hero.turn - turn))
+    };
+    let best = set.best(judge).await;
+    let ate = best.is_some();
+    match best {
+        Some(best) => {
+            g.replay(best.log).await?;
+        }
+        None => g.state.found.stiff = turn,
+    }
+    tracing::info!(ate, said = ?g.state.view.messages, text = %g.state.progress().summary, "a cursed ring eaten");
+    Ok(ate)
+}
+
 /// Takes the ring of polymorph off, which would change it once more. What has no limbs gets no ring off (`do_wear.c` `select_off`): an elemental and
 /// a worm wear it on, and say into what each time that it changes them ([`State::becomes`]).
 pub async fn unring(g: &mut Game) -> Result<(), Halt> {
