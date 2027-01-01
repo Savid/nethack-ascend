@@ -1377,9 +1377,11 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
         // Ixoth had made himself invisible, and a Knight that took off what showed him fought "it" for 900 turns.
         let hunts = g.state.in_branch(Branch::Quest) && g.state.killed(g.state.hero.role.info().nemesis).is_none();
         let fasts = g.state.fasts().map(|w| w.wish.kind);
+        let bodies = g.state.ruleset.finds_gear && g.state.pack.gives_bodies();
         let worth = |i: &Item| match i.kind {
             k if fasts == Some(k) => 3,
             Kind::RIN_SEE_INVISIBLE | Kind::RIN_LEVITATION if hunts => 2,
+            Kind::RIN_POLYMORPH_CONTROL if bodies => 2,
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
             // Alone, without the one that says into what, it kills.
             Kind::RIN_POLYMORPH => -1,
