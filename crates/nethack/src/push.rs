@@ -335,7 +335,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
-    // Past the edge of NetHack's own map the rock lets no xorn through, and says nothing: one took four keys for each square along it, and all 64 copies had
+    // Past the edge of NetHack's own map the rock lets no xorn through, and says nothing: one took four keys for each square along it, and 39 of 53 copies had
     // made their last move six squares from the stairs.
     if cross.phases && g.state.ruleset.finds_gear && balks(g, (place, at, turn), next) {
         return Ok(());
