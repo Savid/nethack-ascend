@@ -1567,6 +1567,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if s.reels() {
         return Ok(false);
     }
+    // A ring of silver makes a mind flayer of who would be a vampire, and that has wings as well.
+    let wings = form == s.takes_for(Form::Vampire);
     let form = s.takes_for(form);
     let ill = s.hero.is(ILL);
     // Nothing can hold an elemental inside of it.
@@ -1577,7 +1579,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
-    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
+    let kept = s.keeps_last() && !wings && form != Form::Tengu && !wakes;
     if !bound && hands && !g.copy && molt(g, form).await? {
         return Ok(true);
     }

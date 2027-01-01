@@ -379,6 +379,10 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if freezes(g, aim).await? => {}
+            // No dig comes nearer to stairs that it knows where wings alone lead there, but there is always some rock left to dig in: a Rogue did so from one end
+            // of a level to the other for 39 s, a strip of lava before the stairs.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if aim == Aim::Down && g.state.wants_wings() && shape::turn(g, Form::Vampire).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
