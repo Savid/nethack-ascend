@@ -1124,7 +1124,16 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             0
         }
     };
+    // It floats on a square a turn, and by then is anywhere (`mkmaze.c` `mv_bubble`): of 65 portals that heroes took 51 were in their first 60 turns there, in
+    // 46 s, and 14 in the 241 s after that.
+    const DRIFTED: i64 = 50;
+    let drifted = finds
+        && g.state
+            .found
+            .waded
+            .is_some_and(|turn| g.state.hero.turn > turn + DRIFTED);
     let spot = |nth: usize| match nth {
+        nth if drifted => Square::new(3 + (nth * 31 % 74) as u8, 2 + (nth * 7 % 18) as u8),
         0 => Square::new(across + 14, 10),
         nth => Square::new(across + (nth * 11 % 28) as u8, 2 + (nth * 7 % 18) as u8),
     };

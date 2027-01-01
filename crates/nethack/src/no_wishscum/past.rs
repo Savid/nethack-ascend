@@ -1488,6 +1488,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    let turn = s.hero.turn;
+    if depth == WATER {
+        g.state.found.waded.get_or_insert(turn);
+    }
     shape::refill(g).await?;
     // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that
     // a Valkyrie brought so far in eight minutes.
