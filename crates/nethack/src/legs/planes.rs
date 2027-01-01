@@ -1261,6 +1261,19 @@ fn altars(s: &State, t: &Trail) -> Vec<Square> {
     altars.into_iter().filter(|a| !others.contains(a)).collect()
 }
 
+/// How far a hero that finds its gear is from the altars that may be its own: as far as from the nearer one at a side, as long as there is any. By the mean
+/// way to all three the best place on the plane is before the middle temple, where the crowd stands: a Ranger was played up to its door 102 times in
+/// 178 s. In 278 recorded games 45 heroes came to the plane. Of 176 sets of copies that began by that door or behind it one won, of 800 in the halls 33,
+/// once in 21 s, and of 34 near a side altar four, once in 7 s. The nearest altar would be no better, as the hero arrives nearer to the middle one.
+pub fn to_side(reach: &Reach, altars: &[Square]) -> Option<u32> {
+    /// How far from the plane's middle column the side altars are at the least.
+    const SIDE: u8 = 20;
+    let side = |a: &&Square| a.x.abs_diff(40) >= SIDE;
+    let any = altars.iter().any(|a| side(&a));
+    let told = altars.iter().filter(|a| !any || side(a));
+    told.filter_map(|a| reach.cost(*a)).min()
+}
+
 /// Finds out whose altar the hero stands beside or on, where the map does not say: all three are drawn alike. The game names the god
 /// of one she stands on by itself, but for the words that crowd it out, and that of one beside her to a look.
 async fn whose(g: &mut Game) -> Result<(), Halt> {
@@ -1352,6 +1365,9 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // part of the way must not have gone off to one side.
         let far = |avoid: &[Square]| {
             let reach = Reach::new(g.state.level()?, at, &g.state.way(avoid));
+            if g.state.ruleset.finds_gear {
+                return to_side(&reach, &altars);
+            }
             let costs = altars.iter().map(|a| reach.cost(*a));
             Some(costs.sum::<Option<u32>>()? / altars.len() as u32)
         };

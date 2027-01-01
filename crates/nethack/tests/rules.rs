@@ -17,7 +17,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::Holder;
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
-use nethack::legs::planes::Tunnels;
+use nethack::legs::planes::{Tunnels, to_side};
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
@@ -3377,6 +3377,52 @@ fn lava_parts_an_arch_lich_from_the_stairs_up() {
         !climb::marooned(&stands(lava, Form::Xorn, &[])),
         "a way through the rock"
     );
+}
+
+/// A Ranger was played up to the door of the Astral Plane's middle temple 102 times in 178 s, and nobody came in there. By the mean way to the three
+/// altars that is the best place of all, and three steps from a side altar the worst.
+#[test]
+fn a_hero_on_the_astral_plane_is_further_on_by_a_side_altar_than_at_the_middle_door() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= astral "));
+    let rows = drawn.expect("the plane").lines().filter_map(|l| l.strip_prefix(':'));
+    let mut land = Vec::new();
+    for (y, row) in (1..).zip(rows) {
+        for (x, c) in (3..).zip(row.chars()) {
+            let code = match c {
+                '|' => 1,
+                '-' => 2,
+                ' ' => 0,
+                _ => 19,
+            };
+            land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+        }
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":32,"y":16,"dn":7,"dl":5,"dep":-5}"#;
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        )],
+    });
+    let [left, middle, right] = [(10, 10), (40, 6), (70, 10)].map(|(x, y)| Square::new(x, y));
+    let far = |x, y, altars: &[Square]| {
+        let level = s.level().expect("the plane");
+        to_side(&Reach::new(level, Square::new(x, y), &Way::default()), altars).expect("a way")
+    };
+    let all = [left, middle, right];
+    let (arrival, door, side) = (far(32, 16, &all), far(40, 11, &all), far(13, 10, &all));
+    assert!(side < arrival && arrival < door, "{side} {arrival} {door}");
+    assert_eq!(far(67, 10, &all), side, "either side");
+    // With one side known for another's it is the other, and with both the middle.
+    assert!(far(13, 10, &[middle, right]) > far(40, 11, &[middle, right]));
+    assert!(far(40, 11, &[middle]) < far(32, 16, &[middle]));
 }
 
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
