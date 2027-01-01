@@ -183,7 +183,7 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
-    /// The wands of polymorph that copies counted the charges of, how often each had been charged, and whether they counted its last one.
+    /// The wands of polymorph and of teleportation that copies counted the charges of, how often each had been charged, and whether they counted its last one.
     #[serde(default)]
     pub counted: Vec<(u32, u8, bool)>,
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
@@ -385,7 +385,7 @@ pub struct Notes {
     /// How often it did so in the Sanctum, by its own will.
     #[serde(default)]
     pub crossed: u32,
-    /// How often it did so on its way up with the Amulet, by a power of its own, on the other levels that bar it to others: a win tells of it.
+    /// How often it did so on its way up with the Amulet, by its own will, on the other levels that bar it to others: a win tells of it.
     #[serde(default)]
     pub vaulted: u32,
     /// Whether it has that power, once the game told or a copy asked for it, and the level where a lord of demons kept it from that as an arch-lich.

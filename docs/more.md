@@ -109,8 +109,9 @@ to. A win that used it says so in its record, with the number of times: "ascende
 teleported on the Astral Plane".
 
 The same holds for six levels on the way up: the three of the Wizard's Tower, the Valley, the Castle and Medusa's. A hero with the Amulet that has the
-power itself becomes an arch-lich there and teleports towards the stairs up. One copy asks the game first whether it has that power. A win tells of it:
-"that teleported by a power of its own, on its way up, where the level bars it".
+power itself becomes an arch-lich there and teleports towards the stairs up. One copy asks the game first whether it has that power. A hero without it
+does so by a scroll or a charge of the wand, as long as it has more than one. A win tells of it: "that teleported on its way up, where the level bars
+it".
 
 Some heroes teleport now and then by themselves, as from something they ate. In an arch-lich's body that happens on barred levels too, and copies
 then go on from where one came down well. A win tells of that apart: "that teleported by chance where the level bars it".
