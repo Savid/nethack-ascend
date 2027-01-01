@@ -143,7 +143,7 @@ pub fn body(s: &State) -> Form {
         return Form::Lich;
     }
     // The last charge is for that one: it outlasts any crowd that it can leave.
-    if (s.remakes() > 1 || s.attended()) && open(s, None) {
+    if s.remakes() > 1 && open(s, None) {
         Form::Lich
     } else {
         Form::Vampire

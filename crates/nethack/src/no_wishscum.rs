@@ -43,7 +43,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Item, Pack, Prop, State};
+use crate::state::{Bless, Form, Item, Pack, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -325,11 +325,12 @@ pub struct Notes {
     /// How often it became something else by a ring of polymorph that copies wore: a win tells of it.
     #[serde(default)]
     pub molts: u32,
-    /// How often genetic engineers that a scroll of its own sent in made something else of it, and the level on which it read that.
+    /// How often genetic engineers that a scroll of its own sent in made something else of it, the level on which it read that, and
+    /// the body that it takes from them.
     #[serde(default)]
     pub bred: u32,
     #[serde(default)]
-    pub breeds: Option<Place>,
+    pub breeds: Option<(Place, Form)>,
     /// When copies last read such a scroll.
     #[serde(skip)]
     pub brooded: Option<i64>,

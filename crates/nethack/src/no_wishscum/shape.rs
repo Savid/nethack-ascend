@@ -1252,7 +1252,7 @@ impl State {
 /// Has copies read that scroll, wait for a body among the genetic engineers and go on up in it, and does so itself where the best of them came further or
 /// to more than those that only went on. One touch in five makes a new man of it (`polyself.c`), and a hero whose own HP are few dies of the next claw: in
 /// plain NetHack five that only stood there were dead in 3 to 33 turns. Says whether it did.
-pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
+pub async fn breed(g: &mut Game, body: Form) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The turns that one waits for a body, and those that it goes on for.
     const WAITS: i64 = 6;
@@ -1262,19 +1262,27 @@ pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
     };
     let (from, here, end) = (g.state.clone(), g.state.hero.place, g.state.hero.turn + TURNS);
     let plain = |i: usize| i.is_multiple_of(4);
+    // The strongest that the way lets through, for as long as somebody gives it another, or the one that it would take by a charge.
+    let strong = if climb::open(&from, None) {
+        Form::Lich
+    } else {
+        Form::Vampire
+    };
+    let forms = [from.takes_for(body), from.takes_for(strong)];
     let set = g.copies(COPIES, "bodies by engineers", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
             let (mut came, begun, had) = (0, c.state.hero.turn, c.state.found.bred);
             if !plain(i) && steer(c).await? {
-                c.state.found.breeds = Some(here);
+                c.state.found.breeds = Some((here, forms[i % 2]));
                 c.keys(format!("r{scroll}")).await?;
                 c.answer("type of monster", r"genetic engineer\r").await?;
                 came = c.state.engineers();
                 let changed = |s: &State| s.found.bred > had && s.hero.form.is_some();
                 while !changed(&c.state) && c.state.hero.turn < begun + WAITS {
                     c.keys("ms").await?;
+                    came = came.max(c.state.engineers());
                 }
             }
             past::goes_on(c, i, end).await?;
@@ -1285,7 +1293,7 @@ pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
     let (mut read, mut changed, mut dead, mut idle) = (0, 0, 0, 0);
     let judge = |t: &Tried<usize>| {
         let (s, bred) = (&t.state, t.state.found.bred > from.found.bred);
-        read += usize::from(s.found.breeds == Some(here));
+        read += usize::from(s.found.breeds.is_some_and(|(at, _)| at == here));
         changed += usize::from(bred);
         *(if plain(t.index) { &mut idle } else { &mut dead }) += usize::from(t.died());
         match t.out {
@@ -1300,7 +1308,7 @@ pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
     let bodies = best.as_ref().map_or(0, |t| t.state.found.bred - from.found.bred);
     let came = best.as_ref().map_or(0, |t| *t.out.as_ref().unwrap_or(&0));
     if let Some(best) = best.filter(|_| bodies > 0) {
-        g.state.found.breeds = Some(here);
+        g.state.found.breeds = best.state.found.breeds;
         g.replay(best.log).await?;
     }
     let (was, h) = (&from.hero, &g.state.hero);
@@ -1584,9 +1592,10 @@ impl State {
         self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH) && !other
     }
 
-    /// Whether the genetic engineers that a scroll of its own sent in are on this level.
-    pub fn attended(&self) -> bool {
-        self.found.breeds == Some(self.hero.place)
+    /// The body that it takes from the genetic engineers that a scroll of its own sent in, on their level.
+    pub fn attended(&self) -> Option<Form> {
+        let (place, form) = self.found.breeds?;
+        (place == self.hero.place).then_some(form)
     }
 
     /// Whether one of those just had it choose another body.
@@ -1595,7 +1604,7 @@ impl State {
         let felt = self.view.messages.iter().any(|m| m.contains(TOUCHED));
         let done = self.found.prodded && self.view.answered(BECOMES);
         self.found.prodded = asks && (felt || self.found.prodded && !done);
-        done && self.attended()
+        done && self.found.breeds.is_some()
     }
 
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
@@ -1626,16 +1635,18 @@ impl State {
         let amulet = self.pack.relics().amulet;
         let planes = amulet && (self.in_branch(Branch::Planes) || self.depth() == 1);
         // A whole one of the kind that it is in, which it chose for where it is.
-        let form = match self.hero.form {
+        let bred = self
+            .attended()
+            .filter(|_| !planes && !self.walled() && !self.pocketed());
+        let form = bred.unwrap_or_else(|| match self.hero.form {
             _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
             _ if amulet && (self.walled() || self.pocketed()) => Form::Xorn,
-            _ if amulet && self.attended() => self.takes_for(climb::body(self)),
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
             _ => Form::Lich,
-        };
+        });
         // What is wiped out it cannot be. Its own people make a new man of it.
         let name = self
             .hero
