@@ -600,9 +600,9 @@ impl<'a> Record<'a> {
     /// Whether a point in Orcus' town or below it holds no potion that lifts its hero over it, and lives from such ones have come to nothing, where an older
     /// one of the same climb has one.
     ///
-    /// In 116 recorded games heroes came past the town from the third such life on once in 490 s, 15 of them. From a save with one they did once in 21 s,
-    /// counted with all lives after it, where it lay up to three levels below the town, in 133 s up to six, in 155 s up to nine and in 170 s from deeper:
-    /// so it pays from all the way down. [`no_wishscum::lifts`] counts it for ten levels, and a dozen bodies or a fresh save outweighed that.
+    /// From the third such life on 28 heroes of recorded games came past the town once in 457 s. From a save with one heroes did once in 22 s, counted with
+    /// all lives after it, where it lay up to three levels below the town, in 87 s up to six, in 125 s up to nine and in 159 s from deeper: so it pays
+    /// from all the way down. [`no_wishscum::lifts`] counts it for ten levels, and a dozen bodies or a fresh save outweighed that.
     fn sinks(&self, p: &State) -> bool {
         const LIVES: usize = 3;
         /// The games from a save that has one after which it is no better.

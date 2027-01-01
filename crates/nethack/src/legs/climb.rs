@@ -404,9 +404,9 @@ fn in_town(s: &State) -> bool {
 }
 
 /// Whether its last potion is kept for that town where the Amulet was lifted. In recorded games heroes without one that had lost two lives there came out
-/// once in 45 s all the same, in 13 of 14 games, and after five lives once in 52 s. Those with one drank it after three lives, or two sets of copies that
-/// all died, and came out in 9 s. In the town it is worth far more: of 30 heroes that were granted a single one the 17 that still had it above the
-/// Sanctum all came past the town, once in 76 s from the Amulet on, and of the 13 that had none by then 6 did, once in 391 s.
+/// once in 42 s all the same, in 14 of 15 games, and after five lives once in 52 s. Those with one drank it after three lives, or two sets of copies that
+/// all died, and came out in 8 s. In the town it is worth far more: of 39 heroes that were granted a single one 20 of the 21 that still had it above the
+/// Sanctum came past the town, once in 81 s from the Amulet on, and 9 of the 18 that had none by then, once in 307 s.
 ///
 /// It goes in the end: a few came out no other way, and a Valkyrie stood in the crowd there for 170 s and lost no life.
 pub fn spares(s: &State) -> bool {
