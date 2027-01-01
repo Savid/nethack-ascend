@@ -120,8 +120,9 @@ pub struct Record<'a> {
     fresh: u32,
     /// Whether some game did the ritual.
     rited: bool,
-    /// Whether some game stood on a plane with the Amulet and ended.
+    /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
+    lost_on_air: bool,
 }
 
 /// How good a point is, compared in order.
@@ -222,6 +223,10 @@ impl<'a> Record<'a> {
                 .games
                 .values()
                 .any(|g| g.end.is_some() && g.state.pack.relics().amulet && g.state.in_branch(Branch::Planes)),
+            lost_on_air: run
+                .games
+                .values()
+                .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -526,23 +531,30 @@ impl<'a> Record<'a> {
     /// ones after the first came to a plane, 1,953 s, and none came past Air; from the better ones 5 of 169 did, in 1,095 s. A Monk began ten with 4 to 23
     /// HP of his own and had 165 on Dlvl 10, seventeen seconds before. The way back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in
     /// 8 s, from the ten levels below once in 14 and 21 s, and from the next five once in 43. Further on than Air the poor ones do as well as others.
+    ///
+    /// And one on Air is, however whole, for a good one from below it once a game has ended there: a hero comes past Air within some 7 s of its arrival or
+    /// not at all. Of 217 lives that began on Air after such an end none came past it, in 773 s, and those from good saves below it did once in 145 s.
     fn poor_up_there(&self, p: &State) -> bool {
+        if self.lost_on_air && p.on_air() {
+            return self.leads_on(p, |q| q.depth() > AIR);
+        }
         let left = match p.hero.place.branch {
             Branch::Planes => p.depth() >= AIR && p.poor_aloft(),
             Branch::Gehennom | Branch::Vlad => true,
             _ => p.poor_aloft(),
         };
-        left && self.leads_on(p)
+        left && self.leads_on(p, |_| true)
     }
 
-    /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom is fit to go on from.
-    fn leads_on(&self, p: &State) -> bool {
+    /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom that `may` be is fit to go on from.
+    fn leads_on(&self, p: &State, may: impl Fn(&State) -> bool) -> bool {
         self.risen
             && p.ruleset.finds_gear
             && p.pack.relics().amulet
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
                 q.whole_aloft()
+                    && may(q)
                     && q.hero.wishes >= p.hero.wishes
                     && !self.hopeless(q)
                     && !self.shut(id, q)
@@ -606,7 +618,7 @@ impl<'a> Record<'a> {
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
                 // Of two in the Dungeons the one with more HP of its own goes on, though it stands up to ten levels lower.
-                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p) {
+                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p, |_| true) {
                     3 * i64::from((SOUND - p.hero.own_hp().0).clamp(0, SOUND))
                 } else {
                     0
@@ -999,6 +1011,11 @@ impl State {
     /// Nearly all poor lives held it, and with it the one that says into what.
     fn holds_body(&self) -> bool {
         self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
+    }
+
+    /// Whether it stands on the Plane of Air with the Amulet.
+    fn on_air(&self) -> bool {
+        self.in_branch(Branch::Planes) && self.depth() == AIR && self.pack.relics().amulet
     }
 
     /// Whether it has few HP of its own and no other body in hand.

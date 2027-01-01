@@ -2718,6 +2718,18 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     for lives in 1..12 {
         assert_eq!(after(lives, &earth, &[&valley, &deep]), 2, "{lives} lives lost");
     }
+    // Once a life has ended on Air none begins there, however whole: six heroes of one round were lost on it with a good save on Earth or just below.
+    let (hale, strong) = (stood(plane(-1), 1200, 120, 0), stood(plane(-2), 1250, 120, 0));
+    for last in [&strong, &air] {
+        assert_eq!(begins(last, &[&whole, &hale, last]), 2, "to Earth");
+        assert_eq!(begins(last, &[&whole, &charged, last]), 2, "a body in hand there");
+        assert_eq!(begins(last, &[&whole, &earth, last]), 1, "past a poor one there");
+        assert_eq!(after(4, last, &[&whole, &earth, last]), 1, "after more lives");
+        assert_eq!(begins(last, &[&worn, &earth, last]), 3, "nothing good below");
+        assert_eq!(begins(last, &[&valley, last]), 2, "into Gehennom");
+    }
+    let fire = stood(plane(-3), 1300, 120, 0);
+    assert_eq!(begins(&fire, &[&whole, &hale, &strong]), 3, "past Air from there");
 }
 
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
