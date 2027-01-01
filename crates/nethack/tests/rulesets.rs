@@ -1153,9 +1153,9 @@ fn a_foe_beside_it_keeps_no_scroll_of_charging_from_the_way_to_the_amulet() {
     }
 }
 
-/// The game lets a xorn and a titan put a cloak on, which fell off them as they became so, and no body as small as a tengu.
+/// The game lets nobody put a cloak on that can wear no suit, but for the small (`do_wear.c` `canwearobj`): a xorn with one in its pack tried in vain.
 #[test]
-fn a_cloak_goes_on_again_in_a_large_body() {
+fn no_cloak_goes_on_a_body_that_can_wear_no_suit() {
     let cloak = Item {
         id: 1,
         letter: Some('c'),
@@ -1174,8 +1174,8 @@ fn a_cloak_goes_on_again_in_a_large_body() {
         contents: Vec::new(),
     };
     for (form, puts) in [
-        (Form::Xorn, true),
-        (Form::Titan, true),
+        (Form::Xorn, false),
+        (Form::Titan, false),
         (Form::Lich, true),
         (Form::Tengu, false),
         (Form::Worm, false),

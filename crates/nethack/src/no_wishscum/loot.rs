@@ -1208,8 +1208,7 @@ pub async fn saves(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Whether it is armor that it goes up in, light and never burst by a change of body: what is on its head, hands and feet and its shield stays on a lich, a
-/// xorn, a titan and a tengu (`polyself.c` `break_armor`). A cloak falls off the last three whole, and a xorn and a titan may put it on again (`do_wear.c`
-/// `canwearobj`). A helmet keeps tentacles off its brain whatever its AC, and gauntlets of power give any body the strength to carry more.
+/// xorn, a titan and a tengu (`polyself.c` `break_armor`). A cloak falls off the last three whole, and is for the next body. A helmet keeps tentacles off its brain whatever its AC, and gauntlets of power give any body the strength to carry more.
 pub fn lasts(i: &Item) -> bool {
     clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm) || mighty(i))
 }
@@ -1277,10 +1276,9 @@ impl State {
                 Slot::Suit,
                 Slot::Cloak,
             ]
-        } else if h.form == Some(Form::Tengu) {
-            &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield]
         } else {
-            &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield, Slot::Cloak]
+            // Of those that can wear no suit the small alone put a cloak on (`do_wear.c` `canwearobj`), and a tengu goes on as another soon.
+            &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield]
         };
         let bars = |slot: Slot| match slot {
             Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial() || self.sheds_suits(),
