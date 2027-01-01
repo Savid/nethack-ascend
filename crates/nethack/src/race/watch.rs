@@ -14,6 +14,7 @@ use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
 use crate::legs::climb;
+use crate::legs::planes::AIR;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::map::route::Reach;
@@ -74,6 +75,8 @@ const MOVES: u8 = 8;
 
 /// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
 const SHUT: u16 = 8;
+/// The same on the Plane of Air: in 117 recorded games one life of 247 came past it after three such looks in a row, and none of 162 after four, for 450 s of 2,800 there.
+const PENNED: u16 = 4;
 
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
@@ -606,7 +609,12 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
     // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
-    let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
+    let looks = if after.ruleset.finds_gear && after.depth() == AIR {
+        PENNED
+    } else {
+        SHUT
+    };
+    let ringed = || (after.course.shut >= looks).then(|| "it is shut in on a plane".to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()

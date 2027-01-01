@@ -9,6 +9,7 @@ use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::planes::AIR;
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way, drowns};
@@ -1074,6 +1075,11 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // In the rock only what is beside it already strikes at it.
     let pressed = g.state.pressed(if g.state.walled() { 1 } else { 2 });
     if pressed && g.state.shifter().is_some() {
+        return Ok(false);
+    }
+    // Beside a foe on Air it is no way to a body: 4 sets of 202 found one there, and 33 of 78 with nobody near. The copies that look for the portal
+    // are for that turn.
+    if g.state.ruleset.finds_gear && g.state.pressed(1) && planes && g.state.depth() == AIR {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of

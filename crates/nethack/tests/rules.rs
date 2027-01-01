@@ -2730,6 +2730,17 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     }
     let fire = stood(plane(-3), 1300, 120, 0);
     assert_eq!(begins(&fire, &[&whole, &hale, &strong]), 3, "past Air from there");
+    // With none that good below it is left after three lives, whatever it holds, for one that is not poor: neither for a poor one nor into Gehennom.
+    for own in [120, 12] {
+        let rich = stood(plane(-2), 1250, own, 15);
+        assert_eq!(after(2, &rich, &[&valley, &worn, &some, &rich]), 4, "two lives");
+        assert_eq!(after(3, &rich, &[&valley, &worn, &some, &rich]), 3, "three");
+        for lives in 3..5 {
+            assert_eq!(after(lives, &rich, &[&valley, &worn, &earth, &rich]), 4, "poor below");
+            assert_eq!(after(lives, &rich, &[&valley, &rich]), 2, "one in Gehennom");
+            assert_eq!(after(lives, &rich, &[&rich]), 1, "no other");
+        }
+    }
 }
 
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some

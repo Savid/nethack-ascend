@@ -534,16 +534,22 @@ impl<'a> Record<'a> {
     ///
     /// And one on Air is, however whole, for a good one from below it once a game has ended there: a hero comes past Air within some 7 s of its arrival or
     /// not at all. Of 217 lives that began on Air after such an end none came past it, in 773 s, and those from good saves below it did once in 145 s.
-    fn poor_up_there(&self, p: &State) -> bool {
+    ///
+    /// Where none below is that good, one on Air is left after three lives from it for any there that is not poor. In the crowd that shut a hero in other
+    /// dice change little: in 117 recorded games 22 of 300 first lives from such saves came past it, 5 of 131 second and third ones, and none of the 135
+    /// after them, in 370 s. Of the lives that came in by the portal once more one in four did.
+    fn poor_up_there(&self, id: PointId, p: &State) -> bool {
+        const LIVES: usize = 3;
         if self.lost_on_air && p.on_air() {
-            return self.leads_on(p, |q| q.depth() > AIR);
+            let penned = self.failed.get(&id).is_some_and(|n| *n >= LIVES);
+            return self.leads_on(p, |q| q.depth() > AIR && (q.whole_aloft() || penned && !q.poor_aloft()));
         }
         let left = match p.hero.place.branch {
             Branch::Planes => p.depth() >= AIR && p.poor_aloft(),
             Branch::Gehennom | Branch::Vlad => true,
             _ => p.poor_aloft(),
         };
-        left && self.leads_on(p, |_| true)
+        left && self.leads_on(p, State::whole_aloft)
     }
 
     /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom that `may` be is fit to go on from.
@@ -553,7 +559,7 @@ impl<'a> Record<'a> {
             && p.pack.relics().amulet
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
-                q.whole_aloft()
+                q.goes_on_aloft()
                     && may(q)
                     && q.hero.wishes >= p.hero.wishes
                     && !self.hopeless(q)
@@ -618,7 +624,7 @@ impl<'a> Record<'a> {
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
                 // Of two in the Dungeons the one with more HP of its own goes on, though it stands up to ten levels lower.
-                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p, |_| true) {
+                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p, State::whole_aloft) {
                     3 * i64::from((SOUND - p.hero.own_hp().0).clamp(0, SOUND))
                 } else {
                     0
@@ -632,7 +638,7 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
-                        || self.poor_up_there(p),
+                        || self.poor_up_there(id, p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -894,7 +900,9 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.poor_up_there(&p.state));
+            .filter(|(id, p)| {
+                !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.poor_up_there(*id, &p.state)
+            });
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -1023,11 +1031,15 @@ impl State {
         self.hero.own_hp().0 < WEAK && !self.holds_body()
     }
 
-    /// Whether a save out of Gehennom with the Amulet is one to go back to: with many HP of its own, or with another body in hand.
-    fn whole_aloft(&self) -> bool {
-        let own = self.hero.own_hp().0;
+    /// Whether it is out of Gehennom with the Amulet and fit to go on.
+    fn goes_on_aloft(&self) -> bool {
         let out = self.in_branch(Branch::Doom) || self.in_branch(Branch::Planes);
-        out && (own >= HALE || self.holds_body()) && self.pack.relics().amulet && self.fit()
+        out && self.pack.relics().amulet && self.fit()
+    }
+
+    /// Whether it has many HP of its own, or another body in hand, as a save has that is one to go back to from the planes.
+    fn whole_aloft(&self) -> bool {
+        self.hero.own_hp().0 >= HALE || self.holds_body()
     }
 
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
