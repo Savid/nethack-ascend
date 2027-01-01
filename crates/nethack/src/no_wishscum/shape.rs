@@ -1103,6 +1103,26 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
     Ok(false)
 }
 
+/// What the game asks of a wand that has a charge. An empty one does nothing, for a turn, and asks nothing.
+const AIM: &str = "In what direction";
+
+/// A copy's zaps of an empty wand of polymorph toward `aim`, `most` of them, till one has its last charge. Says whether one had.
+pub(super) async fn wring(c: &mut Game, aim: &str, most: usize) -> Result<bool, Halt> {
+    let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
+    for _ in 0..most {
+        let s = &c.state;
+        let able = s.view.prompt.is_none() && s.hero.form.is_none_or(Form::hands) && !s.hero.below(30);
+        let Some(l) = s.pack.find(empty).and_then(|i| i.letter).filter(|_| able) else {
+            break;
+        };
+        c.keys(format!("z{l}")).await?;
+        if c.answer(AIM, aim).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Has copies wear the ring of polymorph for some turns, and goes on as one that it changed into `form`, for no charge: of so many there are always
 /// some, but where something kills them first. The ring is off again then, or it would change her once more. Says whether it is in that body.
 async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {

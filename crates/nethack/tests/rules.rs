@@ -5782,6 +5782,47 @@ fn a_hero_that_stumbles_knows_its_gloves() {
     assert!(s.hampered().is_none());
 }
 
+/// A Barbarian stood above the Sanctum for 318 s with nine old wands, two empty ones of teleportation and an empty one of polymorph, whose last charge makes
+/// a full one of some old wand.
+#[test]
+fn an_arch_lich_with_no_charge_left_looks_for_the_last_one() {
+    let holds = |change: fn(&mut State)| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.form = Some(Form::Lich);
+        (s.hero.hp, s.hero.hp_max) = (100, 100);
+        s.view.status = Some(Status::default());
+        let wand = Item {
+            letter: Some('p'),
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![wand, item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+        change(&mut s);
+        s.last_of_wand()
+    };
+    assert_eq!(holds(|_| {}), Some('p'));
+    assert_eq!(holds(|s| s.pack.items[0].spe = 1), None, "it has one");
+    assert_eq!(
+        holds(|s| s.hero.form = Some(Form::Vampire)),
+        None,
+        "that body teleports nowhere down there"
+    );
+    assert_eq!(holds(|s| _ = s.pack.items.pop()), None, "before the Book");
+    assert_eq!(
+        holds(|s| s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed))),
+        None
+    );
+    let scroll = |s: &mut State| {
+        s.pack.items.push(Item {
+            letter: Some('x'),
+            ..item(Kind::SCR_TELEPORTATION, 1, Bless::Uncursed)
+        });
+    };
+    assert_eq!(holds(scroll), None, "a scroll takes it there");
+}
+
 /// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
 #[test]
 fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {

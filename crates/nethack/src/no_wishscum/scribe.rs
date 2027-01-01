@@ -22,6 +22,7 @@ use crate::map::{Terrain, TrapKind};
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::push::advance;
 use crate::state::{Bless, Form, Item, Pack, Prop, State, Worn};
 use crate::text::Conditions;
 
@@ -412,6 +413,33 @@ impl State {
         let at = self.hero.at;
         let down = self.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == at);
         self.invoked() && down
+    }
+
+    /// The nearest bare floor beside those stairs. One ring of fire traps lies about them, then two of floor, and lava or water behind that
+    /// (`mklev.c` `mkinvpos`): one trap is the price of a pile that lies still.
+    fn beyond(&self) -> Option<Square> {
+        const FAR: u8 = 3;
+        let level = self.level().filter(|_| self.on_steps())?;
+        let at = self.hero.at;
+        let reach = Reach::new(level, at, &self.way(&[]));
+        let clear = |q: &Square| {
+            let empty = !self.found.things.contains_key(&(q.cell() as u16)) && self.monster_at(*q).is_none();
+            *q != at && q.dist(at) <= FAR && self.bare(*q) && empty && !self.boulders().contains(q)
+        };
+        let floor = level.squares(Terrain::Floor).filter(clear);
+        floor.filter_map(|q| Some((reach.cost(q)?, q))).min().map(|(_, q)| q)
+    }
+
+    /// The empty wand of polymorph of an arch-lich that has no charge for it and nothing to teleport by on its way to the Amulet. One zap in 121 has a
+    /// last charge (`zap.c` `zappable`), and where it is calm copies have the turns to look for it. Of 1,772 s that heroes without a change of body stood
+    /// between the ritual and the Amulet nearly all held such a wand and two old ones or more with a charge, and had the Amulet once in 354 s, where a
+    /// charged wand of teleportation brings it in 13.
+    pub fn last_of_wand(&self) -> Option<char> {
+        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
+        let bound = (self.pack.relics().book || self.invoked()) && !self.pack.relics().amulet;
+        let dry = self.shifter().is_none() && !self.charges() && self.hero.form == Some(Form::Lich);
+        let able = bound && dry && !self.pressed(1) && jump::plods(self);
+        self.pack.find(empty).filter(|_| able)?.letter
     }
 
     /// The nearest bare floor to lay a pile on: what else lies there would change too.
@@ -2506,6 +2534,8 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 3;
     const TRIES: u8 = 2;
+    /// The zaps of an empty wand: one copy in four finds its last charge in so many.
+    const WRINGS: usize = 40;
     let s = &g.state;
     let relics = s.pack.relics();
     // One jump to the temple is worth a body, and nearly nobody comes there on foot: in 27 games from the ritual on the eight that
@@ -2533,7 +2563,8 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         _ if whole => 0,
         _ => 2,
     };
-    let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    let last = s.last_of_wand().is_some();
+    let due = (last || s.pack.charges(Kind::WAN_POLYMORPH) > least) && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     // Where no old one has a charge, another empty one is no better than what it holds.
     let full = s.pack.items.iter().any(|i| {
         i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !s.hastens_by(i))
@@ -2556,12 +2587,14 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !s.hastens_by(i));
     let old = |i: &&Item| old(i) && !(s.hastens_by(i) && (others || !temple));
     let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
-    let lays: Vec<String> = (s.pack.items.iter().filter(old))
-        .filter(|i| !steps || Some(i.id) == fullest)
-        .filter_map(|i| i.letter)
-        .map(|l| format!("d{l}"))
-        .collect();
-    if lays.is_empty() {
+    let lays = |all: bool| -> Vec<String> {
+        let laid = s.pack.items.iter().filter(old).filter(|i| all || Some(i.id) == fullest);
+        laid.filter_map(|i| i.letter).map(|l| format!("d{l}")).collect()
+    };
+    // Every other copy steps off the stairs and lays all of them on floor: there nothing falls, and each of them may be the one.
+    let beyond = if steps { s.beyond() } else { None };
+    let (one, all) = (lays(!steps), lays(true));
+    if one.is_empty() {
         return Ok(false);
     }
     g.state.found.wings += 1;
@@ -2582,18 +2615,28 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let mut best = None;
     // On the stairs one copy in three has a new wand, and one of those in fifteen is of teleportation.
     for n in 0..if steps { 4 * SETS } else { SETS } {
-        let (lays, had) = (lays.clone(), had.clone());
+        let (one, all, had) = (one.clone(), all.clone(), had.clone());
         let set = g.copies_from(n * COPIES, COPIES, "wings", move |i, c| {
-            let (lays, had) = (lays.clone(), had.clone());
+            let off = beyond.filter(|_| i.is_multiple_of(2));
+            let lays = if off.is_some() { all.clone() } else { one.clone() };
+            let had = had.clone();
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                if let Some(to) = off
+                    && !steps_off(c, to).await?
+                {
+                    return Ok(None);
+                }
                 for keys in lays {
                     let request = Request::keys(keys).json();
                     c.replay(vec![Step { request, expect: None }]).await?;
                 }
-                let Some(wand) = c.state.shifter() else { return Ok(None) };
-                c.keys(format!("z{wand}>")).await?;
+                match c.state.shifter() {
+                    Some(wand) => c.keys(format!("z{wand}>")).await?,
+                    None if last && shape::wring(c, ">", WRINGS).await? => {}
+                    None => return Ok(None),
+                }
                 take_up(c).await?;
                 hopped(c, &had).await
             })
@@ -2603,7 +2646,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
-        tracing::info!(?lays, ?ends, "no copy made wings");
+        tracing::info!(lays = ?all, ?beyond, last, ?ends, "no copy made wings");
         // Not a turn has passed, and the dice of the next sets are the same: a Knight's 768 copies came to the same ends twice, for 72 s.
         if steps {
             g.state.found.wings = TRIES;
@@ -2613,8 +2656,21 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     if g.replay(log[..steps].to_vec()).await? {
         learn(g, &[l], |i| (i.kind, i.spe) = (Kind::WAN_TELEPORTATION, charges));
     }
-    tracing::info!(charges, text = %g.state.progress().summary, "wings");
+    tracing::info!(charges, last, off = !g.state.on_steps(), text = %g.state.progress().summary, "wings");
     Ok(true)
+}
+
+/// Goes to a square some steps off, over a trap if need be. Says whether it stands there.
+async fn steps_off(c: &mut Game, to: Square) -> Result<bool, Halt> {
+    const MOVES: u16 = 6;
+    for idle in 0..MOVES {
+        if c.state.hero.at == to {
+            return Ok(true);
+        }
+        let cross = c.state.way(&[]);
+        advance(c, to, cross, idle).await?;
+    }
+    Ok(c.state.hero.at == to)
 }
 
 impl State {

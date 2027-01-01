@@ -965,6 +965,9 @@ pub fn again(was: &State, now: Duration) -> State {
     state.legs.hunt = None;
     // Those tell what its old dice came to.
     (state.found.foiled, state.found.untraced, state.found.froze) = (None, None, None);
+    // So do its sets of copies that made no wand of teleportation: a Tourist began eleven lives above the Sanctum with sixteen charges and old wands, and
+    // none of them tried again.
+    state.found.wings = 0;
     state
 }
 
