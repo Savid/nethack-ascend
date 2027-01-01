@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, OsStr, OsString};
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::{Error, ErrorKind, Read, Result};
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -346,6 +346,7 @@ pub struct Made {
     own: PathBuf,
     dir: PathBuf,
     files: Files,
+    watch: Option<Watch>,
     /// Whether they lie there. A copy that nobody has typed to needs none of them, and shares what is in them with the others that hold the
     /// same: late in a game they are two megabytes, and hundreds of moments are kept.
     laid: bool,
@@ -358,6 +359,47 @@ type Files = Arc<Vec<(OsString, Kept)>>;
 struct Folder {
     at: PathBuf,
     files: Files,
+    watch: Option<Watch>,
+}
+
+/// What Linux tells of a folder: the files in it that were written, made or removed since it was asked last.
+struct Watch(OwnedFd);
+
+impl Watch {
+    fn of(dir: &Path) -> Option<Watch> {
+        let name = CString::new(dir.as_os_str().as_bytes()).ok()?;
+        // SAFETY: the name ends in a zero byte and lasts through the call, and the descriptor is nobody else's.
+        unsafe {
+            let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
+            let watch = (fd >= 0).then(|| Watch(OwnedFd::from_raw_fd(fd)))?;
+            let what = libc::IN_MODIFY | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVE;
+            (libc::inotify_add_watch(fd, name.as_ptr(), what) >= 0).then_some(watch)
+        }
+    }
+
+    /// Their names. `None` where it can't be told.
+    fn told(&self) -> Option<HashSet<OsString>> {
+        const HEAD: usize = size_of::<libc::inotify_event>();
+        let (mut names, mut buf) = (HashSet::new(), [0u8; 4096]);
+        loop {
+            let n = match sys::read(self.0.as_raw_fd(), &mut buf) {
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Some(names),
+                Err(_) => return None,
+            };
+            let mut rest = &buf[..n];
+            while rest.len() >= HEAD {
+                let word = |at: usize| rest[at..at + 4].try_into().map_or(0, u32::from_ne_bytes);
+                let (what, len) = (word(4), word(12) as usize);
+                if what & libc::IN_Q_OVERFLOW != 0 {
+                    return None;
+                }
+                let name = rest.get(HEAD..HEAD + len)?.split(|b| *b == 0).next()?;
+                names.insert(OsStr::from_bytes(name).to_owned());
+                rest = &rest[HEAD + len..];
+            }
+        }
+    }
 }
 
 static FOLDERS: Mutex<Vec<Folder>> = Mutex::new(Vec::new());
@@ -413,11 +455,13 @@ impl Folder {
             let at = Folder::name(own);
             std::fs::create_dir(&at)?;
             lay_out(files, &at)?;
-            let folder = Folder {
+            let mut folder = Folder {
                 at,
                 files: files.clone(),
+                watch: None,
             };
             folder.keeps()?;
+            folder.watch = Watch::of(&folder.at);
             return Ok(folder);
         };
         if !Arc::ptr_eq(&folder.files, files) {
@@ -484,7 +528,12 @@ impl Folder {
         }
         lay_out(&lacks, &self.at)?;
         self.files = files.clone();
-        if shut { Ok(()) } else { self.keeps() }
+        if !shut {
+            self.keeps()?;
+        }
+        // That was no game's doing.
+        self.watch = self.watch.take().filter(|watch| watch.told().is_some());
+        Ok(())
     }
 
     /// Leaves it to the next.
@@ -507,6 +556,7 @@ impl Made {
             own: dir.to_owned(),
             dir: dir.to_owned(),
             files,
+            watch: None,
             laid,
             syscall: File::open(format!("/proc/{}/syscall", made.pid))?,
             made,
@@ -553,7 +603,11 @@ impl Made {
     /// Takes in what the game wrote to its folder since.
     fn reads(&mut self) -> Result<()> {
         if self.laid {
-            let now = files(&self.dir, &self.files)?;
+            let told = self.watch.as_ref().and_then(Watch::told);
+            if told.as_ref().is_some_and(HashSet::is_empty) {
+                return Ok(());
+            }
+            let now = files(&self.dir, &self.files, told.as_ref())?;
             let before: HashMap<_, _> = self.files.iter().map(|(name, kept)| (name, kept)).collect();
             let stays = |(name, kept): &(OsString, Kept)| before.get(name).is_some_and(|had| same(had, kept));
             if now.len() != before.len() || !now.iter().all(stays) {
@@ -571,6 +625,7 @@ impl Made {
     /// Puts its files into its folder, and nothing else, if they are not there.
     pub fn lands(&mut self) -> Result<()> {
         self.comes_to()?;
+        self.watch = None;
         lets(&self.dir, true)?;
         for entry in std::fs::read_dir(&self.dir)? {
             let entry = entry?;
@@ -586,7 +641,7 @@ impl Made {
         if !self.laid {
             let folder = Folder::with(&self.files, &self.own)?;
             ptrace::goes_to(self.pid(), &folder.at)?;
-            self.dir = folder.at;
+            (self.dir, self.watch) = (folder.at, folder.watch);
             self.laid = true;
         }
         Ok(())
@@ -599,16 +654,17 @@ impl Made {
         }
         self.reads()?;
         self.laid = false;
-        let (at, files) = (self.dir.clone(), self.files.clone());
+        let (at, files, watch) = (self.dir.clone(), self.files.clone(), self.watch.take());
         let folder = if at == self.own {
             // That goes with the copy.
             let at = Folder::name(&self.own);
             std::fs::rename(&self.own, &at)?;
-            let folder = Folder { at, files };
+            let mut folder = Folder { at, files, watch };
             folder.keeps()?;
+            folder.watch = Watch::of(&folder.at);
             folder
         } else {
-            Folder { at, files }
+            Folder { at, files, watch }
         };
         folder.waits();
         Ok(())
@@ -751,42 +807,51 @@ fn opens_in(pid: i32, dir: &Path) -> Result<bool> {
     Ok(open.any(|at| at.starts_with(dir) && at != dir.join(KEYS) && at != dir.join(SCREEN)))
 }
 
-/// The files of the game's directory, whole, and its links. What nobody wrote since is as it was `before`, and not read again.
-fn files(dir: &Path, before: &[(OsString, Kept)]) -> Result<Vec<(OsString, Kept)>> {
-    let own = |entry: &Result<std::fs::DirEntry>| {
-        let name = entry.as_ref().map(std::fs::DirEntry::file_name).unwrap_or_default();
-        name != KEYS && name != SCREEN
+/// The files of the game's directory, whole, and its links. What nobody wrote since is as it was `before`, and not read again: what is not among those
+/// that are `told` of, or any where none are.
+fn files(dir: &Path, before: &[(OsString, Kept)], told: Option<&HashSet<OsString>>) -> Result<Vec<(OsString, Kept)>> {
+    let had: HashMap<_, _> = before.iter().map(|(name, kept)| (name, kept)).collect();
+    let (names, mut all): (Vec<OsString>, Vec<_>) = match told {
+        Some(told) => {
+            let stays = before.iter().filter(|(name, _)| !told.contains(name));
+            (told.iter().cloned().collect(), stays.cloned().collect())
+        }
+        None => {
+            let names = std::fs::read_dir(dir)?.map(|entry| Ok(entry?.file_name()));
+            (names.collect::<Result<_>>()?, Vec::new())
+        }
     };
-    let before: HashMap<_, _> = before.iter().map(|(name, kept)| (name, kept)).collect();
-    std::fs::read_dir(dir)?
-        .filter(own)
-        .filter(|entry| {
-            let is = |entry: &std::fs::DirEntry| entry.metadata().is_ok_and(|is| untold(&entry.file_name(), &is));
-            !entry.as_ref().is_ok_and(is)
-        })
-        .map(|entry| {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let same = |at: &std::fs::Metadata| at.modified().is_ok_and(|at| at == UNTOUCHED);
-            let kept = if kind.is_symlink() {
-                Kept::Link(std::fs::read_link(entry.path())?)
-            } else if kind.is_dir() {
-                Kept::Dir
-            } else if let Some(kept @ Kept::File(_)) = before.get(&entry.file_name())
-                && same(&entry.metadata()?)
-            {
-                (*kept).clone()
-            } else {
-                let mut file = File::open(entry.path())?;
-                let mut data = Vec::new();
-                file.read_to_end(&mut data)?;
-                // Of a file that is not this user's it cannot be noted, and it is read again.
-                let _ = file.set_modified(UNTOUCHED);
-                Kept::File(data.into())
-            };
-            Ok((entry.file_name(), kept))
-        })
-        .collect()
+    for name in names
+        .into_iter()
+        .filter(|name| !name.is_empty() && name != KEYS && name != SCREEN)
+    {
+        let at = dir.join(&name);
+        let is = match std::fs::symlink_metadata(&at) {
+            Err(e) if e.kind() == ErrorKind::NotFound && told.is_some() => continue,
+            is => is?,
+        };
+        if untold(&name, &is) {
+            continue;
+        }
+        let kept = if is.is_symlink() {
+            Kept::Link(std::fs::read_link(at)?)
+        } else if is.is_dir() {
+            Kept::Dir
+        } else if let Some(kept @ Kept::File(_)) = had.get(&name)
+            && is.modified().is_ok_and(|at| at == UNTOUCHED)
+        {
+            (*kept).clone()
+        } else {
+            let mut file = File::open(at)?;
+            let mut data = Vec::new();
+            file.read_to_end(&mut data)?;
+            // Of a file that is not this user's it cannot be noted, and it is read again.
+            let _ = file.set_modified(UNTOUCHED);
+            Kept::File(data.into())
+        };
+        all.push((name, kept));
+    }
+    Ok(all)
 }
 
 /// Whether it is the empty file of a level that has none ([`Folder::keeps`]).
@@ -845,7 +910,7 @@ mod tests {
             .spawn()?;
         let held = Held::new(game.id() as i32, own)?;
         std::fs::create_dir(first)?;
-        lay_out(&files(own, &[])?, first)?;
+        lay_out(&files(own, &[], None)?, first)?;
         let mut source = held.copy(first)?;
         asks(&mut source, "")?;
         const READ: &str = "read -r l <level; echo $l";
@@ -937,7 +1002,7 @@ mod tests {
             .spawn()?;
         let held = Held::new(game.id() as i32, own)?;
         std::fs::create_dir(first)?;
-        lay_out(&files(own, &[])?, first)?;
+        lay_out(&files(own, &[], None)?, first)?;
         let mut source = held.copy(first)?;
         asks(&mut source, "")?;
         let mut copies = source.fork(first, &[a.clone(), b.clone()])?;
