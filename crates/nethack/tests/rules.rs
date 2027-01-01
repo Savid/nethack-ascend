@@ -3585,6 +3585,7 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     // A boulder on the stairs themselves is for the last step.
     let (up, boulder) = (Square::new(7, 10), Kind::BOULDER.0);
     let cell = up.cell();
+    let hero = r#"{"x":62,"y":11,"dn":0,"dl":22,"dep":22}"#;
     s.take(view(
         6,
         &format!(r#""hero":{hero},"land":[[{cell},19]],"ways":[{{"i":{cell},"up":1}}],"top":[[{cell},{boulder}]]"#),

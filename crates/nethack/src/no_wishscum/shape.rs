@@ -2950,7 +2950,7 @@ async fn change(g: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
 pub fn asked_for(s: &State) -> Form {
     match s.hero.form {
         // An arch-lich keeps on all that it wears, but falls into water.
-        Some(form) if s.ruleset.own_body && climb::soars(s) => form,
+        Some(form) if s.ruleset.own_body && s.hero.floats() && drowns(s.underfoot()) => form,
         _ if s.ruleset.own_body => Form::Lich,
         // The genetic engineers that come to a hero on the Planes ask too.
         _ if s.in_branch(Branch::Planes) => s.suited(),
