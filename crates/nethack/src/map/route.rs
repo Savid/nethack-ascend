@@ -177,24 +177,26 @@ struct Entry {
 
 impl Reach {
     pub fn new(level: &Level, from: Square, way: &Way) -> Reach {
-        Reach::until(level, from, None, |_, _| false, way)
+        Reach::until(level, from, (None, None), |_, _| false, way)
     }
 
     /// The same for what costs no more than `most`. Of anything further it may say too much, or that there is no way.
     pub fn within(level: &Level, from: Square, most: u32, way: &Way) -> Reach {
-        Reach::until(level, from, None, |cost, _| cost > most, way)
+        Reach::until(level, from, (None, None), |cost, _| cost > most, way)
     }
 
-    /// What it costs to come to one square, as [`Reach::new`] has it, with no look at what is further.
+    /// What it costs to come to one square, as [`Reach::new`] has it, with no look at what is further, and first at what lies nearer to it: to who walks
+    /// through rock nearly each square of a level is open.
     pub fn of(level: &Level, from: Square, to: Square, way: &Way) -> Option<u32> {
-        Reach::until(level, from, None, |_, at| at == to, way).cost(to)
+        Reach::until(level, from, (None, Some(to)), |_, at| at == to, way).cost(to)
     }
 
-    /// Goes on until it is `done` at a square, whose cost it knows then, as that of all it came to before.
+    /// Goes on until it is `done` at a square, whose cost it knows then, as that of all it came to before. Where it looks `toward` a square it takes those
+    /// first from which that may be come to for the least, and no step costs less than a plain one.
     fn until(
         level: &Level,
         from: Square,
-        goal: Option<Square>,
+        (goal, toward): (Option<Square>, Option<Square>),
         done: impl Fn(u32, Square) -> bool,
         way: &Way,
     ) -> Reach {
@@ -202,19 +204,24 @@ impl Reach {
             cost: vec![u32::MAX; CELLS],
             by: vec![None; CELLS],
         };
-        let mut open = BinaryHeap::from([Reverse((0, from))]);
+        let ahead = |s: Square| toward.map_or(0, |to| PLAIN * u32::from(s.dist(to)));
+        let mut open = BinaryHeap::from([Reverse((ahead(from), from))]);
         r.cost[from.cell()] = 0;
         let mut entries: Vec<Option<Entry>> = vec![None; CELLS];
+        // A xorn keeps off some hundred squares, those about each foe.
+        let mut avoided = vec![false; CELLS];
+        way.avoid.iter().for_each(|s| avoided[s.cell()] = true);
         let mut entry = |s: Square| {
             *entries[s.cell()].get_or_insert_with(|| Entry {
                 step: way
                     .enter(level, s)
                     .map(|step| step + if way.swaps.contains(&s) { SWAP } else { 0 }),
                 doorway: doorway(level, s),
-                avoided: way.avoid.contains(&s),
+                avoided: avoided[s.cell()],
             })
         };
-        while let Some(Reverse((cost, at))) = open.pop() {
+        while let Some(Reverse((least, at))) = open.pop() {
+            let cost = least - ahead(at);
             if done(cost, at) {
                 break;
             }
@@ -241,7 +248,7 @@ impl Reach {
                 if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || refused()) {
                     r.cost[to.cell()] = next;
                     r.by[to.cell()] = Some(dir);
-                    open.push(Reverse((next, to)));
+                    open.push(Reverse((next + ahead(to), to)));
                 }
             }
         }
@@ -319,5 +326,5 @@ pub fn shut_off(
 
 /// The cheapest way from one square to another: the steps, and the squares they enter.
 pub fn route(level: &Level, from: Square, to: Square, way: &Way) -> Option<Vec<(Dir, Square)>> {
-    Reach::until(level, from, Some(to), |_, at| at == to, way).path(to)
+    Reach::until(level, from, (Some(to), None), |_, at| at == to, way).path(to)
 }

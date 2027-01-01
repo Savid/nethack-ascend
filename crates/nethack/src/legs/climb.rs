@@ -513,11 +513,11 @@ fn left(s: &State, to: Square) -> u32 {
         secrets: true,
         ..s.way(&[])
     });
-    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
+    let cost = s.level().and_then(|l| Reach::of(l, s.hero.at, to, &way));
     // Fifteen charges went on hops that each ended a little nearer, and none where the stairs could be walked to.
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0;
     let apart = if hops { 200 } else { 2 * straight };
-    reach.and_then(|r| r.cost(to)).unwrap_or(apart).min(200)
+    cost.unwrap_or(apart).min(200)
 }
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
@@ -1105,10 +1105,10 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
     /// The steps that are worth a charge.
     const FAR: u32 = 12;
     let s = &g.state;
-    let far = way_up(s, t.index).is_some_and(|up| left(s, up) > FAR || !open(s, s.hero.form));
     let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     // No way but this leads to some stairs.
     let shut = !open(s, s.hero.form);
+    let far = way_up(s, t.index).is_some_and(|up| shut || left(s, up) > FAR);
     let due = shut || s.pressed(2) || s.hero.below(60);
     let most = if due {
         1 + t.index % 3
@@ -1304,8 +1304,8 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     };
     let plain = Way { avoid: &[], ..round };
     let cost = |way: &Way| {
-        let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, way));
-        reach.and_then(|r| r.cost(up))
+        let level = g.state.level();
+        level.and_then(|l| Reach::of(l, g.state.hero.at, up, way))
     };
     let way = match (cost(&round), cost(&plain)) {
         (Some(far), Some(near)) if far > near + ROUND => plain,
