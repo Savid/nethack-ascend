@@ -625,15 +625,17 @@ impl Dungeon {
         }
     }
 
-    /// Takes in where stairs are that something lies on.
+    /// Takes in where stairs are that something lies on, as the bare map shows them. It tells which way they go too: a Rogue had those up of a level of
+    /// Gehennom down as stairs that he had come by, and nothing that he saw of them was believed.
     pub fn stands(&mut self, place: Place, at: Square, up: bool) {
-        if let Some(level) = self
-            .levels
-            .get_mut(&place)
-            .filter(|l| l.stairs.iter().all(|k| k.at != at))
-        {
+        let same = |l: &Level| l.stairs.iter().any(|k| k.at == at && k.up == up);
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| !same(l)) {
             let level = Arc::make_mut(level);
             let ladder = level.in_tower(at);
+            if level.stairs.iter().any(|k| k.at == at) {
+                level.stairs.retain(|k| k.at != at);
+                level.ways.retain(|w| w.0 != at);
+            }
             level.stairs.push(Stairs {
                 at,
                 up,
@@ -1238,9 +1240,9 @@ impl Level {
         }
     }
 
-    /// Whether a way is from the same square, or the one into the same other branch.
+    /// Whether a way is from the same square, or the one into the same other branch, or to the same level from beside it: no two stairs stand so.
     fn is_way(&self, way: (Square, Place), at: Square, to: Place) -> bool {
-        way.0 == at || way.1 == to && to.branch != self.place.branch
+        way.0 == at || way.1 == to && (to.branch != self.place.branch || way.0.dist(at) <= 1)
     }
 
     /// Says where the stairs lead, up and down, and the portal, as far as that is known: they were taken, no others may be there,
@@ -2001,6 +2003,25 @@ mod tests {
             assert_eq!(falls, Some(TrapKind::TrapDoor));
             assert!(level.trap_doors().is_empty());
         }
+    }
+
+    /// A Rogue came up beside stairs that somebody stood on, on the stairs up, which were taken for the ones that he had come by.
+    #[test]
+    fn the_bare_map_tells_which_way_stairs_go() {
+        let (place, below) = (Place::new(Branch::Gehennom, 18), Place::new(Branch::Gehennom, 19));
+        let (up, down) = (Square::new(69, 14), Square::new(69, 15));
+        let level = Level::blank(Spot { place, at: up }, 43, "a level".to_owned());
+        let mut dungeon = Dungeon::new("a dungeon".to_owned());
+        dungeon.levels.insert(place, Arc::new(level));
+        dungeon.stands(place, up, false);
+        dungeon.look(place, |l| l.leads(up, below));
+        assert_eq!(dungeon.level(place).and_then(Level::up), None);
+        dungeon.stands(place, up, true);
+        dungeon.stands(place, down, false);
+        dungeon.look(place, |l| l.leads(down, below));
+        let level = dungeon.level(place).expect("the level");
+        assert_eq!((level.up(), level.way(false).map(|w| w.at)), (Some(up), Some(down)));
+        assert_eq!(level.ways, [(down, below)]);
     }
 
     /// Whoever comes up into Orcus' town stands on one of four squares, and the stairs up are at the other end of the level.
