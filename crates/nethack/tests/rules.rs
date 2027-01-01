@@ -6899,7 +6899,10 @@ fn a_hero_with_no_charge_left_sends_in_genetic_engineers_by_a_cursed_scroll_of_g
             ruleset: &NO_WISHSCUM,
             ..State::default()
         };
-        s.take(view(5, r#""hero":{"x":20,"y":8,"dn":1,"dl":12,"dep":39}"#));
+        let floor = Square::new(20, 8).cell();
+        let seen = format!(r#""whole":1,"hero":{{"x":20,"y":8,"dn":1,"dl":12,"dep":39}},"land":[[{floor},{FLOOR}]]"#);
+        s.take(view(5, &seen));
+        s.view.status = Some(Status::default());
         (s.hero.hp, s.hero.hp_max) = (40, 120);
         s.pack.items = vec![
             held(Kind::AMULET_OF_YENDOR, 'a', Bless::Uncursed, Worn::default()),
