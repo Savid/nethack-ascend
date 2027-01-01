@@ -1390,7 +1390,7 @@ impl State {
         let planes = amulet && (self.in_branch(Branch::Planes) || self.depth() == 1);
         // A whole one of the kind that it is in, which it chose for where it is.
         let form = match self.hero.form {
-            _ if planes => past::suits(self.depth()),
+            _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
             _ if amulet && self.walled() => Form::Xorn,
             Some(form) if form.hands() || form == Form::Air => form,
@@ -2113,7 +2113,7 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     }
     let form = match s.hero.form {
         // The genetic engineers that come to a hero on the Planes ask too.
-        _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
+        _ if s.in_branch(Branch::Planes) => s.suited(),
         // One bite of a worm is the high priest's end.
         _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
             Form::Worm

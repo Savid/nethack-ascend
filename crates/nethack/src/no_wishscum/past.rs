@@ -1410,6 +1410,19 @@ pub fn suits(depth: i16) -> Form {
     }
 }
 
+impl State {
+    /// The body that it asks for where its ring of polymorph changes it on one of the Planes. An air elemental can only engulf, and nothing that is huge
+    /// lets itself be engulfed (`mhitm.c` `engulf_target`): not another one, no vortex and no fog cloud. Nor can any of these do anything to it, and a
+    /// Tourist with all his HP stood among eight of them for two minutes. A black dragon is too big for them as well, flies, and its breath leaves
+    /// nothing of who stands in a line.
+    pub fn suited(&self) -> Form {
+        match self.hemmed && self.depth() == AIR {
+            true => Form::Dragon,
+            false => suits(self.depth()),
+        }
+    }
+}
+
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
