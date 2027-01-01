@@ -481,6 +481,7 @@ fn a_lifted_curse_lets_scrolls_of_charging_be_tried_again() {
             })
             .collect();
         s.does(&Request::keys("rb").json());
+        s.view.messages = vec![text.to_owned()];
         s.take(says(1, text));
         let of = |kind| s.pack.count_of(kind, Bless::Cursed);
         assert_eq!((of(fills), of(gain)), left, "{bless:?}: {text}");
