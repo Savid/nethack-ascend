@@ -509,11 +509,12 @@ impl<'a> Record<'a> {
         })
     }
 
-    /// Whether a point on the Plane of Air is left for any other, as a life from it has ended there. Air is crossed at the first rush or not at all, and in
-    /// the crowd that shut a hero in other dice change nothing: of 156 first lives from such saves 5 came past it, and none of the 91 after them, in
-    /// 304 s. Of the lives that came in by the portal once more one in five did.
+    /// Whether a point on the Plane of Air is left for any other, as lives from it have ended there again and again. In the crowd that shut a hero in other
+    /// dice change little: in 117 recorded games 22 of 294 first lives from such saves came past it, 4 of 123 second and third ones, and none of the 109
+    /// after them, in 355 s. Of the lives that came in by the portal once more one in four did.
     fn penned(&self, id: PointId, p: &State) -> bool {
-        let ended = self.failed.get(&id).is_some_and(|n| *n > 0);
+        const LIVES: usize = 3;
+        let ended = self.failed.get(&id).is_some_and(|n| *n >= LIVES);
         p.ruleset.finds_gear && ended && p.depth() == AIR
     }
 

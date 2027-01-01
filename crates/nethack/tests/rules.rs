@@ -5427,9 +5427,9 @@ fn speed_boots_that_are_gone_cost_a_copy_dear() {
     assert!(!lost.barefoot(&had));
 }
 
-/// On Air a Samurai began four lives from one save, shut in by a crowd, and each played the same turns. The next one begins where he comes in once more.
+/// On Air a Samurai began four lives from one save, shut in by a crowd, and each played the same turns. After three the next one begins before it.
 #[test]
-fn a_line_goes_back_to_before_the_plane_of_air_after_one_life_there() {
+fn a_line_goes_back_to_before_the_plane_of_air_after_three_lives_there() {
     let on = |turn: i64, dl: i16, dep: i16| {
         let mut s = State {
             dungeon: Arc::new(Dungeon::new("r".into())),
@@ -5479,8 +5479,9 @@ fn a_line_goes_back_to_before_the_plane_of_air_after_one_life_there() {
         race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
     };
     assert_eq!(on(1, 4, AIR).depth(), AIR);
-    assert_eq!(from(4, AIR, 1), PointId(1));
-    assert_eq!(from(3, AIR - 1, 1), PointId(2), "on Fire");
+    assert_eq!(from(4, AIR, 2), PointId(2));
+    assert_eq!(from(4, AIR, 3), PointId(1));
+    assert_eq!(from(3, AIR - 1, 3), PointId(2), "on Fire");
 }
 
 /// A Caveman's dragon got away over five levels of the Quest, and each of 12 lives went on from a save with an empty wand. The last from before he met it
