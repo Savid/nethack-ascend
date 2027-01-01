@@ -2143,7 +2143,11 @@ async fn soak(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind.class() == Class::Scroll && i.kind != Kind::SCR_TAMING)
         .is_some();
-    let due = inked && old && s.blanks() == 0 && !s.soothes() && s.found.soaks < TRIES && !s.pressed(3);
+    // Between the ritual and the Amulet a scroll of teleportation is worth more than any sheet: a Samurai with a charge left washed three of them blank for
+    // one scroll of magic mapping, and stood there without a way to the temple.
+    let leaps = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+    let leaps = s.seeks_amulet() && s.leaps_as_lich() && s.pack.items.iter().any(leaps);
+    let due = inked && old && !leaps && s.blanks() == 0 && !s.soothes() && s.found.soaks < TRIES && !s.pressed(3);
     let Some(level) = s.level().filter(|_| due) else {
         return Ok(false);
     };
