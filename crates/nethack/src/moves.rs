@@ -1585,7 +1585,9 @@ pub async fn seek(
 /// Goes to a level of Gehennom with no scroll left to jump by: down through holes it digs, else by the stairs. One line walked
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
-    let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
+    // After the ritual its stairs lead on. A copy that somebody kept from them as it came back from its lines in the dust stood beside them for good: 666 of
+    // 768 of a Caveman's, in each of six lives.
+    let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place) && !s.invoked();
     let treks = g.state.in_branch(Branch::Gehennom) || g.state.in_branch(Branch::Doom) && to > g.state.depth();
     if g.state.ruleset.finds_gear && treks && !g.copy {
         return Box::pin(trek::to(g, to)).await;

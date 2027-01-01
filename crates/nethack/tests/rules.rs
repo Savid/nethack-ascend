@@ -5946,3 +5946,59 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
     assert_eq!(from(7, 2, lost()), PointId(1));
     assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
 }
+
+/// A hero above the Sanctum after the ritual, with the ring that says into what and a wand of polymorph of so many charges.
+fn above_the_sanctum(charges: i16) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let place = Place::new(Branch::Gehennom, 20);
+    s.hero.place = place;
+    s.hero.deeds.insert(Deed::Invoked);
+    let mut dungeon = Dungeon::new("r".into());
+    dungeon.deepest(place);
+    s.dungeon = Arc::new(dungeon);
+    s.view.status = Some(Status::default());
+    s.pack.items = vec![
+        Item {
+            letter: Some('a'),
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+    ];
+    s
+}
+
+/// A Caveman and a Priest each spent the last charge there on a vampire, which teleports nowhere in the Sanctum.
+#[test]
+fn the_last_charge_above_the_sanctum_is_an_arch_lichs() {
+    let body = |charges, leaps: Option<(Kind, Bless)>| {
+        let mut s = above_the_sanctum(charges);
+        s.pack.items.extend(leaps.map(|(kind, bless)| item(kind, 1, bless)));
+        climb::body(&s)
+    };
+    let (scroll, wand) = (Kind::SCR_TELEPORTATION, Kind::WAN_TELEPORTATION);
+    for charges in [0, 1, 5] {
+        assert_eq!(body(charges, Some((scroll, Bless::Uncursed))), Form::Lich);
+        assert_eq!(
+            body(charges, Some((wand, Bless::Uncursed))),
+            Form::Lich,
+            "an empty one has a last charge"
+        );
+    }
+    assert_eq!(
+        body(1, Some((scroll, Bless::Cursed))),
+        Form::Vampire,
+        "that leads off the level"
+    );
+    assert_eq!(body(1, None), Form::Vampire, "with nothing to teleport by");
+    let mut s = above_the_sanctum(1);
+    s.pack.items.push(item(scroll, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!s.goes_as_lich(), "with the Amulet");
+    s.pack.items.pop();
+    s.hero.place.level -= 1;
+    assert!(!s.goes_as_lich(), "on the level above");
+}

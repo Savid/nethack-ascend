@@ -39,6 +39,25 @@ pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
+    /// Whether the ritual is done and the Amulet yet to be had, and it stands above the Sanctum or in it.
+    pub fn seeks_amulet(&self) -> bool {
+        let here = |p: Option<Place>| p == Some(self.hero.place);
+        let there = here(self.dungeon.vibrating()) || here(self.dungeon.bottom(Branch::Gehennom));
+        self.ruleset.finds_gear && self.invoked() && !self.pack.relics().amulet && there
+    }
+
+    /// Whether the body that it takes above the Sanctum is an arch-lich's: that alone teleports in there (`teleport.c` `noteleport_level`), by a wand, be it
+    /// for the last charge of an empty one, or by a scroll. A Caveman and a Priest spent their last charge on a vampire there, and in none of four games had
+    /// they the Amulet. Where wings alone lead to the stairs down it has to have what takes it over there as it is.
+    pub fn goes_as_lich(&self) -> bool {
+        let sound = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION;
+        let any = |is: &dyn Fn(&Item) -> bool| self.pack.items.iter().any(is);
+        let above = self.dungeon.vibrating() == Some(self.hero.place);
+        let crosses = || !self.wants_wings() || any(&|i| sound(i) || wand(i) && i.spe > 0);
+        above && self.seeks_amulet() && any(&|i| sound(i) || wand(i)) && crosses()
+    }
+
     /// The wand that changes it.
     pub fn shifter(&self) -> Option<char> {
         let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
@@ -63,7 +82,9 @@ impl State {
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
-            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
+            let down = || self.wants_wings() || valley() && !self.pack.relics().amulet;
+            // Above the Sanctum it is for the body that teleports there.
+            climbs() || leaves() || self.in_gehennom() && down() || self.chooses() && self.goes_as_lich()
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
@@ -980,7 +1001,11 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
     let winged = form == Form::Vampire;
-    let form = s.takes_for(form);
+    let form = if winged && s.remakes() < 2 && s.goes_as_lich() {
+        Form::Lich
+    } else {
+        s.takes_for(form)
+    };
     if s.hero.form == Some(form) && !s.hero.is(ILL) {
         return Ok(false);
     }

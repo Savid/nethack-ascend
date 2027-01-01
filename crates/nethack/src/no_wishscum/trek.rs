@@ -595,7 +595,7 @@ async fn wrest(g: &mut Game) -> Result<bool, Halt> {
 
 /// Teleports about a level whose way on nobody has seen: copies land here and there and look about, and the hero goes as the one that
 /// saw the most. A Valkyrie with nothing to dig with stood for minutes in a maze that two boulders shut. Says whether it went.
-async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+pub async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const COPIES: usize = 48;
     /// Stretches that a copy walks from where it lands.
     const LOOKS: usize = 6;

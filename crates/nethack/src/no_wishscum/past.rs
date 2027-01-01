@@ -254,6 +254,13 @@ async fn returns(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(false);
     }
+    // Its last charge is an arch-lich's there: over the water it teleports, and has the rest of that for the Sanctum.
+    let hops = !downs.is_empty() && s.remakes() < 2 && s.goes_as_lich();
+    if hops && trek::hop(g, trek::Aim::Down).await? {
+        tracing::info!(at = ?g.state.hero.at, ?downs, form = ?g.state.hero.form, text = %g.state.progress().summary, "a hop to the stairs down");
+        return Ok(true);
+    }
+    let s = &g.state;
     // A xorn walks through it, but what it has written is blank then.
     let form = if s.soaks() || s.lasts() {
         Form::Vampire
