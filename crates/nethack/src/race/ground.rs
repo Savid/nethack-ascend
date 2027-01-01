@@ -519,33 +519,45 @@ impl<'a> Record<'a> {
         poor && self.richer(p)
     }
 
-    /// Whether a point has lost a relic that its line had and still needs, and an older one holds every one of those. A Barbarian had the Book after 62 s, and
-    /// began 29 lives from saves that had been robbed of the Bell, the Book and the Candelabrum, with 30 that held all three: he had been beaten from those
-    /// more often, and a robbed one counts as far on as they do while the thief may be caught yet. He caught none in 112 s.
+    /// Whether a point has lost a relic that an older one still holds, with every other that this one had by then. Whatever it reached without that one
+    /// counts for nothing. In one round three heroes began lives from such points, and none had it back or did the ritual: a Barbarian 29, with 30
+    /// points that held all three, as he had been beaten from those more often; a Monk 32; and a Knight, whose Bell was gone as she took up the Book, 44 in
+    /// 324 s, with one from 16 s before.
     ///
-    /// One that lies on its own level where the thief fell is a few steps away, and no reason to leave the point.
+    /// Its first lives may have it back where the thief is about or fell on that very level.
     fn robbed(&self, p: &State) -> bool {
-        let (due, has) = (p.relics_due(), p.pack.relics());
-        if !p.ruleset.finds_gear || has.cover(due) {
+        const LIVES: usize = 2;
+        const ABOUT: i64 = 20;
+        let lacks = |p: &State| {
+            let (due, has) = (p.relics_due(), p.pack.relics());
+            Relics {
+                bell: due.bell && !has.bell,
+                candelabrum: due.candelabrum && !has.candelabrum,
+                book: due.book && !has.book,
+                amulet: due.amulet && !has.amulet,
+            }
+        };
+        let gone = lacks(p);
+        if !p.ruleset.finds_gear || gone == Relics::default() {
             return false;
         }
-        let near = |h: &&Holder| h.dead && h.at.place == p.hero.place;
-        let lies = |relic: Kind| p.legs.holders.iter().filter(near).any(|h| h.relic == relic);
-        let within = Relics {
-            bell: has.bell || lies(Kind::BELL_OF_OPENING),
-            candelabrum: has.candelabrum || lies(Kind::CANDELABRUM_OF_INVOCATION),
-            book: has.book || lies(Kind::SPE_BOOK_OF_THE_DEAD),
-            amulet: has.amulet || lies(Kind::AMULET_OF_YENDOR),
-        };
         let holds = |(id, point): (PointId, &Point<State>)| {
             let q = &point.state;
-            q.pack.relics().cover(due)
-                && q.hero.turn < p.hero.turn
+            q.hero.turn < p.hero.turn
+                && q.pack.relics().of(gone) > 0
+                && lacks(q) == Relics::default()
                 && q.hero.wishes >= p.hero.wishes
                 && !self.hopeless(q)
                 && !self.shut(id, q)
         };
-        !within.cover(due) && self.ready().any(holds)
+        let seen = |h: &Holder| p.sighting(h.species).is_some_and(|s| p.hero.turn <= s.turn + ABOUT);
+        let near = |h: &Holder| h.at.place == p.hero.place && (h.dead || seen(h)) && p.stolen(h.relic);
+        let begun = || {
+            let same = self.run.points.iter().filter(|(_, q)| lacks(&q.state) == gone);
+            same.filter_map(|(id, _)| self.failed.get(id)).sum::<usize>()
+        };
+        let chance = p.legs.holders.iter().any(near) && begun() < LIVES;
+        !chance && self.ready().any(holds)
     }
 
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too

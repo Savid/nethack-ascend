@@ -244,7 +244,16 @@ impl State {
     /// Whether a relic is still with who stole it from the hero, or lies where he fell.
     pub fn stolen(&self, relic: Kind) -> bool {
         let his = |h: &Holder| h.stolen && h.relic == relic;
-        !self.pack.holds(relic) && !self.invoked() && self.legs.holders.iter().any(his)
+        !self.pack.holds(relic) && !self.invoked() && self.legs.holders.iter().any(his) && !self.lies_nowhere(relic)
+    }
+
+    /// Whether the Wizard fell with a relic that he stole, and it lay nowhere that he did: in lava, or with a double of him that is not about. A Knight had
+    /// looked where both of hers fell, one of them over lava, and went on after a third for her Bell for 400 s.
+    fn lies_nowhere(&self, relic: Kind) -> bool {
+        const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+        let his = |h: &Holder| h.stolen && !h.dead && h.species == WIZARD;
+        let looked = || self.killed(WIZARD).is_some() && self.unsearched().is_none();
+        self.ruleset.finds_gear && self.legs.holder(relic).is_some_and(|h| his(&h)) && looked() && !self.sees_wizard()
     }
 
     /// A relic of the ritual that it had and has no more, where nobody it knows of has that and it looks for it no longer. The Wizard stole the Bell and the
@@ -255,7 +264,7 @@ impl State {
             (Goal::Bell, RELICS[1], "the Bell of Opening"),
             (Goal::Book, RELICS[2], "the Book of the Dead"),
         ];
-        let sought = |k: Kind| self.legs.hunt.is_some_and(|h| h.relic == k && !h.lost);
+        let sought = |k: Kind| self.legs.hunt.is_some_and(|h| h.relic == k && !h.lost) && !self.lies_nowhere(k);
         let gone = |(goal, k, _): &&(Goal, Kind, &str)| {
             self.reached.contains(goal) && !self.pack.holds(*k) && !self.stolen(*k) && !sought(*k)
         };

@@ -2706,10 +2706,19 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
     assert_eq!(next(1, &[&robbed]), 1, "no other");
     let bare = stood(15, 1000, &RELICS[1..2]);
     assert_eq!(next(7, &[&bare, &robbed]), 2, "robbed as well");
-    // What fell with its thief on that level is a few steps away.
+    // What fell with its thief on that level is a few steps away, for two lives.
     let mut near = robbed.clone();
     near.legs.holders.iter_mut().for_each(|h| h.dead = true);
     assert_eq!(next(13, &[&whole, &near]), 2);
+    assert_eq!(next(2, &[&near, &whole]), 2);
+    // A Knight took up the Book when her Bell was gone, and began 44 lives from after that.
+    let mut before = stood(13, 900, &RELICS[..2]);
+    before.reached.remove(&Goal::Book);
+    before.legs.holders.clear();
+    let robbed = stood(14, 1100, &RELICS[1..]);
+    for lives in [1, 7, 13, 30] {
+        assert_eq!(next(lives, &[&before, &robbed]), 1, "{lives} lives lost");
+    }
 }
 
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
@@ -3019,6 +3028,22 @@ fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
     robbed.legs.holders = vec![thief(BOTH[0])];
     assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
     robbed.legs.holders.push(thief(BOTH[1]));
+    assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // He fell, and may have had them on him. They lay nowhere there, and another of him may have them while he is about.
+    robbed.kills.push(Kill {
+        species: WIZARD,
+        turn: 9000,
+        at: spot,
+    });
+    assert_eq!(robbed.bereft(), None);
+    robbed.legs.book.searched.push(spot);
+    assert!(ends(&robbed).contains("lacks the"), "{}", ends(&robbed));
+    robbed.sighted.push(Sighting {
+        species: WIZARD,
+        turn: 8990,
+        at: spot,
+        peaceful: false,
+    });
     assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
     // The Bell is back, and nobody has the other.
     let left = holds(&BOTH[..1], 9100);
