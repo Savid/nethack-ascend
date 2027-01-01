@@ -2969,7 +2969,7 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         state: Arc::new(s.clone()),
     };
     // Which of the saves the next life begins from, the first being the oldest, after so many that ended where `died` stands and began from the last.
-    let after = |lives: u32, died: &State, saves: &[&State]| {
+    let lasting = |each: Duration, lives: u32, died: &State, saves: &[&State]| {
         let last = PointId(saves.len() as u32);
         let line = |n| {
             let mut line = game(died.clone(), 1, 1);
@@ -2977,7 +2977,7 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
                 point: last,
                 after: None,
             };
-            line.ended = Some(Duration::from_secs(30));
+            line.ended = Some(each);
             (GameId(n), line)
         };
         let ids = (1..).map(PointId);
@@ -2991,6 +2991,7 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         };
         race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
     };
+    let after = |lives: u32, died: &State, saves: &[&State]| lasting(Duration::from_secs(30), lives, died, saves);
     let begins = |died: &State, saves: &[&State]| after(1, died, saves);
     let whole = stood(doom(10), 1000, 165, 0);
     let worn = stood(doom(3), 1100, 4, 0);
@@ -3055,6 +3056,15 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
             assert_eq!(after(lives, last, &[&castle, &valley, last]), 3, "{lives} lives lost");
         }
         assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
+    }
+    // But for one whose every life there ends at once: a Valkyrie began 5,100 between two sharks in the moat.
+    let moat = stood(doom(26), 700, 20, 0);
+    for (lives, from) in [(5, 2), (30, 1)] {
+        assert_eq!(
+            lasting(Duration::from_millis(50), lives, &moat, &[&valley, &moat]),
+            from,
+            "{lives}"
+        );
     }
     // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
     let body = |turn: i64, hp: i32| {

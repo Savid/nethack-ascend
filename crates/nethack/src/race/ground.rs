@@ -128,7 +128,7 @@ pub struct Record<'a> {
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
-    /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
+    /// Whether a point is ready from after the hero came out of Gehennom with the Amulet, and not all lives from there end at once.
     out: bool,
 }
 
@@ -359,6 +359,13 @@ impl<'a> Record<'a> {
                 *r.crowd.entry(at).or_default() += 1;
             }
         }
+        // A Valkyrie's one save out of Gehennom lay in the Castle's moat between two sharks: 5,100 lives began there and ended at once, with twelve good
+        // saves from before it.
+        r.out = r.out
+            && run
+                .points
+                .values()
+                .any(|p| lives(p) && p.state.came_out() && !r.hopeless(&p.state));
         // By their numbers those that a game made come after the one it began from.
         let mut rows: BTreeMap<PointId, usize> = BTreeMap::new();
         for (id, p) in run.points.iter().filter(|(_, p)| p.state.ruleset.finds_gear) {
@@ -407,7 +414,7 @@ impl<'a> Record<'a> {
     }
 
     /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
-    /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
+    /// from after it, unless every life from each of them ends as it begins: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
         let out = self.out;
         let may = move |p: &Point<State>| lives(p) && (!out || p.state.came_out());
