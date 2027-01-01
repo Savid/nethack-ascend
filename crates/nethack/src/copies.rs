@@ -65,6 +65,9 @@ struct Fate {
     began: Duration,
     /// Those that lived, and those that died.
     seen: Arc<Mutex<(usize, usize)>>,
+    /// When each ended its leg, and what the set was for.
+    lands: Arc<Mutex<Vec<Duration>>>,
+    why: &'static str,
     sets: Arc<Mutex<Vec<Fared>>>,
 }
 
@@ -80,6 +83,23 @@ impl Drop for Fate {
     fn drop(&mut self) {
         /// A few copies that try a trifle tell nothing.
         const FEW: usize = 16;
+        let took = self.clock.now().saturating_sub(self.began).as_micros();
+        let lands = self.lands.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let at = |q: usize| {
+            let n = (self.forked * q).div_ceil(100).max(1);
+            lands.get(n - 1).map_or(0, Duration::as_micros)
+        };
+        tracing::info!(
+            why = self.why,
+            forked = self.forked,
+            came = lands.len(),
+            took,
+            half = at(50),
+            three = at(75),
+            seven = at(88),
+            all = at(100),
+            "a set lands"
+        );
         let (lived, died) = *self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         if self.forked < FEW || lived + died == 0 {
             return;
@@ -120,11 +140,14 @@ impl Game {
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
         let mut coming = Vec::with_capacity(forks.len());
         let seen: Arc<Mutex<(usize, usize)>> = Arc::default();
+        let lands: Arc<Mutex<Vec<Duration>>> = Arc::default();
+        let began = self.clock.now();
         let play = |(index, fork): (usize, Fork)| {
             let (fork, stop) = abortable(fork);
             coming.push(stop);
             let (leg, clock, stands, heard) = (leg.clone(), self.clock.clone(), stands.clone(), self.heard.clone());
             let seen = seen.clone();
+            let lands = lands.clone();
             let (done, came) = oneshot::channel();
             let work = self.machine().apart(Box::pin(async move {
                 // One that never came is one try fewer.
@@ -137,6 +160,8 @@ impl Game {
                     seen.0 += usize::from(!game.died);
                     seen.1 += usize::from(game.died);
                 }
+                let now = game.clock.now().saturating_sub(began);
+                lands.lock().unwrap_or_else(PoisonError::into_inner).push(now);
                 let copy = game.machine().clone();
                 copy.lands();
                 let (state, log) = game.into_log();
@@ -176,6 +201,8 @@ impl Game {
                 clock: self.clock.clone(),
                 began: self.clock.now(),
                 seen,
+                lands,
+                why,
                 sets: self.sets.clone(),
             },
         }
