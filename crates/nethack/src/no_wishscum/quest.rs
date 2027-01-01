@@ -1541,7 +1541,9 @@ async fn step(
     } else {
         c.state.body()
     };
-    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, body).await? {
+    // An arch-lich stood on the islet of a Healer's portal for a minute, with three charges.
+    let other = bare || wings || near && c.state.burrows() && i.is_multiple_of(2);
+    if due && other && shape::turn(c, body).await? {
         return none;
     }
     // A Wizard with the Bell looked for a way round the moat for 1,200 turns, with this in his pack.
