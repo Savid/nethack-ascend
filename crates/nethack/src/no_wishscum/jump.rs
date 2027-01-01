@@ -265,13 +265,22 @@ impl State {
     /// What a tengu carries at no cost. Of a strength of 18 and some hundredths it counts the 18 alone, and in gauntlets of power it has 25
     /// (`hack.c` `weight_cap`, `attrib.c` `acurrstr`).
     fn carries_free(&self) -> u32 {
-        let ability = |name: &str| {
-            let (_, rest) = self.view.text.split_once(name)?;
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<u32>().ok()
-        };
-        let whole = 25 * (ability("St:").unwrap_or(16).min(25) + ability("Co:").unwrap_or(14)) + 50;
+        let whole = 25 * (self.ability("St:").unwrap_or(16).min(25) + self.ability("Co:").unwrap_or(14)) + 50;
         (whole * 300 / 1450).min(1000)
+    }
+
+    /// An ability as the status line shows it.
+    fn ability(&self, name: &str) -> Option<u32> {
+        let (_, rest) = self.view.text.split_once(name)?;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    }
+
+    /// Whether it has the power to teleport at will, and the strength: with less than 4 the game refuses it, and no turn goes by (`teleport.c` `dotele`). A
+    /// Tourist with 3 asked as a tengu in 166 sets of copies, for 151 s.
+    pub fn wills(&self) -> bool {
+        const LEAST: u32 = 4;
+        self.energy() >= WARP && self.ability("St:").is_none_or(|n| n >= LEAST)
     }
 
     /// The scroll of the pair that it lacks and can write.
@@ -528,7 +537,7 @@ pub const WARP: i32 = 30;
 pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if !shown || s.hero.form != Some(Form::Tengu) || s.energy() < WARP {
+    if !shown || s.hero.form != Some(Form::Tengu) || !s.wills() {
         return Ok(false);
     }
     let cursor = s.hero.at.cursor_to(to);
@@ -547,7 +556,7 @@ fn slips(s: &State) -> Vec<String> {
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
     let scroll =
         scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
-    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    let power = s.wills().then(|| r"#teleport\r".to_owned());
     power
         .into_iter()
         .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))

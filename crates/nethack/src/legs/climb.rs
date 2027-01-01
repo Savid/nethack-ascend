@@ -825,12 +825,13 @@ pub fn saves(s: &State) -> bool {
 /// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
 /// him from below, and died among his ghosts on the sixty squares from there to the stairs up.
 fn warps(s: &State) -> bool {
-    s.energy() >= if beneath_orcus(s) { 2 * jump::WARP } else { jump::WARP }
+    s.wills() && (!beneath_orcus(s) || s.energy() >= 2 * jump::WARP)
 }
 
 /// A copy's `turns` as a tengu: it waits for each teleport, which takes it to the stairs up, and goes on so from the next level.
 async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
     let end = c.state.hero.turn + turns;
+    let mut refused = false;
     // What takes no turn is no way on: on stairs that it could not take a hero's copies pressed the same key for minutes.
     for _ in 0..3 * turns {
         if c.state.hero.turn >= end || c.state.hero.form != Some(Form::Tengu) {
@@ -855,10 +856,13 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
         if s.barred.contains(&s.hero.place) || hunted(s) {
             break;
         }
-        if warps(s) {
+        if warps(s) && !refused {
+            let turn = s.hero.turn;
             if jump::warp(c, up).await? {
                 c.keys(":").await?;
             }
+            // Who is about to faint from hunger is refused too. It waits for one by chance then.
+            refused = c.state.hero.turn == turn && c.state.hero.at != up;
             continue;
         }
         let to = c.state.hero.at.cursor_to(up);

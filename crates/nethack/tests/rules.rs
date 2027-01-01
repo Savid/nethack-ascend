@@ -6042,3 +6042,18 @@ fn the_last_charge_above_the_sanctum_is_an_arch_lichs() {
     s.hero.place.level -= 1;
     assert!(!s.goes_as_lich(), "on the level above");
 }
+
+/// A Tourist with a Strength of 3 had the power for a teleport at will, and asked for one as a tengu for 151 s.
+#[test]
+fn who_is_too_weak_teleports_not_at_will() {
+    for (line, wills) in [
+        ("St:3 Dx:9 Co:11 Pw:95(95)", false),
+        ("St:4 Dx:9 Co:11 Pw:95(95)", true),
+        ("St:18/02 Dx:9 Co:11 Pw:30(95)", true),
+        ("St:18 Dx:9 Co:11 Pw:29(95)", false),
+    ] {
+        let mut s = State::default();
+        s.view.text = line.to_owned();
+        assert_eq!(s.wills(), wills, "{line}");
+    }
+}
