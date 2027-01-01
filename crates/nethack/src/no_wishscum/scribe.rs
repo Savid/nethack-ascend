@@ -1276,11 +1276,11 @@ pub async fn spares_wish(g: &mut Game) -> Result<bool, Halt> {
     if jump::tell(g).await? || knows(g).await? {
         return Ok(true);
     }
-    // A scroll takes some ten turns to write: a Healer with a xorn beside her came out of that with 15 of her 92 HP.
-    if !g.state.brews() || g.state.pressed(1) || g.state.may_be_swamp() {
+    if !g.state.brews() || g.state.may_be_swamp() {
         return Ok(false);
     }
-    if jump::write(g).await? {
+    // A scroll takes some ten turns to write, and a zap four: a Healer with a xorn beside her came out of the one with 15 of her 92 HP.
+    if !g.state.pressed(1) && jump::write(g).await? {
         return Ok(true);
     }
     let Some(kind) = g.state.makes_leap() else {
