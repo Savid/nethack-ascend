@@ -2743,6 +2743,63 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     }
 }
 
+/// Of 86 lives that came up to the Plane of Earth with fewer than 45 HP of the hero's own and no charge none came past Air, and most came there as a xorn,
+/// in which its own do not come back.
+#[test]
+fn a_poor_hero_gets_its_own_hp_back_before_the_planes() {
+    let on = |kind, worn| Item {
+        worn,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let stood = |(dn, level): (u8, u8), form: Option<Form>, own: i32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""hero":{{"x":20,"y":8,"dn":{dn},"dl":{level},"dep":{level}}}"#);
+        s.take(view(9000, &hero));
+        s.view.status = Some(Status::default());
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.form) = (own, 120, 20, form);
+        if form.is_some() {
+            (s.hero.hp, s.hero.hp_max, s.hero.under) = (40, 40, Some((own, 120)));
+        }
+        s.pack.items = vec![
+            on(Kind::AMULET_OF_YENDOR, Worn::default()),
+            on(Kind::RIN_POLYMORPH, Worn::LEFT_RING),
+            on(Kind::RIN_POLYMORPH_CONTROL, Worn::RIGHT_RING),
+        ];
+        s
+    };
+    let xorn = Some(Form::Xorn);
+    assert!(stood((0, 1), xorn, 10).mends_aloft());
+    assert!(stood((0, 4), xorn, 64).mends_aloft());
+    assert!(stood((0, 2), None, 10).mends_aloft());
+    assert!(!stood((0, 4), xorn, 65).mends_aloft(), "enough of its own");
+    assert!(!stood((0, 5), xorn, 10).mends_aloft(), "too deep");
+    assert!(!stood((1, 2), xorn, 10).mends_aloft(), "in Gehennom");
+    assert!(
+        !stood((0, 1), Some(Form::Air), 10).mends_aloft(),
+        "no hands for the rings"
+    );
+    let with = |change: &dyn Fn(&mut State)| {
+        let mut s = stood((0, 2), xorn, 10);
+        change(&mut s);
+        s.mends_aloft()
+    };
+    assert!(!with(&|s| s.pack.items.remove(0).id = 0), "without the Amulet");
+    assert!(!with(&|s| s.pack.items.truncate(1)), "nothing takes that body off");
+    let charged = Item {
+        spe: 1,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(
+        !with(&|s| s.pack.items.push(charged.clone())),
+        "it has another body in hand"
+    );
+    assert!(!with(&|s| s.found.mended = Some(s.hero.place)), "it tried here");
+    assert!(with(&|s| s.found.mended = Some(Place::new(Branch::Doom, 3))));
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]

@@ -1035,6 +1035,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         shape::charge(g, l).await?;
         return Ok(true);
     }
+    if Box::pin(shape::mend_aloft(g)).await? {
+        return Ok(true);
+    }
     // Vlad's Tower and Sokoban have stairs up that are no way out.
     if g.state.in_branch(Branch::Vlad) || g.state.in_branch(Branch::Sokoban) {
         return back(g).await.map(|()| true);
@@ -1415,6 +1418,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     shape::refill(g).await?;
+    if Box::pin(shape::mend_aloft(g)).await? {
+        return Ok(true);
+    }
     // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that
     // a Valkyrie brought so far in eight minutes.
     let portal = lurks(&g.state);

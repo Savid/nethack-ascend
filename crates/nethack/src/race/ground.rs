@@ -1017,7 +1017,7 @@ impl State {
     /// Whether it has a charge for another body, or what puts one into its wand. The ring of polymorph is none in hand up there: with a foe beside the
     /// hero 4 sets of copies in 202 that wore it on the Plane of Air changed him and 59 in 425 on that of Earth, with nobody near 33 in 78 and 50 in 212.
     /// Nearly all poor lives held it, and with it the one that says into what.
-    fn holds_body(&self) -> bool {
+    pub fn holds_body(&self) -> bool {
         self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
     }
 

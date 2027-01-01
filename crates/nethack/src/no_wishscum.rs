@@ -338,6 +338,9 @@ pub struct Notes {
     /// When it last left another body to rest in its own.
     #[serde(skip)]
     pub bared: Option<i64>,
+    /// Where it last rested in its own body before the Planes, or tried to.
+    #[serde(skip)]
+    pub mended: Option<Place>,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,
