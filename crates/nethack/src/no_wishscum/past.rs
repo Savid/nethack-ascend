@@ -2046,8 +2046,9 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
                     Err(Halt::Stopped(_)) => {}
                     went => went?,
                 }
+                // A hole takes him off the level too.
                 if c.state.hero.place != place {
-                    return Ok(Some(to));
+                    return Ok(c.state.in_branch(Branch::Quest).then_some(to));
                 }
             }
             Ok(None)
