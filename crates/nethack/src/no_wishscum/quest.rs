@@ -71,7 +71,7 @@ enum Aim {
     Portal(Option<Square>),
 }
 
-fn undead(m: &Monster) -> bool {
+pub fn undead(m: &Monster) -> bool {
     matches!(m.class(), "ZOMBIE" | "MUMMY" | "WRAITH" | "VAMPIRE" | "GHOST" | "LICH")
 }
 

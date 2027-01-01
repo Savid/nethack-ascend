@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
 use crate::kit::{Want, Wish, want};
+use crate::legs::climb;
 use crate::state::{Alignment, Artifact, Bless, Item, State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,7 +391,9 @@ impl State {
         const EARTH: u32 = 14;
         self.invoked()
             && match i.kind {
-                Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION | Kind::SPE_BOOK_OF_THE_DEAD => true,
+                Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION => true,
+                // Blessed, it makes peace with the undead of Orcus' town, and is laid down above that.
+                Kind::SPE_BOOK_OF_THE_DEAD => i.bless != Bless::Blessed || !climb::town_ahead(self),
                 Kind::DRUM_OF_EARTHQUAKE => self.swore(Conduct::Nudist),
                 k if k.digs() => {
                     let zaps = self.pack.charges(Kind::WAN_DIGGING);

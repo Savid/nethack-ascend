@@ -7095,3 +7095,94 @@ fn nobody_lives_on_behind_the_castles_moat_with_nothing_that_crosses_it() {
         assert!(!ends(&s, 75), "{crosses}");
     }
 }
+
+/// A hero with the Amulet in Orcus' town, and who is about it.
+fn in_his_town(crowd: &[(Species, u8)]) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(view(5, r#""hero":{"x":20,"y":8,"dn":1,"dl":10,"dep":37}"#));
+    s.found.town = Some(10);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let about = crowd.iter().map(|(kind, far)| Monster {
+        species: Some(*kind),
+        name: kind.info().names[0].to_owned(),
+        glyph: ' ',
+        at: Square::new(20 + far, 8),
+        mood: Mood::Hostile,
+        still: false,
+    });
+    s.view.monsters = about.collect();
+    s
+}
+
+/// Of 926 lives that ended in Orcus' town shades took 270 and vampires 207. A scroll of taming reaches five squares in confusion and one without.
+#[test]
+fn a_crowd_in_orcus_town_is_calmed_by_taming_read_in_confusion() {
+    let held = |kind: Kind, letter: char, bless: Bless| Item {
+        letter: Some(letter),
+        ..item(kind, 1, bless)
+    };
+    let crowd = [(Species::SHADE, 1), (Species::HUMAN_ZOMBIE, 4)];
+    let mut s = in_his_town(&crowd);
+    s.pack.items.push(held(Kind::SCR_TAMING, 't', Bless::Blessed));
+    assert_eq!(s.soothes_by(), None, "nothing confuses it");
+    s.pack.items.push(held(Kind::SCR_CONFUSE_MONSTER, 'c', Bless::Uncursed));
+    assert_eq!(s.soothes_by(), None, "in its own body that scroll is for its hands");
+    s.hero.form = Some(Form::Xorn);
+    assert_eq!(s.soothes_by().as_deref(), Some("rc"));
+    s.pack.items.push(held(Kind::POT_CONFUSION, 'p', Bless::Uncursed));
+    s.hero.form = None;
+    assert_eq!(s.soothes_by().as_deref(), Some("qp"));
+    s.hero.conditions = Conditions::CONFUSED;
+    assert_eq!(s.soothes_by().as_deref(), Some("rt"));
+    s.found.town = Some(11);
+    assert_eq!(s.soothes_by(), None, "on another level");
+    // He resists it always, and one alone is no crowd.
+    let mut s = in_his_town(&[(Species::SHADE, 1), (Species::ORCUS, 1)]);
+    s.pack.items.push(held(Kind::SCR_TAMING, 't', Bless::Blessed));
+    s.hero.conditions = Conditions::CONFUSED;
+    assert_eq!(s.soothes_by(), None);
+}
+
+/// An uncursed Book of the Dead does nothing off the vibrating square, and a cursed one raises more of them.
+#[test]
+fn a_blessed_book_of_the_dead_is_read_to_the_undead_of_orcus_town() {
+    let reads = |who: Species, far: u8, bless: Bless, town: u8| {
+        let mut s = in_his_town(&[(who, far)]);
+        s.found.town = Some(town);
+        s.pack.items.push(Item {
+            letter: Some('b'),
+            ..item(Kind::SPE_BOOK_OF_THE_DEAD, 1, bless)
+        });
+        s.recites().is_some()
+    };
+    assert!(reads(Species::SHADE, 1, Bless::Blessed, 10));
+    assert!(
+        reads(Species::FOG_CLOUD, 1, Bless::Blessed, 10),
+        "a vampire, as like as not"
+    );
+    assert!(!reads(Species::SHADE, 1, Bless::Uncursed, 10));
+    assert!(!reads(Species::SHADE, 1, Bless::Cursed, 10));
+    assert!(
+        !reads(Species::SHADE, 4, Bless::Blessed, 10),
+        "too far to be seen in the dark"
+    );
+    assert!(!reads(Species::ORCUS, 1, Bless::Blessed, 10), "a demon");
+    assert!(!reads(Species::SHADE, 1, Bless::Blessed, 11), "on another level");
+}
+
+/// A hero of a trial laid his blessed Book down as of no more use, two levels below the town where he was to read it.
+#[test]
+fn a_blessed_book_of_the_dead_is_kept_till_orcus_town_is_past() {
+    let done = |level: u8, bless: Bless| {
+        let mut s = in_his_town(&[]);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.place.level = level;
+        s.is_done_with(&item(Kind::SPE_BOOK_OF_THE_DEAD, 1, bless))
+    };
+    assert!(!done(12, Bless::Blessed) && !done(10, Bless::Blessed));
+    assert!(done(9, Bless::Blessed), "above the town");
+    assert!(done(12, Bless::Uncursed), "it does nothing there");
+}

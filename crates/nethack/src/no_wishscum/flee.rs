@@ -1,12 +1,16 @@
 //! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
 //! dust.
 
+use super::live::shifted;
 use super::loot::plays;
+use super::quest::undead;
+use super::scribe;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
 use crate::kit::Goal;
+use crate::legs::climb;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::beside;
@@ -284,18 +288,25 @@ pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// The instrument that it blows at who comes, a bugle only where it `wakes` soldiers or nobody that minds.
+    fn loud(&self, wakes: bool) -> Option<char> {
+        let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
+        let bugle = |i: &Item| i.name.contains("bugle");
+        // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
+        let dull = |i: &Item| plain.contains(&i.kind) || self.found.toneless.contains(&i.id);
+        let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
+        self.pack.find(loud).and_then(|i| i.letter)
+    }
+}
+
 /// Blows an instrument at who comes, with no tune in mind. What a horn sends to flight for tens of turns is all within some eleven
 /// squares, soldiers and minotaurs too (`music.c`). The hero does not know which horn, flute or harp it holds. A bugle only `wakes` soldiers. For copies alone.
 pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
     let s = &c.state;
-    let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
-    let bugle = |i: &Item| i.name.contains("bugle");
-    // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
-    let dull = |i: &Item| plain.contains(&i.kind) || s.found.toneless.contains(&i.id);
-    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
     let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
     let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
-    let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
+    let Some(l) = s.loud(wakes).filter(|_| !s.view.engulfed) else {
         return Ok(false);
     };
     let turn = s.hero.turn;
@@ -317,7 +328,106 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
     Ok(c.state.hero.turn > turn)
 }
 
-/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow.
+/// What the game says was done to a crowd just now.
+pub fn calmed(s: &State) -> Option<&'static str> {
+    const TOLD: [(&str, &str); 5] = [
+        ("neighborhood ", "taming"),
+        ("Nothing interesting ", "taming"),
+        ("You turn the pages of the Book of the Dead", "the Book"),
+        ("You extract a loud", "a bugle"),
+        ("You produce a frightful, grave", "a horn"),
+    ];
+    let said = |w: &str| s.view.messages.iter().any(|m| m.contains(w));
+    TOLD.iter().find(|(w, _)| said(w)).map(|(_, by)| *by)
+}
+
+impl State {
+    /// The blessed Book of the Dead, where it makes peace in Orcus' town: one of the undead, or what may be a vampire in another shape, is hostile and
+    /// within two squares. None of those that it sees resists that, and in the dark it sees only what is beside it (`spell.c` `deadbook`).
+    pub fn recites(&self) -> Option<char> {
+        let shapes = [Species::VAMPIRE_BAT, Species::FOG_CLOUD, Species::WOLF];
+        // One that it cannot name, as it sees things or sees nobody there, is most likely one of them too.
+        let may = |m: &Monster| m.species.is_none() || undead(m) || m.is(&shapes);
+        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
+        let near = || self.foes_in(2).any(may);
+        let book = self.pack.find(|i| i.is(Kind::SPE_BOOK_OF_THE_DEAD, Bless::Blessed))?;
+        book.letter.filter(|_| climb::in_town(self) && shown && near())
+    }
+}
+
+/// Reads that book till none of them is hostile. A blow breaks off the reading, and the book stays what it is. For copies alone.
+pub async fn recite(c: &mut Game, read: &mut i64) -> Result<bool, Halt> {
+    const READS: usize = 6;
+    /// What is no vampire after all is no reason to read again at once.
+    const LASTS: i64 = 5;
+    let turn = c.state.hero.turn;
+    if turn < *read + LASTS {
+        return Ok(false);
+    }
+    for _ in 0..READS {
+        let Some(l) = c.state.recites() else { break };
+        c.keys(format!("r{l}")).await?;
+    }
+    *read = c.state.recites().map_or(0, |_| c.state.hero.turn);
+    Ok(c.state.hero.turn > turn)
+}
+
+/// The next move by which a copy calms the crowd about it in Orcus' town, if it holds what does that. Says whether it made one.
+pub async fn quiet(c: &mut Game, read: &mut i64) -> Result<bool, Halt> {
+    Ok(scribe::soothe(c).await? || recite(c, read).await?)
+}
+
+/// Has copies calm the crowd about it in Orcus' town, and sees how they fare for some turns beside others that only wait. Where its stairs up are not known
+/// no copy walks to them, and heroes stood by the stairs down till they were dead. Says whether the game did as one that calmed it.
+pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    const MOVES: usize = 4;
+    const STAYS: usize = 4;
+    /// The turns till it asks again.
+    const AGAIN: i64 = 5;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let town = shown && s.pack.relics().amulet && climb::in_town(s);
+    let blows = s.loud(true).is_some() && s.foes_in(2).count() > 1;
+    let holds = s.soothes_by().is_some() || s.recites().is_some() || blows;
+    if g.copy || !town || !holds || s.hero.turn < s.found.hushed {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a crowd calmed", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let (mut read, mut blown) = (0, 0);
+            for _ in 0..MOVES {
+                if i % 4 == 0 || !quiet(c, &mut read).await? && !scare(c, &mut blown).await? {
+                    break;
+                }
+            }
+            let steps = c.log().len();
+            for _ in 0..STAYS {
+                c.keys("ms").await?;
+            }
+            Ok(steps)
+        })
+    });
+    let judge = |t: &Tried<usize>| match t.out {
+        Ok(_) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - t.state.harm()),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    let calms = best.as_ref().is_some_and(|t| t.index % 4 > 0);
+    tracing::info!(calms, lives = best.is_some(), foes = %g.state.about(), hp = g.state.hero.hp, "copies calm a crowd");
+    if let Some(best) = best.filter(|_| calms) {
+        let mut log = best.log;
+        log.truncate(best.out.unwrap_or(0));
+        g.replay(log).await?;
+    }
+    g.state.found.hushed = g.state.hero.turn + AGAIN;
+    Ok(calms)
+}
+
+/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow. In Orcus' town a
+/// bugle does as well: no soldier is there to wake, and what else hears it near by flees as from a horn (`music.c` `awaken_soldiers`).
 pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
     /// One in 25 that flee stops at it each turn (`monmove.c` `m_move`), and others come.
     const LASTS: i64 = 8;
@@ -327,7 +437,8 @@ pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
         return Ok(false);
     }
     *blown = s.hero.turn;
-    blow(c, false).await
+    let wakes = climb::in_town(s);
+    blow(c, wakes).await
 }
 
 /// Zaps a ray of sleep, or else of death or cold, the way where most that are awake stand in line: priests have nothing against sleep but

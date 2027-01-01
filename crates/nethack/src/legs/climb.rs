@@ -414,8 +414,13 @@ pub fn spots_town(s: &mut State) {
     }
 }
 
+/// Whether that town is this level or may still be above, whether he lives or not.
+pub fn town_ahead(s: &State) -> bool {
+    s.ruleset.finds_gear && s.in_gehennom() && s.hero.place.level >= town(s).unwrap_or(TOWN)
+}
+
 /// Whether it stands in Orcus' town.
-fn in_town(s: &State) -> bool {
+pub fn in_town(s: &State) -> bool {
     s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
 }
 
@@ -626,6 +631,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// The same till a turn, for copies that are held against others of as many.
 pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt> {
     let (mut from, mut blown, mut changed, mut hops, mut dazed) = (g.state.depth(), 0, false, 0, false);
+    let mut read = 0;
     let begun = g.state.hero.turn;
     while g.state.hero.turn < end && (g.state.depth() >= from || aside(&g.state)) {
         // By stairs that nobody had taken.
@@ -658,6 +664,11 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         spots_town(&mut g.state);
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
+            continue;
+        }
+        // Beside his ghosts a hero lives for some turns, and three copies in four calm them first: the one that is played is the one that got further.
+        let calms = g.copy && !t.index.is_multiple_of(4) && g.state.pack.relics().amulet && in_town(&g.state);
+        if calms && !asked && flee::quiet(g, &mut read).await? {
             continue;
         }
         if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {
