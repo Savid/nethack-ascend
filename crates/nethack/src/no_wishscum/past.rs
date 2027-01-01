@@ -1411,6 +1411,21 @@ pub fn suits(depth: i16) -> Form {
     }
 }
 
+impl State {
+    /// The body that it asks for where its ring of polymorph changes it on one of the Planes. An air elemental can only engulf, and nothing that is huge
+    /// lets itself be engulfed (`mhitm.c` `engulf_target`): not another one, no vortex and no fog cloud. Nor can any of these do anything to it, and a
+    /// Tourist with all his HP stood among eight of them for two minutes. A black dragon is too big for them as well, flies, and its breath leaves
+    /// nothing of who stands in a line.
+    pub fn suited(&self) -> Form {
+        // A look begins with nothing but what the one before it came to: a dragon became an elemental again there, in the middle of the crowd.
+        let fights = self.hero.form == Some(Form::Dragon) && self.pressed(1);
+        match (self.hemmed || fights || self.course.shut > 0) && self.depth() == AIR {
+            true => Form::Dragon,
+            false => suits(self.depth()),
+        }
+    }
+}
+
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
@@ -1490,11 +1505,18 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !portal && Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
-    let (turn, at) = (g.state.hero.turn, g.state.hero.at);
+    let (turn, at, form, fell) = (
+        g.state.hero.turn,
+        g.state.hero.at,
+        g.state.hero.form,
+        g.state.kills.len(),
+    );
     let went = Box::pin(cross(g)).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
     let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
-    g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };
+    let fell = g.state.kills.len() > fell;
+    let air = g.state.ruleset.finds_gear && depth == AIR;
+    g.state.course.shut = g.state.course.shut_after(air, stood, (form, g.state.hero.form), fell);
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),

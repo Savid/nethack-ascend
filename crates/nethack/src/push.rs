@@ -334,6 +334,15 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     let keys = if wades { format!("m{}", dir.key()) } else { keys };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
+    // Elsewhere the game marks the square of who is not seen, and the next step at it is a blow. Air and Water keep no marks (`mkmaze.c` `movebubbles`).
+    let told = |m: &String| m.contains("something there you can't see");
+    let markless = ["air", "water"].iter().any(|p| g.state.at_special(p));
+    if markless && g.state.ruleset.finds_gear && g.state.hero.form != Some(Form::Air) && g.state.view.prompt.is_none() {
+        let blow = g.state.view.messages.iter().any(told) && !g.state.gazes(dir);
+        if blow {
+            return lunge(g, dir, 2).await;
+        }
+    }
     tried_door(g, place, next);
     let s = &g.state;
     // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
@@ -428,6 +437,12 @@ pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt>
         0
     };
     g.play(Request::Fight { direction, count, hp }).await
+}
+
+/// Blows in a direction where nobody is shown. A `fight` makes none there, as the reader refuses it, and a refused one leaves no trace: a copy asked for
+/// the same one again and again.
+pub async fn lunge(g: &mut Game, direction: Dir, count: usize) -> Result<(), Halt> {
+    g.keys(format!("F{}", direction.key()).repeat(count)).await
 }
 
 /// Takes steps, on through a trap, a portal or a cloud of gas, which the way crosses only where it must.
