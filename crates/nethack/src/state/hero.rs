@@ -181,6 +181,12 @@ impl Hero {
         let gone = Species::named(form.name()).is_some_and(|s| self.genocided.contains(&s));
         (!gone).then(|| form.name())
     }
+
+    /// Whether it can hold and wear nothing of silver: a vampire cannot, nor can whoever a werebeast has bitten, and a lich can (`mondata.c`
+    /// `hates_silver`).
+    pub fn shuns_silver(&self) -> bool {
+        self.lycanthrope || self.form == Some(Form::Vampire)
+    }
 }
 
 impl Form {
@@ -220,6 +226,11 @@ impl Form {
     /// Whether it wears all a man does.
     pub fn dresses(self) -> bool {
         matches!(self, Form::Lich | Form::Vampire | Form::Flayer)
+    }
+
+    /// Whether a ring comes off it again.
+    pub fn sheds_rings(self) -> bool {
+        !matches!(self, Form::Worm | Form::Air)
     }
 
     /// Whether it holds and uses things.
@@ -400,5 +411,10 @@ impl Hero {
     /// Whether it is off the ground, over water, lava and most traps.
     pub fn floats(&self) -> bool {
         self.is(Conditions(Conditions::LEVITATING.0 | Conditions::FLYING.0))
+    }
+
+    /// Whether it gets at the floor: what flies does, and what levitates does not (`engrave.c` `can_reach_floor`).
+    pub fn reaches_floor(&self) -> bool {
+        !self.is(Conditions::LEVITATING)
     }
 }

@@ -147,7 +147,7 @@ pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
             // A stuffed worm swallows nobody (`uhitm.c` `gulpum`): a Tourist fought him as a lich and died of that eight times. A new body's
             // stomach is but full.
             let s = &g.state;
-            if s.ruleset.finds_gear && s.hero.hunger == Hunger::Satiated && s.pack.charges(Kind::WAN_POLYMORPH) > 2 {
+            if s.ruleset.finds_gear && s.hero.hunger == Hunger::Satiated && s.remakes() > 2 {
                 shape::renew(g).await?;
             }
             // The last charge may go on him, and one on its paper brings more.
@@ -204,7 +204,14 @@ pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
             }
             looked?;
             go_up(g).await?;
-        } else if let Some(way) = level.and_then(|l| l.stairs.iter().copied().find(|w| w.to == Some(to))) {
+        } else if let Some(way) = level.and_then(|l| {
+            let any = || l.stairs.iter().copied().find(|w| w.to == Some(to));
+            if g.state.ruleset.finds_gear {
+                l.leading(to)
+            } else {
+                any()
+            }
+        }) {
             take_stairs(g, way.at, way.up).await?;
         } else {
             let next = if to.branch == Branch::Vlad { below } else { to };
@@ -424,7 +431,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<(bool, i64), Hal
         let unseen = him.is_none() && bitten && !s.foes_in(1).any(|m| m.species.is_some());
         let worm = s.hero.form == Some(Form::Worm);
         let comes = (woken || worm && beside.is_some()) && near || unseen;
-        if finds && foe == VLAD && i % 4 != 3 && comes && (worm || s.chooses() && s.shifter().is_some()) {
+        if finds && foe == VLAD && i % 4 != 3 && comes && (worm || s.chooses() && s.alters()) {
             // One that spent the charge for nothing is played only where no other lives.
             return if shape::swallow(g, foe, Kind::CANDELABRUM_OF_INVOCATION, false).await? {
                 Ok((true, blows))

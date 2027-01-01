@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::live::{search, shifted};
+use super::live::{reveal, search, shifted, shows};
 use super::{brawl, delve, flee, jump, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, ta
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Item, Sighting, State};
+use crate::state::{Bless, Form, Item, Prop, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -34,6 +34,13 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
+/// Turns after which it gives up one whom it does not find, for a save of before it looked for him. That is time for two rounds of his level and
+/// the two above it. A Caveman went about them for 14,000 turns, and from before he came there he had the Bell sooner.
+const GONE: i64 = 2000;
+/// Turns without a sight of him on his level after which it looks on the one above.
+const CLIMBS: i64 = 400;
+/// How many levels above his own it looks on.
+const ABOVE: u8 = 2;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -94,20 +101,45 @@ impl State {
 
     /// Whether it is on the nemesis's level and still has to get the Bell from him.
     pub(super) fn duels(&self) -> bool {
-        let last = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place);
-        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
         let fled = || self.fled_to() == Some(self.hero.place.level);
-        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal() || fled())
+        self.in_branch(Branch::Quest) && !self.homeward() && (self.is_last() || fled())
     }
 
     /// The level above his own that the nemesis went to when he was hurt. Nothing moves on a level that the hero is not on: a Caveman whose
-    /// dragon had gone up beside him looked for it on the last level for 9,000 turns.
+    /// dragon had gone up beside him looked for it on the last level for 9,000 turns. He also goes unseen: then it is where the hero looks next.
     fn fled_to(&self) -> Option<u8> {
         let last = self.dungeon.bottom(Branch::Quest)?.level;
-        let his = self.sighting(self.foe())?;
+        let his = self.sighting(self.foe());
+        let unseen = his.is_none_or(|h| self.legs.quest.climbed.is_some_and(|t| h.turn <= t));
+        if let Some(above) = self.legs.quest.above.filter(|_| unseen && self.bell_spot().is_none()) {
+            return Some(above);
+        }
+        let his = his?;
         let there = his.at.place.branch == Branch::Quest && his.at.place.level < last;
         let missed = self.legs.quest.missed.is_some_and(|t| his.turn <= t);
         (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
+    }
+
+    /// Whether it had looked for the nemesis in vain when it was kept, and since then has not seen him.
+    pub fn misses_him(&self) -> bool {
+        let quest = &self.legs.quest;
+        let seen = self.sighting(self.foe()).map(|h| h.turn);
+        let vain = quest.climbed.is_some_and(|t| seen.is_none_or(|seen| seen <= t));
+        self.in_branch(Branch::Quest) && !self.pack.holds(BELL) && self.bell_spot().is_none() && vain
+    }
+
+    /// Whether the nemesis does not come any more after it saw him, and its body would not see him if he did. Six of the thirteen make themselves
+    /// invisible (`mcastu.c`), and of the bodies that it chooses only a mind flayer sees that. Cavemen and Knights went about his level as an
+    /// arch-lich for 7,000 to 18,000 turns, while something cast spells at them.
+    pub(super) fn veiled(&self) -> bool {
+        let who = self.foe();
+        let seen = self.sees(who, u8::MAX) || self.hero.form == Some(Form::Flayer) || self.has(Prop::SeeInvisible);
+        let late = |s: &Sighting| s.at.place.branch == Branch::Quest && self.hero.turn > s.turn + COMES;
+        self.duels()
+            && self.bell_spot().is_none()
+            && !seen
+            && self.body() == Form::Flayer
+            && self.sighting(who).is_some_and(late)
     }
 
     /// The body that it fights in here. A human in the flayer's eats the brains of his own kind, which costs 2 to 5 Luck in each turn of it
@@ -242,8 +274,26 @@ impl State {
     fn fares_on(&self, deepest: u8, base: i64) -> i64 {
         // The nemesis is as good as beaten once he is another.
         const CHANGED: i64 = 1500;
-        let changed = !self.homeward() && self.foe() != self.hero.role.info().nemesis;
-        self.stage(deepest, base) - self.ails() + if changed { CHANGED } else { 0 }
+        let foe = self.foe();
+        let changed = match () {
+            () if self.homeward() || foe == self.hero.role.info().nemesis => 0,
+            () if eludes(foe) => -CHANGED,
+            () => CHANGED,
+        };
+        self.stage(deepest, base) - self.ails() + changed
+    }
+
+    /// Whether it still has to come by the Bell where that may be out of its reach for good: its nemesis is another, or fell and it hasn't got it.
+    pub fn may_miss_bell(&self) -> bool {
+        let gone = self.bell_spot().is_some() || self.foe() != self.hero.role.info().nemesis;
+        self.ruleset.finds_gear && !self.homeward() && !self.reached.contains(&Goal::Bell) && gone
+    }
+
+    /// Whether it has met its nemesis and still has to come by the Bell. Once he fell he roams no more: whoever dies by the Bell that lies there may have
+    /// it yet, and would have to slay him again.
+    pub fn hunts_bell(&self) -> bool {
+        let met = self.sighting(self.hero.role.info().nemesis).is_some() && self.bell_spot().is_none();
+        self.ruleset.finds_gear && met && !self.homeward() && !self.reached.contains(&Goal::Bell)
     }
 
     fn stage(&self, deepest: u8, base: i64) -> i64 {
@@ -332,7 +382,7 @@ impl State {
     /// stood on one at full health for 15,000 turns, and starved.
     pub fn marooned(&self) -> bool {
         let leaves = || {
-            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.shifter().is_some();
+            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.alters();
             ring || self.pack.holds(Kind::SCR_TELEPORTATION) || self.pack.holds(Kind::POT_LEVITATION)
         };
         let Some(level) = self
@@ -396,12 +446,74 @@ impl State {
         !self.pack.holds(BELL) && self.bell_spot().is_some_and(under)
     }
 
-    /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
-    /// walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first till it starved.
-    fn blinks(&self) -> Option<String> {
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
-        let l = self.pack.find(wand)?.letter?;
-        self.parted(self.heads_for()?).then(|| format!("z{l}."))
+    /// The keys that put it down elsewhere on its level, where no known way leads on, or a crowd stands before a long one. The stairs of the Wizard's
+    /// third level lie within five walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first
+    /// till it starved. A Priest walked among the dead of his third level for 100 seconds, with four scrolls in his pack.
+    pub fn blinks(&self) -> Option<String> {
+        /// The charges that are for the climb, where no way is shut and it cannot say where to.
+        const CLIMB: u32 = 4;
+        let to = self.heads_for()?;
+        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
+        let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        let letter = |i: &Item| i.letter;
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let wand = self.pack.find(wand).filter(|_| hands).and_then(letter);
+        let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let held = self.pack.sum(scroll);
+        // What its leaps to the Book and the ritual take it keeps, unless one zap makes another of its paper.
+        let spare = sees && (held > self.leaps_due() || held > 0 && self.affords());
+        let scroll = self
+            .pack
+            .find(scroll)
+            .filter(|_| spare && self.crosses())
+            .and_then(letter);
+        if self.holds_fast() || wand.or(scroll).is_none() {
+            return None;
+        }
+        let shut = self.parted(to);
+        if !shut && !(self.crosses() && self.thronged(to)) {
+            return None;
+        }
+        let sure = self.has(Prop::TeleportControl) && !self.hero.is(Conditions::ASTRAY);
+        let zaps = shut || sure || self.pack.charges(Kind::WAN_TELEPORTATION) > CLIMB;
+        let zap = wand.filter(|_| zaps).map(|l| format!("z{l}."));
+        zap.or_else(|| scroll.map(|l| format!("r{l}")))
+    }
+
+    /// Whether nobody teleports on this level of the Quest: `noteleport` stands in each `*-strt.lua`, and of the last levels in the Rogue's and the
+    /// Samurai's.
+    fn holds_fast(&self) -> bool {
+        let bars = matches!(self.hero.role, Role::Rogue | Role::Samurai) && self.is_last();
+        self.hero.place.level == 1 || bars || self.barred.contains(&self.hero.place)
+    }
+
+    /// Whether this is the nemesis's own level.
+    fn is_last(&self) -> bool {
+        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
+        self.dungeon.bottom(Branch::Quest) == Some(self.hero.place) || goal()
+    }
+
+    /// Whether it is on one of the two levels that it cannot dig past: the third, whose floor is hard, and the nemesis's.
+    fn crosses(&self) -> bool {
+        const HARD: u8 = 3;
+        self.in_branch(Branch::Quest) && (self.hero.place.level == HARD || self.is_last())
+    }
+
+    /// Whether a crowd stands about it, and the stairs that it is after are far.
+    fn thronged(&self, to: Square) -> bool {
+        const CROWD: usize = 3;
+        const FAR: u32 = 10;
+        let stairs = matches!(self.aim(), Some(Aim::Down(_) | Aim::Up(_)));
+        let near = || {
+            let way = Way {
+                secrets: true,
+                ..self.way(&[])
+            };
+            self.level()
+                .and_then(|l| Reach::of(l, self.hero.at, to, &way))
+                .is_some_and(|cost| cost <= FAR)
+        };
+        stairs && self.foes_in(3).filter(|m| m.hostile()).count() >= CROWD && !near()
     }
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
@@ -412,6 +524,11 @@ impl State {
             ..self.way(&[])
         };
         self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_none())
+    }
+
+    /// Whether hidden doors that no map tells of part it from what it is after in the Quest.
+    pub(super) fn walled_off(&self) -> bool {
+        self.in_branch(Branch::Quest) && self.heads_for().is_some_and(|to| self.parted(to))
     }
 
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
@@ -466,7 +583,7 @@ impl State {
         // The Healer's portal lies on an island, and only one that flies comes back to it (`Hea-strt.lua`).
         let last = u32::from(self.hero.role == Role::Healer && self.hero.place.level > 1);
         let kept = if self.homeward() { last } else { kept };
-        self.homeward() && last == 0 || self.pack.charges(Kind::WAN_POLYMORPH) > kept
+        self.homeward() && last == 0 || self.remakes() > kept
     }
 
     /// Whether no zap changes its nemesis: a dragon of all colours resists magic, and some carry an artifact that does it for them (`artilist.h`),
@@ -547,6 +664,8 @@ impl State {
         90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - bodies + hurt + self.risk()
             - 40 * self.kills.len() as i64
             + if ill { 600 } else { 0 }
+            // An arch-lich sinks for some turns, and few got out: the line went on as such a copy three times beside the pool where Master Kaen fell.
+            + if self.in_lava() { 3000 } else { 0 }
             + if asked { 3000 } else { 0 }
     }
 
@@ -586,11 +705,16 @@ impl State {
     }
 }
 
+/// Whether a shape of the nemesis is one to look for all over the Quest: what teleports, and the liches, which leave a fight that goes badly by the stairs.
+/// Nalzok was made into one, and a Priest hunted him for 243 s and through 14 lives.
+pub fn eludes(foe: Species) -> bool {
+    foe.is("M1_TPORT") || foe.info().class == "LICH"
+}
+
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
 /// that floats him over, or a body that flies.
 pub fn walks(s: &State) -> bool {
-    !s.quits()
-        && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some() && s.chooses())
+    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.alters() && s.chooses())
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long. Of 16 heroes that were let in without
@@ -629,55 +753,76 @@ impl Role {
             Role::Samurai | Role::Priest | Role::Ranger | Role::Barbarian | Role::Healer
         )
     }
+
+    /// Whether that relic keeps magic off whoever carries it, wears it or has it in hand (`artilist.h`): the spell of the liches and of Orcus, too, that
+    /// eats armor away (`mcastu.c` `mcast_destroy_armor`).
+    fn warded(self) -> bool {
+        matches!(
+            self,
+            Role::Archeologist | Role::Caveman | Role::Knight | Role::Monk | Role::Tourist | Role::Wizard
+        )
+    }
 }
 
 /// Takes the relic of its own Quest along once it has the Bell. The nemesis takes it up as he sees it, so it lies where he fell. It knows its own
-/// hero, whatever his side, and burns only one whom his god is angry with (`artifact.c` `touch_artifact`), so copies touch it first. Says
-/// whether it has it.
+/// hero, whatever his side, and burns only one whom his god is angry with (`artifact.c` `touch_artifact`), so copies touch it first. The copy that
+/// got the Bell has mostly walked on from there: of 24 heroes whose relic keeps magic off 13 left without it, and never tried. Says whether it has it.
 async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
-    const TRIES: u8 = 3;
+    /// Sets of copies each time, and how many times: what none of them brings is left behind.
+    const SETS: usize = 2;
+    const TRIES: u8 = 2;
+    const EACH: Duration = Duration::from_secs(2);
     const NEAR: u32 = 12;
     let s = &g.state;
     let role = s.hero.role;
     let relic = role.info().relic;
-    let fell = s.fell(role.info().nemesis).filter(|at| at.place == s.hero.place);
+    let fell = s.fell(role.info().nemesis).or_else(|| s.bell_spot());
     let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
-    let has = s.pack.items.iter().any(|i| i.name.contains(relic));
+    let has = s.pack.all().any(|i| i.name.contains(relic));
     let due = shown && role.values_relic() && s.pack.holds(BELL) && !has && s.found.touched < TRIES && !g.copy;
-    let Some((at, level)) = fell.filter(|_| due).map(|f| f.at).zip(s.level()) else {
+    let here = fell.filter(|at| due && at.place == s.hero.place).map(|f| f.at);
+    let Some((at, level)) = here.zip(s.level()) else {
         return Ok(false);
     };
-    if Reach::new(level, s.hero.at, &s.way(&[]))
-        .cost(at)
-        .is_none_or(|n| n > NEAR)
-    {
+    let near = || {
+        let cost = Reach::new(level, s.hero.at, &s.way(&[])).cost(at);
+        cost.is_some_and(|n| n <= NEAR)
+    };
+    if !role.warded() && !near() {
         return Ok(false);
     }
     g.state.found.touched += 1;
-    let set = g.copies(COPIES, "the relic of its Quest", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            if c.state.hero.at != at {
-                walk_until(c, at, "the relic of its Quest", |_| false).await?;
-            }
-            pick_up(c, &[relic]).await?;
-            // It asks before it takes up what weighs a little more.
-            c.answer("Continue?", "y").await?;
-            Ok(c.state.view.messages.iter().any(|m| m.contains("blasted by")))
-        })
-    });
+    let from = g.state.clone();
     let mut burns = false;
-    let judge = |t: &Tried<bool>| {
+    let mut judge = |t: &Tried<bool>| {
         burns |= matches!(t.out, Ok(true));
         let has = t.state.pack.items.iter().any(|i| i.name.contains(relic));
         match t.out {
-            Ok(false) if has && !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            Ok(false) if has && !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - t.state.robbed_of(&from) / 10),
             _ => Verdict::Never,
         }
     };
-    let best = set.best(judge).await;
+    let (turn, mut best) = (g.state.hero.turn, None);
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "the relic of its Quest", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                if c.state.hero.at != at {
+                    walk_until(c, at, "the relic of its Quest", |_| false).await?;
+                }
+                pick_up(c, &[relic]).await?;
+                // It asks before it takes up what weighs a little more.
+                c.answer("Continue?", "y").await?;
+                Ok(c.state.view.messages.iter().any(|m| m.contains("blasted by")))
+            })
+        });
+        best = set.within(EACH).best(&mut judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
     if burns {
         g.state.found.touched = TRIES;
     }
@@ -685,7 +830,7 @@ async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
     if let Some(best) = best {
         g.replay(best.log).await?;
     }
-    tracing::info!(relic, took, burns, said = ?g.state.view.messages, text = %g.state.progress().summary, "the relic of its Quest");
+    tracing::info!(relic, took, burns, turns = g.state.hero.turn - turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "the relic of its Quest");
     Ok(took)
 }
 
@@ -719,6 +864,9 @@ async fn portal(g: &mut Game) -> Result<bool, Halt> {
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
+    if !g.copy && loot::reshoe(g).await? {
+        return Ok(());
+    }
     if keepsake(g).await? || portal(g).await? || jump::home_by_orb(g).await? {
         return Ok(());
     }
@@ -740,11 +888,81 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return went;
     }
+    // What it neither wears nor needs stays on this side of a gap that its pack does not go through. Else each of its copies has to lay that down
+    // for itself, a turn a thing, at every fourth step with nobody beside it.
+    let free = g.state.view.prompt.is_none() && !g.state.view.engulfed && !g.state.pressed(1);
+    if free && g.state.pack.weight() > SLIM && g.state.squeezes() {
+        let (turn, weight, suit) = (
+            g.state.hero.turn,
+            g.state.pack.weight(),
+            g.state.pack.armor(Slot::Suit).is_some(),
+        );
+        let went = loot::slim(g, SLIM).await;
+        if suit && g.state.pack.armor(Slot::Suit).is_none() {
+            g.state.sheds_armor();
+        }
+        tracing::info!(?went, from = weight, to = g.state.pack.weight(), text = %g.state.progress().summary, "it lays down what keeps it from a gap");
+        if !matches!(went, Err(Halt::Refused(_))) {
+            went?;
+        }
+        if g.state.hero.turn > turn {
+            return Ok(());
+        }
+        // A cursed suit stays on, and is most of what it weighs. A xorn's body bursts that, and goes through the rock itself: a Caveman stood between two
+        // boulders for 188 s, his pick-axe kept from his hand by a cursed club.
+        let mailed = g.state.pack.armor(Slot::Suit).is_some() && g.state.pack.weight() > SLIM;
+        if mailed && g.state.chooses() {
+            // It gets nowhere with that on, whatever the last leg gained ([`State::bares`]).
+            g.state.found.slow = g.state.found.slow.max(2);
+        }
+        if mailed && g.state.chooses() && shape::turn(g, Form::Xorn).await? {
+            tracing::info!(weight = g.state.pack.weight(), text = %g.state.progress().summary, "out of the suit that keeps it from a gap");
+            return Ok(());
+        }
+    }
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
-        g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        let seen = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        g.state.legs.quest.missed = seen;
+        // A Caveman's dragon stood two levels above his own, and four times it turned back on the one between.
+        let last = g.state.dungeon.bottom(Branch::Quest).map_or(0, |p| p.level);
+        let first = place.level > 2 && place.level + ABOVE > last;
+        // One that it saw since it went up, and here, went on up.
+        let fled = place.level > 1 && seen > g.state.legs.quest.climbed;
+        g.state.legs.quest.above = (first || fled).then(|| place.level - 1);
+        if g.state.legs.quest.above.is_some() {
+            g.state.legs.quest.climbed = Some(g.state.hero.turn);
+        }
         g.state.found.slow = 0;
         return Ok(());
+    }
+    // No way leads up from here.
+    let vain = g.state.found.slow >= SLOW;
+    if matches!(aim, Aim::Up(_) | Aim::Look(true)) && g.state.legs.quest.above.is_some() && vain {
+        g.state.legs.quest.above = None;
+        g.state.found.slow = 0;
+        return Ok(());
+    }
+    let since = |s: &State| {
+        let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest);
+        his.map(|h| h.turn).max(s.legs.quest.unveiled)
+    };
+    if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
+        if g.state.sighting(g.state.foe()).map(|s| s.turn) == since(&g.state) {
+            g.state.legs.quest.unveiled = Some(g.state.hero.turn);
+        }
+        return Ok(());
+    }
+    if aim == Aim::Nemesis(None) {
+        let turn = g.state.hero.turn;
+        let seen = g.state.sighting(g.state.foe()).map(|h| h.turn);
+        let from = g.state.legs.quest.sought.filter(|t| seen <= Some(*t)).unwrap_or(turn);
+        g.state.legs.quest.sought = Some(from);
+        if turn > from + GONE {
+            tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
+            g.state.hunts(BELL);
+            return Err(lose(g, BELL));
+        }
     }
     // What he became is weak, and falls to whatever strikes it in the dark. A Samurai looked for a gray ooze for 8,000 turns, whose glob he had
     // walked over: the Bell lies about where it was last seen, or an earlier save has him.
@@ -759,6 +977,18 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.legs.felled(foe, at);
         g.state.found.slow = 0;
         return Ok(());
+    }
+    // Of eight that were found after a long hunt seven stood on a level above their own, two of them on the second.
+    if aim == Aim::Nemesis(None) && g.state.dungeon.bottom(Branch::Quest) == Some(place) {
+        let turn = g.state.hero.turn;
+        let from = since(&g.state).max(g.state.legs.quest.climbed);
+        if g.state.found.slow >= SLOW || from.is_some_and(|t| turn > t + CLIMBS) {
+            tracing::info!(his = ?g.state.sighting(foe), text = %g.state.progress().summary, "it looks for the nemesis on the level above");
+            g.state.legs.quest.above = Some(place.level - 1);
+            g.state.legs.quest.climbed = Some(turn);
+            g.state.found.slow = 0;
+            return Ok(());
+        }
     }
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
@@ -797,7 +1027,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         && calm
         && let Some(l) = g.state.jumper()
     {
-        g.keys(format!(r"r{l}")).await?;
+        // With teleport control it asks to what level, and counts from the Quest's first. No answer means nowhere: nine of nine such scrolls went
+        // for nothing.
+        jump::read(g, l, Some(i16::from(place.level) + 1)).await?;
         tracing::info!(from = place.level, to = g.state.hero.place.level, said = ?g.state.view.messages, "a jump in the Quest");
         g.state.found.slow = 0;
         if g.state.hero.place != place {
@@ -832,6 +1064,16 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         let known = g.state.mapped();
         let searched = search(g).await;
         if g.state.mapped() > known {
+            g.state.found.slow = 0;
+        }
+        return searched;
+    }
+    // Nor do its copies keep in mind where they searched for a hidden door before the stairs that it knows of. One such search, and then they
+    // go on as before.
+    if g.state.found.slow == 2 && !g.state.pressed(3) && g.state.walled_off() {
+        g.state.found.slow = SLOW;
+        let searched = search(g).await;
+        if !g.state.walled_off() {
             g.state.found.slow = 0;
         }
         return searched;
@@ -889,7 +1131,11 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         // One that is through in good health is not bettered by much.
         let left =
             t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held || t.state.is_out();
-        let sound = steps == t.log.len() && t.state.ails() <= ails + 60 && !t.state.hero.below(READY);
+        let sound = steps == t.log.len()
+            && t.state.ails() <= ails + 60
+            && !t.state.hero.below(READY)
+            && t.state.forfeits(&from) == 0
+            && t.state.leaps_lost(&from) == 0;
         if left && sound {
             Verdict::Take
         } else {
@@ -901,6 +1147,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(?aim, text = %g.state.progress().summary, foes = %g.state.about(), "no copy came further in the Quest");
         if g.state.pressed(2) {
             return brawl::out(g).await;
+        }
+        if g.state.legs.quest.above.is_some() {
+            g.state.found.slow = (g.state.found.slow + 1).min(SLOW);
         }
         g.play(Request::search(10)).await?;
         return search(g).await;
@@ -1018,7 +1267,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
         let worse = s.ails() + lost(&from, s);
         let foe = s.foe().info();
         match t.out {
-            Ok(true) if t.died() || s.sunk() => Verdict::Never,
+            Ok(true) if t.died() || s.sunk() || s.killed(him).is_none() && eludes(s.foe()) => Verdict::Never,
             Ok(true) if s.killed(him).is_some() => Verdict::Worth(5000 - worse),
             // A Barbarian let his mail burst to swallow him, where a zap made a newt of him, and did not come home without it.
             Ok(true) => Verdict::Worth(5000 - worse - 150 * i64::from(foe.level) - 10 * i64::from(foe.hit)),
@@ -1048,6 +1297,11 @@ struct Mark {
 
 /// What a copy has lost of its gear counts against it. Its armor class and Luck are counted by themselves.
 fn lost(from: &State, now: &State) -> i64 {
+    /// A scroll of charging. In 11 of 710 sets the hero went on as a copy that had lost some there, up to seven at once, and nothing told of it.
+    /// One of teleportation counts as much: it is a leap, and takes a scroll of charging to make anew.
+    const SCROLL: i64 = 150;
+    /// And one of any kind it needs that is wet: a zap makes one kind again of all of them. A Healer went under in most legs of his Quest.
+    const WET: i64 = 50;
     let harms = harms_between(from, now);
     let costs = harms.iter().map(|h| match h {
         Harm::Lost(k) if k.class() == Class::Armor => 200,
@@ -1059,6 +1313,9 @@ fn lost(from: &State, now: &State) -> i64 {
     });
     // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
     costs.sum::<i64>()
+        + brawl::SHOES * i64::from(now.barefoot(from))
+        + SCROLL * (now.forfeits(from) + now.leaps_lost(from))
+        + WET * (i64::from(now.soaked(from)) - now.leaps_lost(from)).max(0)
         + (now.hero.turn - from.hero.turn) / 20
         + 8 * i64::from((from.hero.hp_max - now.hero.hp_max).max(0))
 }
@@ -1116,6 +1373,15 @@ async fn pursue(
         match stepped {
             Ok(Left::Nothing) => {}
             Ok(left) => return Ok(left),
+            // The wand shows all that is hidden within eight squares in sight, where a turn's search finds one door in seven beside it.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if i.is_multiple_of(3)
+                    && n.is_multiple_of(2)
+                    && c.state.walled_off()
+                    && c.state.pack.find(shows).is_some() =>
+            {
+                reveal(c).await?;
+            }
             // It may lead on where nobody has looked yet.
             Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
                 Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
@@ -1146,6 +1412,24 @@ struct Mind {
     waits: u8,
     /// It has tried to swallow the nemesis.
     gaped: bool,
+    /// It has teleported out of a crowd.
+    blinked: bool,
+}
+
+/// Says where it teleports to, if it is asked: onto what it is after on this level. A Wizard with the ring of teleport control on spent seven charges on
+/// himself before the walls about the stairs, as nothing here gave an answer, and without one nobody goes anywhere (`teleport.c` `scrolltele`). Says
+/// whether it was asked.
+pub async fn lands(c: &mut Game) -> Result<bool, Halt> {
+    let asked = |p: &str| p.contains(jump::WHERE);
+    if !c.state.view.prompt.as_deref().is_some_and(asked) {
+        return Ok(false);
+    }
+    let Some(to) = c.state.heads_for() else {
+        return Ok(false);
+    };
+    let cursor = c.state.hero.at.cursor_to(to);
+    c.answer(jump::WHERE, format!("@{cursor}.")).await?;
+    Ok(true)
 }
 
 async fn step(
@@ -1157,6 +1441,9 @@ async fn step(
     mind: &mut Mind,
 ) -> Result<Left, Halt> {
     let none = Ok(Left::Nothing);
+    if lands(c).await? {
+        return none;
+    }
     if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
         c.keys(r"\e").await?;
         return none;
@@ -1167,6 +1454,18 @@ async fn step(
     }
     let who = c.state.foe();
     let near = c.state.sees(who, 9);
+    // Before all else: a Priest turned the undead at each step, and never came to what follows.
+    if i % 2 == 1
+        && !near
+        && !mind.blinked
+        && let Some(keys) = c.state.blinks()
+    {
+        // Behind four walls one leap is seldom enough, and in a crowd another lands in the next.
+        mind.blinked = c.state.heads_for().is_some_and(|to| !c.state.parted(to));
+        c.keys(keys).await?;
+        lands(c).await?;
+        return none;
+    }
     let many = if near { 1 } else { 3 + i / 3 % 2 };
     if (lulls || near)
         && let Some((l, dir, n)) = c.state.lulls(mind.lulled.is_some_and(|t| c.state.hero.turn < t + 40))
@@ -1229,13 +1528,6 @@ async fn step(
         if shape::swallow(c, who, BELL, i % 4 != 1).await? {
             return none;
         }
-    }
-    if i % 4 == 3
-        && !near
-        && let Some(keys) = c.state.blinks()
-    {
-        c.keys(keys).await?;
-        return none;
     }
     // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {

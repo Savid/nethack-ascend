@@ -178,20 +178,70 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && KINDS.contains(&self.kind)
     }
 
+    /// Whether it is a Quest's artifact that keeps magic off and is light enough to go up with (`artilist.h`): one in its owner's pack, the Eyes and the
+    /// Eye worn, and the Sceptre in hand. With the Orb of Detection, which weighs 150, no tengu climbs a stair.
+    pub fn wards(&self) -> bool {
+        const RELICS: [&str; 5] = [
+            "Magic Mirror of Merlin",
+            "Platinum Yendorian Express Card",
+            "Eyes of the Overworld",
+            "Eye of the Aethiopica",
+            "Sceptre of Might",
+        ];
+        self.artifact == Some(Artifact::Quest) && RELICS.iter().any(|r| self.name.contains(r))
+    }
+
     /// Whether it is the Master Key of Thievery, which gives whoever carries it the say where he teleports to.
     fn steers(&self) -> bool {
         self.artifact == Some(Artifact::Quest) && self.kind == Kind::SKELETON_KEY
     }
 
-    fn stops_magic(&self) -> bool {
+    /// Whether it keeps magic from whoever carries it.
+    pub fn stops_magic(&self) -> bool {
         // The Orb of Detection does, and the Orb of Fate does not.
         let orb = || self.kind == Kind::CRYSTAL_BALL && self.name.contains("Detection");
         self.guards() && (matches!(self.kind, Kind::MIRROR | Kind::CREDIT_CARD) || orb())
     }
 
+    /// Whether it is a wand of speed monster with a charge left, which makes its hero very fast for 50 to 74 turns (`zap.c` `zapyourself`).
+    pub fn quickens(&self) -> bool {
+        self.kind == Kind::WAN_SPEED_MONSTER && self.spe > 0
+    }
+
     /// Whether it is on the hero and gives what it gives.
     pub fn on(&self) -> bool {
         self.worn.has(Worn::ON)
+    }
+
+    /// Whether a blow with it is one with iron (`objects.h`): not with what is of wood, bone, silver or leather, nor with what is meant to be thrown or
+    /// shot (`uhitm.c` `hmon_hitmon_splitmon`).
+    pub fn iron(&self) -> bool {
+        const OTHERS: [&str; 15] = [
+            "boomerang",
+            "worm tooth",
+            "crysknife",
+            "club",
+            "rubber hose",
+            "quarterstaff",
+            "bullwhip",
+            "bow",
+            "yumi",
+            "sling",
+            "arrow",
+            "crossbow bolt",
+            "dart",
+            "shuriken",
+            "ya",
+        ];
+        let name = self.kind.info().name;
+        let other =
+            ["elven ", "silver "].iter().any(|w| name.starts_with(w)) || OTHERS.iter().any(|w| name.ends_with(w));
+        self.kind.digs() || self.kind.class() == Class::Weapon && !other
+    }
+
+    /// Whether it is the ring that is of silver in this game: what a ring is made of goes with its look (`o_init.c` `shuffle`).
+    pub fn silver_ring(&self) -> bool {
+        self.kind.class() == Class::Ring && self.look == "silver"
     }
 
     /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
@@ -209,15 +259,49 @@ impl Item {
 
     /// What it takes off AC as it is.
     pub fn ac(&self) -> i32 {
+        let worn_away = i32::from(self.eroded).min(self.base_ac());
+        self.ac_new() - worn_away
+    }
+
+    /// The same, were it not rusted, burnt or rotted.
+    pub fn ac_new(&self) -> i32 {
+        if self.likely().info().class != Class::Armor {
+            return 0;
+        }
+        self.base_ac() + i32::from(self.spe)
+    }
+
+    /// Whether it is armor that keeps magic off whoever wears it.
+    pub fn shields_magic(&self) -> bool {
+        self.kind.class() == Class::Armor && self.kind.gives(Prop::MagicResistance)
+    }
+
+    /// What it would be good for as new, and more than any points for what keeps magic off: a Wizard whose cloak did that lost it for a mithril-coat, and
+    /// nothing told him that he was robbed.
+    pub fn dear(&self) -> i32 {
+        const MAGIC: i32 = 10;
+        self.ac_new() + if self.shields_magic() { MAGIC } else { 0 }
+    }
+
+    /// What one of its kind takes off, with no enchantment.
+    fn base_ac(&self) -> i32 {
         let info = self.likely().info();
         if info.class != Class::Armor {
             return 0;
         }
         // The looks of cloaks change places each game, and all but one of them takes off 1.
         let untold = self.kind.is_unknown() && self.likely().shuffled();
-        let base = if untold { 1 } else { i32::from(info.ac) };
-        let worn_away = i32::from(self.eroded).min(base);
-        base + i32::from(self.spe) - worn_away
+        if untold { 1 } else { i32::from(info.ac) }
+    }
+
+    /// What the kinds that may look like this weigh, the middle one of them: all horns weigh the same, and of four pairs of gloves three do. A Caveman
+    /// with a horn and a pair of gloves that counted for nothing took himself for 596, and at 625 went through no gap.
+    fn weighs_like(&self) -> u32 {
+        let class = self.kind.class();
+        let alike = Kind::all().filter(|k| k.class() == class && k.may_look(&self.look));
+        let mut weights: Vec<u16> = alike.map(|k| k.info().weight).collect();
+        weights.sort_unstable();
+        weights.get(weights.len() / 2).copied().map_or(0, u32::from)
     }
 
     pub fn weight(&self) -> u32 {
@@ -231,6 +315,7 @@ impl Item {
             Class::Wand if self.kind.is_unknown() => 7,
             Class::Scroll if self.kind.is_unknown() => 5,
             Class::Ring if self.kind.is_unknown() => 3,
+            Class::Tool | Class::Armor if self.kind.is_unknown() => self.weighs_like(),
             _ => u32::from(self.kind.info().weight),
         };
         let held: u32 = self.contents.iter().map(Item::weight).sum();

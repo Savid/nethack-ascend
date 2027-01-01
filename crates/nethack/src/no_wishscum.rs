@@ -1,6 +1,6 @@
 //! The rules of no-wishscum: a hero that finds its gear. It plays in copies and goes back to saves as in any%, but no copy tries
 //! for a wish or picks among versions of a new level ([`fishes`](crate::guard::fishes)). The game itself comes to each level first,
-//! and copies are made of it there.
+//! and copies are made of it there. From the ritual on copies may come first ([`leads`](crate::guard::leads)).
 //!
 //! All that is its own stands here: its goals, how good a game stands, and what it does.
 
@@ -10,15 +10,18 @@ pub mod delve;
 pub mod flee;
 pub mod ink;
 pub mod jump;
+pub mod lake;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod proof;
 pub mod quest;
 pub mod ready;
 pub mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod sortie;
+pub mod stroll;
 pub mod tower;
 pub mod trap;
 pub mod trek;
@@ -27,12 +30,15 @@ pub mod wand;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
+use crate::legs::climb;
+use crate::legs::stock;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
@@ -108,6 +114,9 @@ pub struct Notes {
     /// The depths it has looked over in vain, by what it looked for.
     #[serde(default)]
     pub vain: BTreeMap<String, Vec<i16>>,
+    /// What it looked for in vain on all levels that may have it: no map rules one of them out from then on.
+    #[serde(default)]
+    pub missed: Vec<String>,
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
@@ -123,6 +132,12 @@ pub struct Notes {
     /// The squares that copies stood on as they looked for the vibrating one, and the level.
     #[serde(skip)]
     pub trodden: Option<(Place, BTreeSet<u16>)>,
+    /// The squares that a cursed scroll of gold detection marked, of which one is the vibrating one, and the level.
+    #[serde(default)]
+    pub marked: Option<(Place, Vec<Square>)>,
+    /// The plane on which its copies last read a scroll of gold detection that may be cursed.
+    #[serde(default)]
+    pub doubted: Option<Place>,
     /// When no copy last leapt.
     #[serde(skip)]
     pub unleapt: Option<i64>,
@@ -138,6 +153,15 @@ pub struct Notes {
     /// How often it sat on Vlad's throne.
     #[serde(default)]
     pub sits: u8,
+    /// The wands of wishing it came to hold that are not the Castle's.
+    #[serde(default)]
+    pub strays: Vec<u32>,
+    /// The last turn on which it put out the candles in its pack.
+    #[serde(default)]
+    pub snuffed: i64,
+    /// The turn that throne sprayed it with grease: its rings and what it wields slip from its hands for up to 200 turns.
+    #[serde(default)]
+    pub greased: Option<i64>,
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
@@ -162,7 +186,7 @@ pub struct Notes {
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
-    /// How many tools it could spare when no copy could make an instrument of them.
+    /// How many tools it could spare when no copy could make what it needs of them.
     #[serde(default)]
     pub tuned: usize,
     /// The levels where no officer that its copies called had a bugle.
@@ -197,15 +221,18 @@ pub struct Notes {
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,
+    /// The level that a leap by a scroll did not take it from, though it had the say. It walks from there.
+    #[serde(default)]
+    pub unled: Option<Place>,
+    /// Whether the body it is in has no hands to zap with, as the game told it.
+    #[serde(default)]
+    pub paws: bool,
     /// The turn its rules last began on, and how often in a row.
     #[serde(skip)]
     pub still: (i64, u8),
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
-    /// Its wand of polymorph blew up in every copy that charged it: from the eighth charge on each does (`read.c` `recharge`).
-    #[serde(default)]
-    pub sated: bool,
     /// How often it stepped into water to wash its scrolls blank.
     #[serde(default)]
     pub soaks: u8,
@@ -215,9 +242,51 @@ pub struct Notes {
     /// Those that it tried to make a wand of teleportation of.
     #[serde(default)]
     pub wings: u8,
+    /// The level with a shop whose keeper it owes more than it has and can sell him.
+    #[serde(default)]
+    pub debt: Option<Place>,
+    /// The harps and flutes that sounded as those without magic do.
+    #[serde(default)]
+    pub toneless: BTreeSet<u32>,
+    /// The level that it climbs over with the Amulet, and the turn it came there.
+    #[serde(default)]
+    pub came: Option<(Place, i64)>,
+    /// The turn it last looked in the game's journal for Medusa's end.
+    #[serde(skip)]
+    pub looked_up: Option<i64>,
+    /// The level on which it looks for the stairs up through rock, and the middles of its parts that it stood by since they last all came round.
+    #[serde(default)]
+    pub combed: Option<(Place, Vec<Square>)>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// Whether it went on by itself last, and not by a look of its copies, on that level.
+    #[serde(default)]
+    pub walks: bool,
+    /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
+    #[serde(skip)]
+    pub foiled: Option<trek::Moment>,
+    /// The turn, the HP and the papers with which no copy made a map of its own.
+    #[serde(skip)]
+    pub untraced: Option<(i64, i32, String)>,
+    /// The level on which it does not know the vibrating square, and how often its copies looked for that in vain.
+    #[serde(skip)]
+    pub unfelt: Option<(Place, u8)>,
+    /// The level, its floor within reach and how often its copies looked over that for the Quest's portal in vain.
+    #[serde(skip)]
+    pub paced: Option<(Place, usize, u8)>,
+    /// The turn till which it kills whom it can kill with ease as it comes, as no copy came to the end of the last such fight.
+    #[serde(skip)]
+    pub spoiled: i64,
+    /// The turn and the square on which the best that copies did last took no turn.
+    #[serde(skip)]
+    pub froze: Option<(i64, Square)>,
+    /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
+    #[serde(default)]
+    pub town: Option<u8>,
+    /// It drank its last cursed potion of gain level below that town, as nothing else led on ([`State::rises_on`]).
+    #[serde(default)]
+    pub drunk: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
@@ -227,9 +296,77 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
+    #[serde(skip)]
+    pub slips: bool,
+    #[serde(default)]
+    pub rooted: bool,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
+    /// How often it became something else by a ring of polymorph that copies wore: a win tells of it.
+    #[serde(default)]
+    pub molts: u32,
+    /// When no copy that wore it was changed.
+    #[serde(skip)]
+    pub stiff: i64,
+    /// The level on which it stood before no way on, where a charge gets it the next body if the ring does not.
+    #[serde(default)]
+    pub penned: Option<Place>,
+    /// When no copy came through that read a scroll of charging.
+    #[serde(skip)]
+    pub unfilled: Option<i64>,
+    /// The turn till which it puts nothing on with the Amulet, as no copy was better for it. A new body tries at once: with 4 HP of her own none of a
+    /// Valkyrie's copies came back with her helm, and the arch-lich that she was a turn later left it there.
+    #[serde(skip)]
+    pub undressed: i64,
+    /// Its zaps at old scrolls for its way to the Quest and back down.
+    #[serde(default)]
+    pub hauled: u8,
+    /// Its zaps at idle wands.
+    #[serde(default)]
+    pub rearmed: u8,
+    /// How often copies zapped its cloak for the one that keeps magic off.
+    #[serde(default)]
+    pub coats: u8,
+    /// How often copies zapped a magic piece of its armor for speed boots.
+    #[serde(default)]
+    pub cobbled: u8,
+    /// The level at which copies no longer grew by becoming a new man, and the turn.
+    #[serde(default)]
+    pub settled: Option<(u8, i64)>,
+    /// When it last left another body to rest in its own.
+    #[serde(skip)]
+    pub bared: Option<i64>,
+    /// How often no copy made one of a spare ring, and where that was last.
+    #[serde(default)]
+    pub minted: u8,
+    #[serde(default)]
+    pub mint: Option<Place>,
+    /// That it did not come off this copy again.
+    #[serde(skip)]
+    pub stuck: bool,
+    /// That it changed this copy.
+    #[serde(skip)]
+    pub asked: bool,
+    /// The turns that this copy wears that ring for.
+    #[serde(skip)]
+    pub waits: u8,
+    /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
+    #[serde(default)]
+    pub blinks: u32,
+    /// How often it did so in the Sanctum, by its own will.
+    #[serde(default)]
+    pub crossed: u32,
+    /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
+    #[serde(default)]
+    pub strayed: u32,
+    /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
+    #[serde(default)]
+    pub led: u32,
+    /// The levels whose stairs it knew only from a line before it, as it began again from a save: a win tells of them.
+    #[serde(default)]
+    pub recalled: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
@@ -241,9 +378,9 @@ pub struct Notes {
     pub veiled: bool,
     #[serde(default)]
     pub dull: BTreeSet<u32>,
-    /// It has zapped itself with a wand of speed monster.
+    /// The turn that the speed out of its wand of speed monster lasts to at least.
     #[serde(default)]
-    pub fast: bool,
+    pub hasted: i64,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
@@ -268,10 +405,43 @@ pub struct Notes {
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,
+    /// How often it laid its paper down on its way to the Castle, to make scrolls of enchant armor of it.
+    #[serde(default)]
+    pub plated: u8,
+    /// How often it made a scroll that confuses to have its armor proof, or no copy had any of it so.
+    #[serde(default)]
+    pub tempers: u8,
+    /// Whether the scroll that confuses which it holds is for that, and not for a leap.
+    #[serde(default)]
+    pub dazing: bool,
+    /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
+    #[serde(default)]
+    pub unread: i64,
+    /// The turn it got Excalibur from a fountain that copies had dipped its sword into: a win tells of it.
+    #[serde(default)]
+    pub lady: Option<i64>,
+    /// The fountains that it cannot come to, or where no copy got that.
+    #[serde(default)]
+    pub waters: Vec<(Place, Square)>,
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
-    /// The scrolls of teleportation that copies read in the Valley, and that left them there.
+    /// The gloves or boots that it put on last.
+    #[serde(default)]
+    pub donned: Option<u32>,
+    /// Where a body with no hands dropped the light armor that it had on, and what that was.
+    #[serde(default)]
+    pub shed: Option<(Place, Square, Vec<String>)>,
+    /// How often no copy of it with the Amulet put its light armor on, and more than that once all of it was on.
+    #[serde(default)]
+    pub clad: u8,
+    /// How often no copy came back with any of that.
+    #[serde(default)]
+    pub sought: u8,
+    /// The helmets that did a copy harm.
+    #[serde(default)]
+    pub hats: BTreeSet<u32>,
+    /// The things that are not cursed, as copies found: scrolls of teleportation that left them in the Valley, and weapons that let go of their hands.
     #[serde(default)]
     pub plain: BTreeSet<u32>,
     /// It reads a cursed one now without a say in where that takes it, as copies did.
@@ -298,6 +468,12 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Where it laid down what weighed on it before the Castle, till it has the wand.
+    #[serde(default)]
+    pub cache: Option<Spot>,
+    /// The weight of its pack as nothing it could lay down there made it any quicker.
+    #[serde(skip)]
+    pub leaden: u32,
     /// Where it dropped what it had no room for.
     #[serde(skip)]
     pub dropped: BTreeSet<u16>,
@@ -416,7 +592,7 @@ impl State {
 
     /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
     pub fn recharges(&self) -> bool {
-        self.grants() && !self.found.charged && self.found.wished && self.charges()
+        self.grants() && !self.found.charged && self.found.wished && self.fills_wands()
     }
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
@@ -458,9 +634,37 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
     Decision::Play(Move::Forage)
 }
 
+/// Whether a question or a menu hides the game from a hero with the Amulet, but for one that grants a wish.
+pub fn hides(s: &State) -> bool {
+    let holds = s.ruleset.finds_gear && s.pack.relics().amulet;
+    holds && (s.view.prompt.is_some() || s.view.status.is_none()) && !stock::asked(s)
+}
+
+/// Answers what hides the game, and no more: what comes next it finds out in copies. It fought on by itself till six tenths of its HP were left, which
+/// ended the line: 20 of a Caveman's 69 lives on Air, 12 of them once a genetic engineer had asked him what to become.
+pub async fn shows(g: &mut Game) -> Result<(), Halt> {
+    if shape::asked(g).await? {
+        return Ok(());
+    }
+    g.keys(r"\e").await
+}
+
 /// Whether it holds the wand out of the Castle's chest.
 pub fn has_wand(s: &State) -> bool {
     s.granter().is_some()
+}
+
+/// What its cursed potions of gain level count for in [`rank`], a level each.
+///
+/// Below Orcus' town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
+/// through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an earlier save of
+/// the same climb had it.
+/// One that drank it where nothing else led on would only do so again: a Ranger was moved back to the save that held hers from every level that she
+/// came to by it, for 426 s.
+pub fn lifts(s: &State) -> i64 {
+    let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    let strands = s.ruleset.finds_gear && held == 0 && climb::beneath_orcus(s) && !s.found.drunk;
+    10 * i64::from(held.min(4)) - 100 * i64::from(strands)
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
@@ -468,8 +672,15 @@ pub fn rank(s: &State) -> Vec<i64> {
         // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
         // in a game, and each life began from before that.
         let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
-        let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
-        let up = 10 * i64::from(60 - s.depth()) + 30 * i64::from(slew) + 10 * lifts;
+        // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
+        // the one by the wrong stairs, and it passed for a level nearer to the end.
+        let level = i16::from(s.hero.place.level);
+        let depth = match s.hero.place.branch {
+            Branch::Sokoban => s.depth() + 2 * (5 - level),
+            Branch::Vlad => s.depth() + 2 * (4 - level),
+            _ => s.depth(),
+        };
+        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + lifts(s);
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
@@ -478,15 +689,22 @@ pub fn rank(s: &State) -> Vec<i64> {
 
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
+    if s.declines() {
+        return None;
+    }
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
+    const COAT: Wish = Wish::blessed(Kind::CLOAK_OF_MAGIC_RESISTANCE);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
+    // Another body every hundred turns or so for no charge, and sooner to copies that wear it.
+    const SPIN: Wish = Wish::blessed(Kind::RIN_POLYMORPH);
     // Asked for three it is granted three half the time, asked for two it is two times in three, and else one.
     const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    const BOOTS: Wish = Wish::armor(Kind::SPEED_BOOTS);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
     // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
@@ -495,6 +713,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    // The last one waits for no zap.
+    let boots = s.wants_boots() || last && s.unshod();
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
@@ -506,8 +726,20 @@ pub fn wish(s: &State) -> Option<Wish> {
         {
             RISES
         }
+        // Below 0 Luck all that is asked for blessed or uncursed comes cursed (`objnam.c` `readobjnam`): that takes charges out of a wand, and a
+        // wand of polymorph, the ring and these scrolls do what they are for all the same.
+        _ if s.luck() < 0 => match () {
+            _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+            _ if s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+            _ if s.strands() && !s.bears_up() => JUMPS,
+            _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+            _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+            _ => JUMPS,
+        },
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
+        // Of 251 hours that heroes climbed 154 went by with no charge and nothing to make one of.
+        _ if s.invoked() && s.lacks_spin() => SPIN,
         // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
         _ if s.invoked() && (s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH)) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
@@ -515,6 +747,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        _ if s.enthroned() && s.lacks_spin() => SPIN,
         // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
         _ if s.enthroned()
             && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
@@ -537,7 +770,7 @@ pub fn wish(s: &State) -> Option<Wish> {
             CONTROL
         }
         // A zap at its old and blank scrolls makes the charges, for one wish more.
-        _ if !s.found.charged && !last && !s.charges() => match () {
+        _ if !s.found.charged && !last && !s.fills_wands() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
             _ if writes => PEN,
             _ => CHARGES,
@@ -555,15 +788,24 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 15 of 40 without. Of those that held some at
+        // the Castle 35 of 40 took the Amulet, and 324 of 507 without. They come before the ring that gives bodies for no charge, and before all that no
+        // count has shown to help: a marker, holes, more leaps than the first, mail that the first xorn bursts.
+        _ if boots => BOOTS,
         // It writes a map, what else takes it over the mazes, and the minotaurs' end.
         _ if writes => PEN,
+        // Bodies for the whole way down and up again are worth more than eight holes.
+        _ if s.lacks_spin() => SPIN,
         // Eight mazes lie before Vlad's Tower.
         _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
-        _ if !s.has(Prop::MagicResistance) => ARMOR,
+        _ if !s.has(Prop::MagicResistance) && !s.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE) => {
+            // Eight Monks of 86 carried that mail and had it on in no save.
+            if s.martial() { COAT } else { ARMOR }
+        }
         _ if !s.candled() => CANDLES,
         _ => LIFE,
     })
@@ -572,8 +814,13 @@ pub fn wish(s: &State) -> Option<Wish> {
 /// The turns a hero waits that was refused with nobody near.
 const WAIT: u16 = 10;
 
-/// Plays on from where the hero stands.
-pub async fn play(g: &mut Game) -> Result<(), Halt> {
+/// Plays on from where the hero stands. It is on the heap, and made only for a hero that plays so: as a part of every move of any ruleset it took more
+/// than the 2 MB that a thread has for its stack, in a build for tests.
+pub fn play(g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+    Box::pin(forage(g))
+}
+
+async fn forage(g: &mut Game) -> Result<(), Halt> {
     if flee::guarded(&g.state) {
         return g.keys(r"Croesus\r").await;
     }

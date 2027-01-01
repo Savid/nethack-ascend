@@ -4,6 +4,7 @@
 //! hold the Amulet is the one the game plays, which draws a good arrival with no rule for what one is.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
@@ -16,7 +17,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::{apart, shifted};
-use crate::no_wishscum::{flee, scribe, shape};
+use crate::no_wishscum::{flee, jump as leap, loot, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -87,7 +88,9 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
         g.keys(r"\e\e").await?;
     }
     if let Some(artifact) = letter(&g.state, |i| {
-        i.artifact == Some(Artifact::Quest) && i.worn.0 == 0 && !g.state.guards(i)
+        // In the bag it keeps no magic off.
+        let wards = g.state.ruleset.finds_gear && i.wards();
+        i.artifact == Some(Artifact::Quest) && i.worn.0 == 0 && !g.state.guards(i) && !wards
     }) {
         put_away(g, artifact).await?;
     }
@@ -104,6 +107,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
 
 /// How far the altar is from the hall, over the temple's wall.
 const WALL: u8 = 5;
+/// How far from the altar the half of it begins.
+const ACROSS: u8 = 24;
 /// The most wands a copy zaps on its way.
 const ZAPS: usize = 6;
 
@@ -204,7 +209,7 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             dealt = (dealt + blows(&g.state)).max(0);
             continue;
         }
-        let bare = g.state.hero.form.is_none() && g.state.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        let bare = g.state.hero.form.is_none() && g.state.remakes() > 1;
         let again = bare && g.copy && g.state.ruleset.finds_gear && t.index % 4 < 3;
         if again && shape::turn(g, Form::Lich).await? {
             continue;
@@ -217,6 +222,29 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             }
         }
         if care(g, LOW).await? {
+            continue;
+        }
+        // The graveyard between the two halves is full to its walls, and no way on foot leads round it. A xorn's goes through the rock and by its
+        // far door.
+        let s = &g.state;
+        let digs = g.copy && below && s.ruleset.finds_gear && t.index % 4 < 2 && !s.legs.sanctum.entered;
+        let spare = s.hero.form == Some(Form::Lich) && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        // Its some 40 HP are worn through before it is across, and its own under them are a blow or two: many died so with six charges left.
+        let off = to.dist(s.hero.at);
+        let worn = g.copy
+            && below
+            && s.ruleset.finds_gear
+            && s.burrows()
+            && s.pack.charges(Kind::WAN_POLYMORPH) > 1
+            && s.hero.below([80, 65, 50, 35][t.index / 4 % 4]);
+        // In the open it is an arch-lich, with three times the HP, but for the last steps, which lead through the temple's wall.
+        let open = !matches!(s.underfoot(), Terrain::Rock | Terrain::Unseen | Terrain::Wall) && off > WALL + 2;
+        let body = if open && t.index % 8 < 4 {
+            Form::Lich
+        } else {
+            Form::Xorn
+        };
+        if digs && spare && off > ACROSS && shape::turn(g, Form::Xorn).await? || worn && shape::remake(g, body).await? {
             continue;
         }
         if g.copy && t.index % 4 < 3 && g.state.ruleset.finds_gear && scribe::soothe(g).await? {
@@ -241,6 +269,10 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             dressed = true;
             unseen(g).await?;
             rings(g, &[Kind::RIN_CONFLICT, Kind::RIN_FREE_ACTION]).await?;
+            continue;
+        }
+        // The high priest is dead, and the Amulet alone would come along.
+        if g.copy && g.state.ruleset.finds_gear && lies(&g.state).is_some() && shape::regain(g).await? {
             continue;
         }
         if g.state.hero.at == to {
@@ -410,7 +442,7 @@ async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
     let s = &g.state;
     let gone = s.hero.form.is_none();
     let worn = s.hero.form == Some(Form::Xorn) && s.hero.below(if i.is_multiple_of(2) { 50 } else { 30 });
-    let able = s.shifter().is_some() && !s.view.engulfed;
+    let able = s.alters() && !s.view.engulfed;
     if !able || !gone && !worn {
         return Ok(false);
     }
@@ -471,9 +503,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         match t.out {
             Ok(true) if s.pack.relics().amulet || stock::asked(s) => Verdict::Take,
             // Whoever came in with no charge left died there in its own body, by the insects.
-            Ok(true) if !t.died() => {
-                Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(3)))
-            }
+            Ok(true) if !t.died() => Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.remakes().min(3))),
             _ => Verdict::Never,
         }
     };
@@ -559,9 +589,231 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
+/// Teleports to the high priest's temple, or with the Amulet to the stairs up and up them, as an arch-lich ([`leap::land`]). Says whether it did.
+pub async fn blink(g: &mut Game) -> Result<bool, Halt> {
+    /// The steps from the stairs that it walks.
+    const NEAR: u8 = 6;
+    let s = &g.state;
+    let below = s.ruleset.finds_gear && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    if !below {
+        return Ok(false);
+    }
+    if s.pack.relics().amulet {
+        let up = s.level().and_then(Level::up);
+        return match up {
+            Some(up) => leap::land(g, up, move |s| s.hero.at.dist(up) <= NEAR, true).await,
+            None => Ok(false),
+        };
+    }
+    match target(s) {
+        Some(to) if !inside(s) => leap::land(g, to, inside, false).await,
+        _ => Ok(false),
+    }
+}
+
+/// The squares of the high priest's temple along its walls, where it stands in there and knows of no door. That is a hidden one, in any of the four
+/// walls (`sanctum.lua`).
+fn shut_in(s: &State) -> Option<Vec<Square>> {
+    /// Its floor is seven squares by four.
+    const FLOOR: usize = 28;
+    let level = s.level()?;
+    let by_altar = level.places("altar").iter().any(|a| a.dist(s.hero.at) <= FAR);
+    let reach = Reach::new(level, s.hero.at, &s.way(&[]));
+    let inside: Vec<Square> = (level.squares(Terrain::Floor))
+        .filter(|q| *q == s.hero.at || reach.cost(*q).is_some())
+        .collect();
+    let by = |q: &Square, is: fn(Terrain) -> bool| q.around().any(|(_, o)| is(level.terrain(o)));
+    let door = inside.iter().any(|q| by(q, |t| matches!(t, Terrain::Door(_))));
+    let shut = by_altar && !door && !inside.is_empty() && inside.len() <= FLOOR;
+    shut.then(|| inside.into_iter().filter(|q| by(q, |t| t == Terrain::Wall)).collect())
+}
+
+/// How far from its altar the temple reaches.
+const FAR: u8 = 4;
+
+/// Finds the temple's hidden door from inside, for one with the Amulet that has no body to go through the wall in: by a wand or the Bell, which show
+/// all that is near, or else by copies that search along the walls. A Ranger looked for the stairs up in there for 240 s. Says whether it did something.
+pub async fn unshut(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 36;
+    /// One search in seven finds what is beside it.
+    const ROUNDS: usize = 5;
+    const TURNS: u16 = 10;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !s.ruleset.finds_gear || s.burrows() || s.alters() {
+        return Ok(false);
+    }
+    let Some(walls) = shut_in(s).filter(|w| !w.is_empty()) else {
+        return Ok(false);
+    };
+    if opens(g, None).await? {
+        tracing::info!(found = shut_in(&g.state).is_none(), said = ?g.state.view.messages, "a look for the temple's door");
+        return Ok(true);
+    }
+    let set = g.copies(COPIES, "the temple's door", move |i, c| {
+        // Neighbours in the list see much the same wall.
+        let to = walls[i * 5 % walls.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.at != to {
+                walk(c, to, "the temple's wall").await?;
+            }
+            for _ in 0..ROUNDS {
+                if shut_in(&c.state).is_none() {
+                    return Ok(true);
+                }
+                c.play(Request::search(TURNS)).await?;
+            }
+            Ok(shut_in(&c.state).is_none())
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && t.state.pack.relics().amulet => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(5)).best(judge).await;
+    tracing::info!(found = best.is_some(), text = %g.state.progress().summary, "a search for the temple's door");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
+/// Has the Amulet from the stairs above, by copies that go down first, each to a Sanctum of its own ([`leads`](crate::guard::leads)), and see it
+/// through: teleport to the temple as an arch-lich, or get there on foot, and take it off the high priest. All or nothing, so the hero stands above
+/// till one of them did. Says whether it did.
+pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 6;
+    const COPIES: usize = 64;
+    /// How often a copy teleports, as long as what it does so by lasts.
+    const BLINKS: usize = 6;
+    /// The zaps of an empty wand.
+    const WRINGS: usize = 24;
+    let s = &g.state;
+    let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
+    // The level that it has been on is made no more.
+    let new = s
+        .dungeon
+        .bottom(Branch::Gehennom)
+        .is_some_and(|p| s.dungeon.level(p).is_none());
+    if g.copy || !s.ruleset.finds_gear || !s.invoked() || s.pack.relics().amulet || !above || !new {
+        return Ok(false);
+    }
+    let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Step>>| {
+        let s = &t.state;
+        let lifts = matches!(t.out, Ok(Some(_))) || s.pack.relics().amulet || stock::asked(s);
+        let off = target(s).map_or(u8::MAX, |to| to.dist(s.hero.at));
+        let end = match &t.out {
+            _ if t.died() => "died",
+            _ if lifts => "lifts",
+            Ok(_) => "stands",
+            Err(halt) => &format!("{halt:?}").chars().take(50).collect::<String>(),
+        };
+        let jumps = s.found.crossed + s.found.strayed;
+        let end = format!(
+            "{end} jumps {} in {} {}",
+            jumps.min(3),
+            s.legs.sanctum.entered,
+            if off < 5 {
+                "near"
+            } else if off < 27 {
+                "half"
+            } else {
+                "far"
+            }
+        );
+        *fates.entry(end).or_default() += 1;
+        if t.died() || !lifts {
+            return Verdict::Never;
+        }
+        // What light armor it leaves on the floor there nobody fetches.
+        let light = shape::PIECE * loot::light(s);
+        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light)
+    };
+    let mut best = None;
+    let (began, mut sets) = (g.clock.now(), 0);
+    // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
+    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
+    for n in 0..if jumps { 2 * SETS } else { SETS } {
+        sets += 1;
+        let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let holds = c.state.pack.holds(Kind::WAN_TELEPORTATION) || c.state.pack.holds(Kind::SCR_TELEPORTATION);
+                let rich = c.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
+                if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
+                    shape::turn(c, Form::Lich).await?;
+                }
+                // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
+                if c.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+                    rings(c, &[Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL]).await?;
+                }
+                enter(c, false).await?;
+                // An empty wand has a last charge one time in 121, and each copy has some turns before the crowd at the stairs is too much.
+                let (mut blinks, mut wrung) = (0, 0);
+                while let Some(to) = target(&c.state).filter(|_| !inside(&c.state)) {
+                    let to = landing(&c.state, to, i + blinks);
+                    if blinks < BLINKS && leap::blink(c, to).await? {
+                        blinks += 1;
+                        continue;
+                    }
+                    blinks = BLINKS;
+                    let Some(wand) = leap::dregs(&c.state).filter(|_| wrung < WRINGS && i % 8 < 7) else {
+                        break;
+                    };
+                    wrung += 1;
+                    if leap::wrest(c, wand, to).await? {
+                        break;
+                    }
+                }
+                // Once for the high priest's death, and once more for what he leaves.
+                for _ in 0..2 {
+                    let mut t = Trail::of(c, i);
+                    match to_amulet(c, &mut t).await {
+                        // A scroll read in a daze stops it as well: a Knight's copy came to a new level that way, was taken to have the Amulet, and he
+                        // read himself out of Gehennom by it, with nothing left to come back by.
+                        Err(Halt::Refused(Refusal::Fishes)) if c.lifts => return Ok(c.brink.take()),
+                        went => went?,
+                    }
+                }
+                Ok(None)
+            })
+        });
+        if set.better(&mut best, &mut judge).await || best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        let mut log = best.log;
+        log.extend(best.out.ok().flatten());
+        g.replay(log).await?;
+    }
+    let took = g.clock.now().saturating_sub(began);
+    tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    Ok(went)
+}
+
+/// Where the `n`th jump to a square goes that somebody is likely to stand on: beside it. The level is made with a devil on the altar itself, and whoever
+/// says a square that is taken lands anywhere (`sanctum.lua`, `teleport.c` `scrolltele`). Of heroes with a ring of teleport control one copy in thirty
+/// came into the temple by its first jump, as many as without it, and one in three by a third, when the devil had gone.
+pub fn landing(s: &State, to: Square, n: usize) -> Square {
+    let level = s.level();
+    let free = |q: &Square| {
+        let shut = level.is_some_and(|l| matches!(l.terrain(*q), Terrain::Wall | Terrain::Rock));
+        !shut && s.monster_at(*q).is_none()
+    };
+    if lies(s) == Some(to) && free(&to) {
+        return to;
+    }
+    let beside: Vec<Square> = to.around().map(|(_, q)| q).filter(free).collect();
+    beside.get(n % beside.len().max(1)).copied().unwrap_or(to)
+}
+
 /// Whether it is in his temple, or by the wall of it.
 pub fn inside(s: &State) -> bool {
-    const FAR: u8 = 4;
     s.legs.sanctum.entered && target(s).is_some_and(|to| to.dist(s.hero.at) <= FAR)
 }
 
@@ -589,7 +841,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 } else {
                     0
                 };
-                Verdict::Worth(i64::from(s.hero.hp) + hands + has)
+                Verdict::Worth(i64::from(s.hero.hp) + hands + has + shape::PIECE * loot::light(s))
             }
             _ => Verdict::Never,
         }
@@ -603,7 +855,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 let mut t = Trail::of(c, i);
                 match to_amulet(c, &mut t).await {
                     // It lifts the Amulet, which is the game's own to do: sets of copies in which a hundred did so were taken for lost.
-                    Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => Ok(c.brink.take()),
+                    Err(Halt::Refused(Refusal::Fishes)) if c.lifts => Ok(c.brink.take()),
                     went => went.map(|()| None),
                 }
             })

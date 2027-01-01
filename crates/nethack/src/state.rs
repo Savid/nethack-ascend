@@ -124,6 +124,8 @@ enum Use {
     /// A unicorn horn.
     Cure,
     Drop,
+    /// What a scroll of charging goes to.
+    Charge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +357,15 @@ impl State {
             self.wished = (!words.is_empty()).then(|| Wished::new(&words, self.luck()));
             return;
         }
+        let charges = |p: &str| p.contains("want to charge");
+        if self.ruleset.finds_gear && self.view.prompt.as_deref().is_some_and(charges) {
+            let to = keys::decode(&step.keys).first().and_then(|l| self.pack.letter(*l));
+            self.used.extend(to.map(|i| Used {
+                id: i.id,
+                how: Use::Charge,
+            }));
+            return;
+        }
         for c in keys::commands(self, &step.keys) {
             let Command::Use {
                 verb,
@@ -366,7 +377,7 @@ impl State {
             };
             let Some(i) = self.pack.letter(l) else { continue };
             if let Some(Aim::At(dir)) = aim
-                && (i.kind.digs() || i.kind == Kind::WAN_DIGGING)
+                && (i.kind.picks() || i.kind == Kind::WAN_DIGGING)
             {
                 self.digs = self.hero.at.step(dir, 1);
             }
@@ -396,7 +407,7 @@ impl State {
                 Use::Zap if self.found.counted.contains(&(u.id, refills, true)) => 0,
                 Use::Zap => 1,
                 Use::Apply => 0,
-                Use::Lift { .. } | Use::Cure | Use::Drop => continue,
+                Use::Lift { .. } | Use::Cure | Use::Drop | Use::Charge => continue,
             };
             self.pack.learn(|i| {
                 if i.id == u.id {
@@ -404,6 +415,11 @@ impl State {
                 }
             });
         }
+    }
+
+    /// The wand that the last step zapped.
+    pub fn zapped(&self) -> Option<u32> {
+        self.used.iter().find(|u| matches!(u.how, Use::Zap)).map(|u| u.id)
     }
 
     /// What was used last was empty.
@@ -440,16 +456,6 @@ impl State {
         self.hero.favor.pass(turn, amulet, self.fated());
     }
 
-    /// Whether the game shows her the level around her and waits with a cursor there, or did in its last step.
-    pub fn browses(&self) -> bool {
-        self.view.prompt.is_none()
-            && self
-                .view
-                .messages
-                .iter()
-                .any(|m| m.contains("You sense your surroundings"))
-    }
-
     /// The gold a demon lord asks for, or all there is where his words were missed. It is always a part of what the hero
     /// carries (`minion.c` `demon_talk`).
     pub fn demanded(&self) -> Option<u32> {
@@ -478,6 +484,15 @@ impl State {
             }
     }
 
+    /// The turns till its bad Luck goes back a point, where nothing that it carries holds that: a cursed or plain artifact of its Quest, or a gray
+    /// stone that may be a luckstone.
+    pub fn luck_mends(&self) -> Option<i64> {
+        let gray = |i: &&Item| i.name.contains("gray stone") || i.name.contains("luckstone");
+        let held = self.fated().is_some_and(|b| b != Bless::Blessed) || self.pack.items.iter().any(|i| gray(&i));
+        let amulet = self.pack.relics().amulet;
+        self.hero.favor.mends(amulet).filter(|_| !held)
+    }
+
     /// Takes in a new pack, and which of what the line keeps is no longer in it.
     fn repack(&mut self, items: Vec<Thing>) {
         let here = self.spot();
@@ -490,6 +505,9 @@ impl State {
         // The Amulet and its imitations look the same, but the game says when the hero takes the one.
         let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
         let old = std::mem::replace(&mut self.pack, new);
+        let wore = |i: &Item| old.items.iter().any(|o| o.id == i.id && o.on());
+        let dons = |i: &Item| i.on() && matches!(i.slot(), Some(Slot::Gloves | Slot::Boots)) && !wore(i);
+        self.found.donned = self.pack.find(dons).map(|i| i.id).or(self.found.donned);
         self.learn_looks();
         let gone = |i: &Item| self.pack.all().all(|n| n.id != i.id);
         self.laid.retain(|(_, i)| gone(i));
@@ -510,6 +528,10 @@ impl State {
         self.dropped.retain(|(_, d)| back.all().all(|i| i.id != d.id));
         self.taken.retain(|(_, t)| back.all().all(|i| i.id != t.id));
         self.legs.holders.retain(|h| !back.holds(h.relic));
+        // That hunt is over. One for what is stolen again begins anew.
+        if self.ruleset.finds_gear {
+            self.legs.hunt = self.legs.hunt.filter(|h| !back.holds(h.relic));
+        }
     }
 
     /// Takes in how the kinds look that the hero holds and knows: the next that looks so is one of them.
@@ -535,6 +557,8 @@ impl State {
         for said in Said::read(message) {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
+                Said::Lost(p) if self.ruleset.finds_gear => drop(self.hero.own.remove(&p)),
+                Said::Lost(_) => {}
                 Said::Djinni => self.wishes.djinn += 1,
                 // The square under the hero is not drawn, so that no look tells.
                 Said::PipesBroke => {
@@ -548,6 +572,8 @@ impl State {
                 }
                 Said::CursesLifted => self.uncursed(),
                 Said::Amiss => self.hero.cursed_turn = Some(turn),
+                Said::Fumbled if self.ruleset.finds_gear => self.fumbles(),
+                Said::Fumbled => {}
                 Said::Flickered => self.pack.learn(|i| {
                     if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
                         i.bless = Bless::Cursed;
@@ -583,9 +609,19 @@ impl State {
                     }
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
+                Said::Plain(what) => {
+                    let mut all = self.pack.items.iter().filter(|i| i.name.contains(what));
+                    // Of two nobody tells which it was.
+                    if let (Some(one), None) = (all.next(), all.next()) {
+                        self.found.toneless.insert(one.id);
+                    }
+                }
                 // A blessed scroll gives it 4 at the least.
                 Said::Recharged => {
-                    let wand = self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id);
+                    // Of several it is the one that was named: a Valkyrie with three filled one of them again and again, and each time another
+                    // was counted.
+                    let named = self.used.iter().find(|u| matches!(u.how, Use::Charge)).map(|u| u.id);
+                    let wand = named.or_else(|| self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id));
                     if let Some(id) = wand {
                         *self.found.refills.entry(id).or_default() += 1;
                     }
@@ -678,7 +714,10 @@ impl State {
                 }
                 // "She stole" it: the nymph beside the hero.
                 Said::Stole { what, by } => {
-                    let Some(by) = by.or_else(|| self.around.nymph(self.hero.at)) else {
+                    let Some(by) = by
+                        .or_else(|| self.around.nymph(self.hero.at))
+                        .or_else(|| self.unseen_thief(&what))
+                    else {
                         continue;
                     };
                     let at = self.spot();
@@ -724,6 +763,31 @@ impl State {
                 _ => {}
             }
         }
+    }
+
+    /// Knows by its stumbles what the gloves or the boots are that it wears, of two that it does not know those that it put on last. Where there is ice that may
+    /// be what it slips on. An Archeologist wore gauntlets of fumbling from the first box on Dlvl 2 for 600 s, and his pick-axe fell from his hands as he dug.
+    fn fumbles(&mut self) {
+        const KINDS: [Kind; 2] = [Kind::GAUNTLETS_OF_FUMBLING, Kind::FUMBLE_BOOTS];
+        let icy = self.level().is_some_and(|l| l.squares(Terrain::Ice).next().is_some());
+        let known = |i: &Item| i.on() && KINDS.contains(&i.kind);
+        if icy || self.pack.items.iter().any(known) {
+            return;
+        }
+        let may = |i: &Item| {
+            let hidden = i.on() && i.kind.is_unknown() && i.kind.class() == Class::Armor;
+            KINDS.into_iter().find(|k| hidden && k.may_look(&i.look))
+        };
+        let worn = self.pack.items.iter().filter_map(|i| Some((i.id, may(i)?)));
+        let Some((id, kind)) = worn.max_by_key(|(id, _)| Some(*id) == self.found.donned) else {
+            return;
+        };
+        self.pack.learn(|i| {
+            if i.id == id {
+                i.kind = kind;
+            }
+        });
+        self.learn_looks();
     }
 
     /// Whether the kill of a hostile one of a kind mends the hero's alignment.

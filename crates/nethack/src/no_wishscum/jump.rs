@@ -4,19 +4,22 @@
 //! Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game itself reads, and goes above hers
 //! three times in five.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::{climb, sanctum};
 use crate::machine::Step;
-use crate::moves::put_on;
+use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
+use crate::proto::Request;
 use crate::state::{Artifact, Bless, Form, Item, Prop, State};
 use crate::text::{Conditions, Load};
 
@@ -26,11 +29,20 @@ const SETS: usize = 3;
 const COPIES: usize = 64;
 /// The sets that look for a ring of teleport control: each has two of them, on the average.
 const STEERS: usize = 4;
+/// What a copy eats or drinks at the most to turn its head.
+const BITES: usize = 6;
 
 impl Item {
     /// Whether it is the Orb of Fate.
     pub(super) fn leaps(&self) -> bool {
         self.artifact == Some(Artifact::Quest) && self.name.contains("Orb of Fate")
+    }
+
+    /// Whether an arch-lich can teleport by it on the Astral Plane: a scroll that is not cursed, or a wand. An empty one has a last charge one
+    /// time in 121, and copies find it (`zap.c` `zappable`).
+    pub(super) fn blinks(&self) -> bool {
+        let scroll = self.kind == Kind::SCR_TELEPORTATION && !self.cursed();
+        scroll || self.kind == Kind::WAN_TELEPORTATION && self.spe >= 0
     }
 }
 
@@ -40,6 +52,47 @@ impl State {
     pub fn strands(&self) -> bool {
         let isle = || self.reached.contains(&Goal::Wand) && self.level().is_some_and(|l| l.isles());
         !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
+    }
+
+    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
+    /// 70 seconds on the average, and the 8 without in 493, or not at all. Without a body of its own choosing it may need it to come out of
+    /// Gehennom.
+    fn hoards_blink(&self) -> bool {
+        self.wants_blink() && (!self.in_gehennom() || self.morphs())
+    }
+
+    fn wants_blink(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
+    }
+
+    /// The scroll of teleportation that it can read for a hop on the way up, as its wand does: any but the last, which is for the Astral Plane. With the
+    /// Amulet none of them leaves the level any more, and two in three still take it across.
+    pub fn hopper(&self) -> Option<char> {
+        let hops = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !i.name.contains("unpaid");
+        let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let spare = self.ruleset.finds_gear && self.pack.relics().amulet && self.pack.sum(hops) > 1;
+        self.pack
+            .items
+            .iter()
+            .find(|i| hops(i))
+            .filter(|_| spare && sees)?
+            .letter
+    }
+
+    /// Whether what it has is that last one.
+    pub fn saves_blink(&self) -> bool {
+        self.hoards_blink() && self.pack.sum(Item::blinks) == 1
+    }
+
+    /// What it counts to have none left of those that it had at `from`, beside a fight's thousand for all its HP. An empty wand that is dust is a
+    /// loss too, and one that its last charge was zapped from is none.
+    pub fn blinks_lost(&self, from: &State) -> i64 {
+        let has = |s: &State| s.pack.sum(Item::blinks) > 0;
+        match from.wants_blink() && has(from) && !has(self) {
+            true if from.hoards_blink() => 1000,
+            true => 300,
+            false => 0,
+        }
     }
 
     pub fn jumper(&self) -> Option<char> {
@@ -56,12 +109,47 @@ impl State {
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }
 
+    /// Whether it has to take another body to leap: it has the pair and no scroll that is cursed, and is not dazed. A worm reads both as it is, and zaps
+    /// nothing: a Samurai who had swallowed the Wizard stood there with the pair and a ring of teleport control, and 47 sets of copies stayed.
+    fn wants_body(&self) -> bool {
+        let own = self.hero.form.is_none();
+        own && !self.hero.is(Conditions::CONFUSED) && self.obeyed().is_none() && self.pair().is_some()
+    }
+
     /// Whether it has forgotten the spell it began with, which it did 20,000 turns into the game (`spell.c`): to cast one that is confuses nine
     /// in ten who try, for no paper and no ink.
-    fn forgets(&self) -> bool {
+    pub fn forgets(&self) -> bool {
         const KEEN: i64 = 20_000;
         let caster = [Role::Wizard, Role::Priest, Role::Healer, Role::Monk].contains(&self.hero.role);
         caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)
+    }
+
+    /// What may turn its head on the way down from the Book, where it holds a scroll of teleportation and nothing else that does: potions that nobody
+    /// knows, and old food. That is rotten one time in seven and confuses one time in four then, and cursed food is always rotten (`eat.c`
+    /// `rottenfood`).
+    fn sours(&self) -> Vec<char> {
+        const KEEPS: [Kind; 5] = [
+            Kind::CORPSE,
+            Kind::TIN,
+            Kind::EGG,
+            Kind::LEMBAS_WAFER,
+            Kind::CRAM_RATION,
+        ];
+        let odd = |i: &Item| ["glob", "fortune cookie", "unpaid"].iter().any(|w| i.name.contains(w));
+        let brew = |i: &Item| i.kind.is_unknown() || i.kind == Kind::POT_CONFUSION || i.kind.info().name == "booze";
+        let may = |i: &&Item| match i.kind.class() {
+            Class::Potion => brew(i),
+            Class::Food => !KEEPS.contains(&i.kind) && !odd(i),
+            _ => false,
+        };
+        let due = self.pack.relics().book && !self.invoked() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        let all = self.pack.items.iter().filter(may).filter(|_| due);
+        all.filter_map(|i| i.letter).collect()
+    }
+
+    /// Whether that is all that it could leap by.
+    fn dazes_itself(&self) -> bool {
+        self.obeyed().is_none() && self.pair().is_none() && !self.forgets() && !self.sours().is_empty()
     }
 
     /// The Orb of Fate, a Valkyrie's own: invoked, it takes her to another level as a cursed scroll does, from any level, and is tired for a hundred
@@ -72,12 +160,17 @@ impl State {
     }
 
     /// How many leaps it holds: a scroll of teleportation that is cursed is one, and so is a plain one with one of confuse monster. The Orb is as
-    /// good as any number of them.
+    /// good as any number of them. Whoever forgot a spell leaps by a plain one alone: a Priest with four of them fought in the Valley for two minutes.
     pub fn leaps_held(&self) -> u32 {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
         let orb = self.pack.find(Item::leaps).map_or(0, |_| 2);
-        orb + cursed + plain.min(self.pack.count(Kind::SCR_CONFUSE_MONSTER))
+        let dazes = if self.forgets() {
+            plain
+        } else {
+            self.pack.count(Kind::SCR_CONFUSE_MONSTER)
+        };
+        orb + cursed + plain.min(dazes)
     }
 
     /// Whether it keeps the leap that it has for the way down from the Book, which goes past two floors that no pick opens and all the mazes
@@ -104,21 +197,23 @@ impl State {
         let shown =
             (hands || steers) && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let steers = steers || self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
-        let tengu = self.chooses() && self.shifter().is_some();
+        let tengu = self.chooses() && self.alters();
         let tengu = tengu || self.hero.form == Some(Form::Tengu) || steers || self.molds_control();
-        let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION) || !self.sours().is_empty();
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
         // With the Book it tries again some turns later: what shut the leap may have been a foe, and nothing else is worth as much there.
         const AGAIN: i64 = 20;
+        let again = if self.dazes_itself() { 5 * AGAIN } else { AGAIN };
         let lately = self
             .found
             .unleapt
-            .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + AGAIN);
+            .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + again);
         // Whoever is overtaxed invokes all the same.
+        let lighter = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
         let light = match self.pack.relics().book || self.orb().is_some() {
-            true => !lately,
-            false => self.found.heavy.is_none_or(|w| self.pack.weight() < w),
+            true => !lately && (lighter || steers || self.orb().is_some()),
+            false => lighter,
         };
         bound
             && light
@@ -155,20 +250,28 @@ impl State {
         self.carries_free() * 5 / 2 - 3
     }
 
+    /// What it can carry before it turns into a tengu to read: a suit and a cloak fall off so small a body, cursed ones too (`polyself.c`
+    /// `break_armor`). An Archeologist in cursed banded mail tried one leap 461 times in vain, for a third of her game.
+    fn leaps_under(&self) -> u32 {
+        let coats = [Slot::Suit, Slot::Cloak].into_iter().filter_map(|s| self.pack.armor(s));
+        self.reads_under() + coats.map(Item::weight).sum::<u32>()
+    }
+
     /// The most that it can carry as a tengu and go up a stair.
     pub fn climbs_under(&self) -> u32 {
         self.carries_free() * 3 / 2
     }
 
-    /// What a tengu carries at no cost.
+    /// What a tengu carries at no cost. Of a strength of 18 and some hundredths it counts the 18 alone, and in gauntlets of power it has 25
+    /// (`hack.c` `weight_cap`, `attrib.c` `acurrstr`).
     fn carries_free(&self) -> u32 {
         let ability = |name: &str| {
             let (_, rest) = self.view.text.split_once(name)?;
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<u32>().ok()
         };
-        let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
-        whole.min(1000) * 300 / 1450
+        let whole = 25 * (ability("St:").unwrap_or(16).min(25) + ability("Co:").unwrap_or(14)) + 50;
+        (whole * 300 / 1450).min(1000)
     }
 
     /// The scroll of the pair that it lacks and can write.
@@ -191,7 +294,7 @@ impl State {
     /// at them in the Castle's tower with the scrolls for the way out unread.
     pub fn jumps(&self) -> bool {
         let granted = self.reached.contains(&Goal::Wand) && self.found.wished && !self.recharges();
-        let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.shifter().is_some();
+        let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.alters();
         let pair = body && (self.pair().is_some() || self.unwritten().is_some());
         self.strands() && (self.grown_up() || granted) && (self.jumper().is_some() || pair)
     }
@@ -209,7 +312,7 @@ const ASKS: &str = "To what level";
 
 /// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain. Says
 /// whether it had.
-async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
+pub async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
     /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
     const ABOVE: i16 = 11;
     if g.state.orb() == Some(l) {
@@ -346,7 +449,7 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     let knows = castle > 0 && (1..=castle).all(known);
     let free = s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
     // A tengu leaps down to Vlad's levels by the same scroll, once she sees again.
-    let leaps = s.chooses() && s.shifter().is_some() && s.found.dived != Some(s.hero.place);
+    let leaps = s.chooses() && s.alters() && s.found.dived != Some(s.hero.place);
     if !knows || !free || leaps || g.copy || !s.at_special("valley") {
         return Ok(false);
     }
@@ -405,9 +508,104 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     }
     let cursor = s.hero.at.cursor_to(to);
     g.keys(r"#teleport\r").await?;
-    g.answer("Where do you want to be teleported", format!("@{cursor}."))
-        .await?;
+    g.answer(WHERE, format!("@{cursor}.")).await?;
     Ok(g.state.hero.at == to)
+}
+
+pub(super) const WHERE: &str = "Where do you want to be teleported";
+const AIM: &str = "In what direction";
+
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed, unless
+/// that is the last thing for the Astral Plane.
+fn slips(s: &State) -> Vec<String> {
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
+    let scroll =
+        scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    power
+        .into_iter()
+        .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
+        .chain(scroll.and_then(|i| i.letter).map(|l| format!("r{l}")))
+        .collect()
+}
+
+/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, and in the Sanctum.
+fn covets(s: &State) -> bool {
+    let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) && !climb::hunted(s);
+    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && (bottom || s.at_special("astral"))
+}
+
+/// Whether it has nothing to teleport by but what power it may have itself.
+pub fn plods(s: &State) -> bool {
+    slips(s).iter().all(|k| k.starts_with('#'))
+}
+
+/// Whether it may teleport there and has something to do it by: the level bars that to all but what covets a relic (`teleport.c`
+/// `noteleport_level`), as an arch-lich does the Book. On no other level that bars it does a hero do so by will.
+pub fn blinks(s: &State) -> bool {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    shown && covets(s) && !slips(s).is_empty()
+}
+
+/// Whether `request` may be such a teleport, or answers where to. Each that moves the hero is counted, and a win tells of it.
+pub fn blinking(s: &State, request: &str) -> bool {
+    // The last charge that is wrested asks where to aim it first.
+    let aims = |p: &str| p.contains(AIM) && s.pack.holds(Kind::WAN_TELEPORTATION);
+    let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE) || aims(p));
+    let lich = covets(s);
+    lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
+}
+
+/// Whether it stands as an arch-lich where the level bars teleports to others (`noteleport` in the levels' own files). One that teleports now and
+/// then by itself does so there too, and copies go on from where one came down well: each time is counted, and a win tells of it.
+pub fn strays(s: &State) -> bool {
+    const BARRED: [&str; 6] = ["medusa", "castle", "valley", "wizard1", "wizard2", "wizard3"];
+    let sanctum = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let barred =
+        sanctum || s.in_branch(Branch::Vlad) || s.in_branch(Branch::Planes) || BARRED.iter().any(|n| s.at_special(n));
+    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && barred
+}
+
+/// Teleports as an arch-lich, to `to` if it has the say. Says whether it stands elsewhere.
+pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    if !blinks(&c.state) {
+        return Ok(false);
+    }
+    for keys in slips(&c.state) {
+        let turn = c.state.hero.turn;
+        c.keys(keys).await?;
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
+        if c.state.hero.at != at || c.state.hero.turn > turn {
+            break;
+        }
+    }
+    let went = c.state.hero.at != at;
+    c.state.found.slips |= went;
+    Ok(went)
+}
+
+/// The empty wand of teleportation of an arch-lich that has nothing else to teleport with, where the level bars that to others.
+pub fn dregs(s: &State) -> Option<char> {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && covets(s);
+    let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
+    // Nobody knows of a power of its own but by trying: whoever had the energy for one never tried the wand.
+    s.pack.find(empty).filter(|_| able && plods(s))?.letter
+}
+
+/// Zaps that wand once at itself: one time in 121 it has a last charge (`zap.c` `zappable`). Says whether it stands elsewhere.
+pub async fn wrest(c: &mut Game, wand: char, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    c.keys(format!("z{wand}")).await?;
+    if c.answer(AIM, ".").await? {
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
+    }
+    // A blow may push it a square.
+    Ok(c.state.hero.at.dist(at) > 2)
 }
 
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is
@@ -421,7 +619,17 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
     let deep = s.in_branch(Branch::Quest) && s.hero.place.level > FIRST + 1 && s.pack.holds(Kind::BELL_OF_OPENING);
     let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
     let lately = s.legs.quest.stayed.is_some_and(|t| s.hero.turn < t + AGAIN);
-    if !deep || !shown || lately || g.copy || !s.strays() && !tell(g).await? {
+    if !deep || !shown || lately || g.copy {
+        return Ok(false);
+    }
+    // One in its bag is as good: a Rogue with eleven there walked up from the nemesis for six minutes, with the Wizard beside him.
+    if !s.strays() && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0 {
+        match take_out(g, |i| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed), 1).await {
+            Err(Halt::Stopped(_)) => g.state.legs.quest.stayed = Some(g.state.hero.turn),
+            done => _ = done?,
+        }
+    }
+    if !g.state.strays() && !tell(g).await? {
         return Ok(false);
     }
     let from = g.state.hero.clone();
@@ -466,14 +674,100 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
-/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
-pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
+/// Teleports as an arch-lich ([`blink`]) till it stands where it is `good`, by `to`: the game goes on as a copy that came there, whether it has the
+/// say or not. One that `climbs` walks on to the stairs up there and takes them. Says whether it did.
+pub async fn land(
+    g: &mut Game,
+    to: Square,
+    good: impl Fn(&State) -> bool + Copy + Send + Sync + 'static,
+    climbs: bool,
+) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 128;
+    /// How often a copy tries, as long as what it teleports by lasts.
+    const TRIES: usize = 4;
+    let s = &g.state;
+    let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
+    let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
+    // Copies that all stood where they were had no such power, nor a wand or a scroll.
+    if g.copy || vain || s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
+        return Ok(false);
+    }
+    let (mut ends, mut best, mut moved) = (BTreeMap::new(), None, false);
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a teleport", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                c.state.found.slips = false;
+                shifted(c, i).await?;
+                for n in 0..TRIES {
+                    let aim = if climbs {
+                        to
+                    } else {
+                        sanctum::landing(&c.state, to, i + n)
+                    };
+                    if good(&c.state) || !blink(c, aim).await? && !blinks(&c.state) {
+                        break;
+                    }
+                }
+                if climbs && good(&c.state) {
+                    walk(c, to, "the stairs up").await?;
+                    c.keys("<").await?;
+                }
+                Ok(())
+            })
+        });
+        let judge = |t: &Tried<()>| {
+            let s = &t.state;
+            moved |= s.found.slips;
+            let there = if climbs { s.hero.place != place } else { good(s) };
+            let end = match t.out {
+                _ if t.died() => "died",
+                _ if there => "there",
+                Ok(()) => "elsewhere",
+                Err(_) => "stopped",
+            };
+            *ends.entry(end).or_insert(0u32) += 1;
+            if there && !t.died() && s.pack.relics().amulet == amulet {
+                Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64)
+            } else {
+                Verdict::Never
+            }
+        };
+        if set.better(&mut best, judge).await || best.is_some() || !moved {
+            break;
+        }
+    }
+    let went = best.is_some();
+    g.state.found.rooted = !moved;
+    if let Some((_, best)) = best {
+        g.replay(best.log).await?;
+    } else {
+        g.state.found.grounded = Some((place, turn + 40));
+    }
+    tracing::info!(went, blinks = g.state.found.blinks, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
+    Ok(went)
+}
+
+/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. In a `hurry` it takes
+/// its cloak up with somebody beside it too. Says whether it is.
+pub async fn light(c: &mut Game, climbs: bool, hurry: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
-        let most = c.state.reads_under();
+        let most = c.state.leaps_under();
+        // In plate mail, which falls off a tengu, that is more than squeezes through a gap in the rock, but what it leaves is the same.
         // What cures it first makes something else of it.
-        let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
+        let lighter = climbs || loot::pare(c, most, true).await?;
+        // On the stairs its cloak would fall to the level below.
+        if lighter {
+            shape::aside(c, Form::Tengu).await?;
+        }
+        let turned = lighter && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
+        }
+        // Its cloak fell off so small a body, and it does not come back here.
+        if hurry || !c.state.pressed(1) {
+            shape::regain(c).await?;
         }
     }
     // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
@@ -481,9 +775,9 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
         let had = c.state.pack.weight();
         let lighter = had > 0
             && if climbs {
-                loot::cast(c).await?
+                loot::cast(c, true).await?
             } else {
-                loot::slim(c, had - 1).await?
+                loot::pare(c, had - 1, true).await?
             };
         if !lighter {
             return Ok(false);
@@ -499,6 +793,17 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
 pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
+    }
+    // What fell off it here would stay behind, and one vain try keeps it from there for fifteen turns, in which it leaps.
+    const SEEKS: usize = 3;
+    for _ in 0..SEEKS {
+        if g.copy || g.state.pressed(1) || !g.state.nears_shed() {
+            break;
+        }
+        g.state.found.undressed = 0;
+        if Box::pin(shape::fetch(g)).await? {
+            break;
+        }
     }
     while g.state.obeyed().is_none()
         && let Some(kind) = g.state.unwritten()
@@ -516,22 +821,35 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     // A zap makes a ring of teleport control of a spare one 1 time in 28, and whoever has it on goes in the body that it is in, with all that
     // it carries. A copy learns that it is that ring as the scroll asks where to. A tengu has 25 HP, and most copies died in it or could not
     // read under their load.
+    // The curse of the spare one stays on it. 11 heroes of 52 had such a one on for the rest of their game, where the ring of polymorph was to go, and
+    // six of them never made that.
     let rings = if g.state.molds_control() {
-        g.state.junk_rings()
+        let spare = g.state.junk_rings();
+        shape::sound_rings(g, spare).await?
     } else {
         Vec::new()
     };
     let steers = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
     let orb = g.state.orb().is_some();
     let mut tired = false;
-    let rounds = if rings.is_empty() { 1 } else { STEERS + 1 };
+    // One copy in some hundreds leaps by what it ate or drank: it must be a tengu, dazed, and heard all the same.
+    const SOURED: usize = 8;
+    let sours = g.state.dazes_itself();
+    let rounds = match sours {
+        true => SOURED,
+        false if rings.is_empty() => 1,
+        false => STEERS + 1,
+    };
     let mut best = None;
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut lifts, mut sags) = (String::new(), false, false);
     let mut held: Vec<String> = Vec::new();
     let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
+    let armor = loot::light(&g.state);
     let mut plain = false;
     let mut duds = 0;
+    // Whether any of them read a scroll, and whether the game asked one where to.
+    let (mut reads, mut asks) = (false, false);
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for n in 0..rounds {
         let rings = if n + 1 == rounds { Vec::new() } else { rings.clone() };
@@ -540,8 +858,18 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                let ring = rings.get(i % rings.len().max(1));
+                // The scroll that confuses does so in a monster's body alone, whoever has the say of where it goes: all 64 copies of a Ranger with
+                // teleport control read both in its own, and stayed on the level.
+                let steered = ring.is_some() || steers || c.state.has(Prop::TeleportControl);
+                if steered && c.state.wants_body() {
+                    let changed = shape::turn(c, Form::Lich).await? || shape::turn(c, Form::Vampire).await?;
+                    if !changed {
+                        return Ok((false, None));
+                    }
+                }
                 let mut made = None;
-                let ready = match rings.get(i % rings.len().max(1)) {
+                let ready = match ring {
                     Some(ring) => {
                         made = shape::remold(c, *ring).await?;
                         made.is_some()
@@ -549,7 +877,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     None if c.state.has(Prop::TeleportControl) => true,
                     None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
                     None if orb => shape::turn(c, Form::Tengu).await? || c.state.hero.form == Some(Form::Tengu),
-                    None => light(c, false).await?,
+                    None => light(c, false, i % 2 == 1).await?,
                 };
                 if !ready {
                     return Ok((false, None));
@@ -559,8 +887,23 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                         c.keys(r"Za\e").await?;
                     }
                 }
+                for n in 0..if sours { BITES } else { 0 } {
+                    let all = c.state.sours();
+                    let Some(l) = all
+                        .get((i + n) % all.len().max(1))
+                        .filter(|_| c.state.jumper().is_none())
+                    else {
+                        break;
+                    };
+                    let drinks = c.state.pack.letter(*l).is_some_and(|i| i.kind.class() == Class::Potion);
+                    let keys = format!(r"m{}{l}\e", if drinks { 'q' } else { 'e' });
+                    // Past the guard, which lets nobody eat that is full.
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
                 // It may have come to its senses meanwhile.
-                let one = c.state.obeyed().map(|l| vec![l]);
+                let one = c.state.obeyed().or_else(|| c.state.jumper().filter(|_| sours));
+                let one = one.map(|l| vec![l]);
                 for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
                     let asked = read(c, l, Some(named)).await;
                     // Only a scroll that asks tells that it is that ring. Every copy took its own for one, the hero heard of up to twenty such
@@ -585,9 +928,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 Ok((false, None))
             })
         });
+        // The first that leaps with all its light armor goes, and else the one that has the most of it.
+        let whole = |s: &State| match loot::light(s) {
+            n if n >= armor => Verdict::Take,
+            n => Verdict::Worth(shape::PIECE * n + i64::from(s.hero.hp.max(0))),
+        };
         let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
-            Ok((true, Some(_))) => Verdict::Take,
-            Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
+            Ok((true, Some(_))) => whole(&t.state),
+            Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => whole(&t.state),
             _ => {
                 let out = match &t.out {
                     Ok((asked, _)) => format!("{asked}"),
@@ -606,10 +954,13 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     .or_default() += 1;
                 // Read, it left them where they were.
                 let read = t.state.pack.count(Kind::SCR_TELEPORTATION) < had;
+                reads |= read;
+                asks |= matches!(t.out, Ok((true, _)));
                 plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
                 duds += usize::from(t.state.view.messages.iter().any(|m| m.contains("othing happens")));
                 let tengu = t.state.hero.form == Some(Form::Tengu);
-                lifts |= tengu && t.state.hero.load < Load::Overtaxed;
+                // Whoever has teleport control itself reads in any body.
+                lifts |= tengu && t.state.hero.load < Load::Overtaxed || t.state.has(Prop::TeleportControl);
                 if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
                     sags = true;
                     let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
@@ -620,7 +971,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             }
         };
         best = set.best(judge).await;
-        if best.is_some() {
+        if best.is_some() || sours && !lifts {
             break;
         }
     }
@@ -629,8 +980,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         let weight = g.state.pack.weight();
-        // One that struck it out of that body says nothing of its load.
-        if !lifts && sags {
+        // One that struck it out of that body says nothing of its load, and none came into it that could not lay down enough.
+        if !lifts && (sags || weight > g.state.leaps_under()) {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
@@ -641,6 +992,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     i.spe = 0;
                 }
             });
+        }
+        // Of what its level gave it a drain takes that away (`attrib.c`): a Wizard who had lost it so made 217 such sets in vain, in 92 of his 193 s.
+        let levels = matches!(g.state.hero.role, Role::Wizard | Role::Monk) && g.state.hero.xl < 17;
+        if levels && reads && !asks {
+            g.state.hero.own.remove(&Prop::TeleportControl);
         }
         // No scroll that is cursed does that but to one that is confused already.
         if plain && !g.state.hero.is(Conditions::ASTRAY) {
@@ -669,11 +1025,19 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         let here = g.state.hero.place;
         Arc::make_mut(&mut g.state.dungeon).deepest(here);
     }
-    tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
+    tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, light = armor, laid = armor - loot::light(&g.state), "a leap");
     // A tengu has some 25 HP, and the liches that want the Book land beside it.
     let bowed = g.state.hero.load >= Load::Overtaxed;
+    // What it left behind to be light enough, or what fell off so small a body, nobody took from it.
+    if went {
+        g.state.sheds_armor();
+    }
     if went && (g.state.pack.relics().book || bowed) && g.state.hero.form == Some(Form::Tengu) {
         shape::turn(g, Form::Vampire).await?;
+    }
+    // A tengu wears neither suit nor cloak.
+    if went && !g.state.pack.relics().candelabrum && g.state.at_special("valley") {
+        Box::pin(loot::clothe(g)).await?;
     }
     Ok(went)
 }

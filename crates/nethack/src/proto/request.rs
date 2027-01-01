@@ -127,6 +127,28 @@ impl Request {
         }
     }
 
+    /// Whether its keys are for a question and nothing else.
+    pub fn answers(&self) -> bool {
+        matches!(self, Request::Send { at, .. } if !at.is_empty())
+    }
+
+    /// Whether it answers the same question as `other`.
+    pub fn answers_as(&self, other: &Request) -> bool {
+        match (self, other) {
+            (Request::Send { at: a, .. }, Request::Send { at: b, .. }) => !a.is_empty() && a == b,
+            _ => false,
+        }
+    }
+
+    /// Has keys that answer nothing stop before a question whose text holds `prompt`, too.
+    pub fn stops_before(&mut self, prompt: &str) {
+        if let Request::Send { guard, at, .. } = self
+            && at.is_empty()
+        {
+            guard.push(prompt.to_owned());
+        }
+    }
+
     /// `turns` waits, then `keys`: how a copy comes to other dice than its game's.
     pub fn after(turns: u16, keys: impl Into<String>) -> Request {
         let repeat = (turns > 0).then(|| Repeat {

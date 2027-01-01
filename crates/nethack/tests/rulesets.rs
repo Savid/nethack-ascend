@@ -10,17 +10,21 @@ use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
-use nethack::geom::{COLS, Square};
+use nethack::geom::{Branch, COLS, Place, Square};
 use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
+use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::{brawl, live, loot, quest};
 use nethack::play::{Game, Halt};
-use nethack::proto::Request;
+use nethack::proto::reply::{Monster, Mood, Status};
+use nethack::proto::{Request, Row};
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Form, State};
+use nethack::state::{Bless, Deed, Form, Item, State, Worn};
+use nethack::text::Load;
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -60,6 +64,55 @@ struct World {
     foe: Option<Square>,
     kills: usize,
     asked: Vec<String>,
+    /// What keeps the hero from most keys there. The jackal then neither dies nor bites.
+    bars: Option<Bars>,
+}
+
+/// Where the game refuses what gives a life dice of its own elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bars {
+    /// In a wall of water, with floor on one side of it. Steps go there or astray.
+    Water,
+    /// Overloaded.
+    Load,
+    /// On stairs, with a trap that it knows on each square beside them.
+    Traps,
+}
+
+impl Bars {
+    /// What the game takes of a request.
+    fn takes(self, request: &str) -> String {
+        let r: Value = serde_json::from_str(request).expect("a request");
+        if r["cmd"] == "fight" {
+            return if self == Bars::Load {
+                String::new()
+            } else {
+                format!("F{}", r["direction"])
+            };
+        }
+        let more = r["repeat"]["keys"].as_str().unwrap_or_default();
+        let more = more.repeat(r["repeat"]["times"].as_u64().unwrap_or_default() as usize);
+        let all = more + r["keys"].as_str().unwrap_or_default();
+        let (mut left, mut took) = (all.as_str(), String::new());
+        while let Some(key) = left.chars().next() {
+            let strikes = left.starts_with('F') || left.starts_with(r"\x04");
+            let n = match () {
+                () if left.starts_with("E-") => left.find(r"\e").map_or(left.len(), |n| n + 2),
+                () if left.starts_with(r"\e") || left.starts_with("ms") => 2,
+                () if strikes => left
+                    .find(|c: char| "hjklyubn".contains(c))
+                    .map_or(left.len(), |n| n + 1),
+                () => key.len_utf8(),
+            };
+            let refused = left.starts_with("E-")
+                || left.starts_with(r"\e")
+                || "hjklyubn".contains(key) && self != Bars::Water
+                || strikes && self == Bars::Load;
+            took += if refused { "" } else { &left[..n] };
+            left = &left[n..];
+        }
+        took
+    }
 }
 
 const NOTE: Square = Square::new(25, 8);
@@ -77,6 +130,7 @@ impl World {
             foe: None,
             kills: 0,
             asked: Vec::new(),
+            bars: None,
         }
     }
 
@@ -84,9 +138,24 @@ impl World {
         self.turn += turns;
         self.hp = (self.hp + turns as i32 / 10).min(HP);
         match self.foe {
+            Some(_) if self.bars.is_some() => {}
             Some(_) => self.hp -= (self.turn % 3) as i32,
             None if self.turn % 7 == 0 => self.foe = self.at.around().map(|(_, s)| s).find(|s| s.x > 10 && s.y > 5),
             None => {}
+        }
+    }
+
+    /// What the map shows there.
+    fn lies(&self, s: Square) -> u8 {
+        const STAIRS: u8 = 25;
+        const WALL_OF_WATER: u8 = 48;
+        const TRAP: u8 = 49;
+        match self.bars {
+            Some(Bars::Water) if s.dist(self.at) <= 1 && s.x <= self.at.x => WALL_OF_WATER,
+            Some(Bars::Traps) if s == self.at => STAIRS,
+            Some(Bars::Traps) if s.dist(self.at) == 1 => TRAP,
+            _ if s == NOTE => self.note,
+            _ => FLOOR,
         }
     }
 
@@ -99,6 +168,7 @@ impl World {
                 self.at.x += 1;
                 self.passes(5);
             }
+            "fight" if self.bars.is_some() => self.passes(1),
             "fight" => {
                 self.foe = None;
                 self.kills += 1;
@@ -122,7 +192,7 @@ impl World {
         }
         let land: Vec<_> = (6..12u8)
             .flat_map(|y| (11..self.seen.max(13)).map(move |x| Square::new(x, y)))
-            .map(|s| json!([s.cell(), if s == NOTE { self.note } else { FLOOR }]))
+            .map(|s| json!([s.cell(), self.lies(s)]))
             .collect();
         let ways: Vec<_> = (self.note == DOWN)
             .then(|| json!({"i": NOTE.cell(), "up": 0}))
@@ -262,27 +332,29 @@ fn a_hero_steps_into_the_portal_beside_her() {
     }
 }
 
-/// The Amulet shows its hero the level now and then, and the game waits with a cursor there, which would take the next keys. So that is closed first.
+/// NetHack asks before a step onto a trap that it knows, and a look about ends there. With that question open the hero takes no other body.
 #[test]
-fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
-    for (message, first) in [
-        ("You sense your surroundings.", r"\e"),
-        ("You hear the splashing.", "l"),
-    ] {
-        let machine = Arc::new(Fake {
-            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
-            copies: None,
-            copy: false,
-        });
-        let mut s = State::default();
-        (s.hero.hp, s.hero.hp_max) = (16, 16);
-        s.view.messages = vec![message.to_owned()];
-        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
-        let _ = block_on(g.keys("l"));
-        let world = machine.world.lock().expect("the world");
-        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
-        assert_eq!(asked["keys"].as_str(), Some(first));
-    }
+fn a_look_about_leaves_no_question_open() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut state = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    state.view.prompt = Some("Really step onto that dart trap?".to_owned());
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+    let found = block_on(nethack::no_wishscum::trek::explore(&mut g, |_| false)).expect("a look");
+    assert!(!found && g.state.view.prompt.is_none());
+    let world = machine.world.lock().expect("the world");
+    let asked: Vec<Value> = world
+        .asked
+        .iter()
+        .map(|r| serde_json::from_str(r).expect("a request"))
+        .collect();
+    assert!(matches!(&asked[..], [one] if one["keys"] == r"\e"), "{asked:?}");
 }
 
 /// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
@@ -322,6 +394,55 @@ fn one_life_is_played_without_a_copy() {
         world.turn
     );
     assert!(world.kills > 10 && rests > 0, "{} kills, {rests} rests", world.kills);
+}
+
+/// A Rogue in a wall of water lived one life 38 times, a Valkyrie as a tengu under too much load one six times, and each third life of a Knight on the
+/// new stairs after the ritual was the same. Whatever the game refuses there, the same copy of two lives does not do the same.
+#[test]
+fn no_two_lives_from_one_save_are_the_same() {
+    for (bars, form) in [
+        (Bars::Water, Form::Lich),
+        (Bars::Load, Form::Tengu),
+        (Bars::Traps, Form::Vampire),
+    ] {
+        for index in [0, 5, 21] {
+            let plays = |life: u16| {
+                let foe = (bars == Bars::Traps).then(|| Square::new(13, 8));
+                let machine = Arc::new(Fake {
+                    world: Mutex::new(World {
+                        foe,
+                        bars: Some(bars),
+                        ..World::new(FLOOR, Square::new(12, 8))
+                    }),
+                    copies: None,
+                    copy: false,
+                });
+                let state = State {
+                    ruleset: &NO_WISHSCUM,
+                    ..State::default()
+                };
+                let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+                block_on(g.play(Request::Look)).expect("a look");
+                (g.state.hero.form, g.state.course.dice, g.copy) = (Some(form), life, true);
+                g.state.hero.load = if bars == Bars::Load {
+                    Load::Overloaded
+                } else {
+                    Load::Free
+                };
+                let _ = match foe {
+                    Some(_) => block_on(brawl::bout(&mut g, index, 8)),
+                    None => block_on(live::shifted(&mut g, index)),
+                };
+                let world = machine.world.lock().expect("the world");
+                let took = world.asked[1..].iter().map(|r| bars.takes(r));
+                took.collect::<String>()
+            };
+            let lives: Vec<String> = (1..=9).map(plays).collect();
+            for (n, life) in lives.iter().enumerate() {
+                assert!(!lives[..n].contains(life), "{bars:?}, copy {index}: {lives:#?}");
+            }
+        }
+    }
 }
 
 /// Copies, but none to fish in.
@@ -398,6 +519,23 @@ fn no_copy_fishes_where_it_may_not() {
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
         }
     }
+}
+
+/// From the ritual on copies of a no-wishscum hero may be the first on a level of Gehennom and on the Planes, and nowhere else.
+#[test]
+fn copies_lead_the_way_from_the_ritual_on() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 20);
+    let down = Request::keys(">").json();
+    let to = [(Branch::Gehennom, 21), (Branch::Planes, 1), (Branch::Doom, 12)].map(|(b, l)| Place::new(b, l));
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [true; 3]);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [false, false, true]);
+    s.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [true; 3]);
 }
 
 /// A no-wishscum hero asks no fountain for a wish, and no throne but Vlad's.
@@ -497,6 +635,832 @@ fn no_copy_tries_the_wand_that_grants() {
     g.state.view.prompt = None;
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
+}
+
+/// A wand of wishing fell from a dying monster in one copy of a stretch, that copy was played on for what it held, and a Monk had two wishes of
+/// it. No copy is chosen for such a wand now, and nobody zaps it. Only the one out of the Castle's chest grants.
+#[test]
+fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
+    let wand = |id, letter, kind| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 1,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Default::default(),
+        name: "a wand of wishing".to_owned(),
+        contents: Vec::new(),
+    };
+    let zap = |l: char| Request::keys(format!("z{l}"));
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let place = s.hero.place;
+    let (gear, ready) = (s.gear(), s.ready_for(Part::Castle).share);
+    s.pack.items.push(wand(7, 'q', Kind::WAN_WISHING));
+    assert_eq!((s.gear(), s.ready_for(Part::Castle).share), (gear, ready));
+    assert!(s.granter().is_none() && !s.grants());
+    assert_eq!(refuse(&s, &zap('q')), Some(Refusal::StrayWand));
+    assert!(fishes(&s, &zap('q').json(), place) && fishes(&s, &Request::keys("Eq").json(), place));
+    // The other one is spent, so that copies may wrest its last wish, and still not zap this one.
+    s.pack.items.push(wand(8, 'r', Kind::WAN_WISHING));
+    (s.found.bridge.wand, s.found.bridge.dry) = (Some(8), true);
+    assert!(s.granter().is_some_and(|w| w.id == 8) && refuse(&s, &zap('r')).is_none());
+    // Nor did the one that it took there grant any, once a zap told what it is.
+    assert!(!s.mistakes());
+    let mut other = s.clone();
+    if let Some(w) = other.pack.items.iter_mut().find(|i| i.id == 8) {
+        w.kind = Kind::WAN_SECRET_DOOR_DETECTION;
+    }
+    assert!(other.mistakes());
+    assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
+}
+
+/// A ring of polymorph gives bodies for no charge to whoever wears the one that chooses beside it. Copies wear it for the hero, who has it off again. An
+/// elemental has no hands for that: on the Planes it stays on, and whatever the hero does as it changes her, she names the body for the plane she is
+/// on. One that is cursed, or that chooses nothing, is no such ring.
+#[test]
+fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
+    let item = |id, letter, kind, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let hero = |amulet: bool, bless, control: bool, worn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.pack.items.push(item(1, 'a', Kind::RIN_POLYMORPH, bless, worn));
+        if control {
+            let other = item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, Bless::Blessed, Worn::RIGHT_RING);
+            s.pack.items.push(other);
+        }
+        if amulet {
+            let it = item(3, 'c', Kind::AMULET_OF_YENDOR, Bless::Uncursed, Worn::default());
+            s.pack.items.push(it);
+        }
+        s
+    };
+    for (bless, control, morphs) in [
+        (Bless::Uncursed, true, true),
+        (Bless::Cursed, true, false),
+        (Bless::Uncursed, false, false),
+    ] {
+        assert_eq!(hero(false, bless, control, Worn::default()).morphs(), morphs);
+    }
+    let plane = |level| Place::new(Branch::Planes, level);
+    let first = Place::new(Branch::Doom, 1);
+    let deep = Place::new(Branch::Gehennom, 9);
+    for (place, depth, amulet, form, worn, body) in [
+        (first, 1, true, None, Worn::LEFT_RING, Some("xorn")),
+        (plane(1), -1, true, Some(Form::Lich), Worn::LEFT_RING, Some("xorn")),
+        (
+            plane(2),
+            -2,
+            true,
+            Some(Form::Xorn),
+            Worn::LEFT_RING,
+            Some("air elemental"),
+        ),
+        (
+            plane(4),
+            -4,
+            true,
+            Some(Form::Air),
+            Worn::LEFT_RING,
+            Some("air elemental"),
+        ),
+        (plane(5), -5, true, Some(Form::Air), Worn::LEFT_RING, Some("arch-lich")),
+        // Elsewhere it is a whole one of the kind that she chose for where she is.
+        (deep, 40, true, Some(Form::Titan), Worn::LEFT_RING, Some("titan")),
+        (deep, 40, false, None, Worn::LEFT_RING, Some("arch-lich")),
+        // The one that chooses asks the same where somebody else changes her: a genetic engineer's touch, or a trap.
+        (plane(2), -2, true, None, Worn::default(), Some("air elemental")),
+        (deep, 40, true, Some(Form::Lich), Worn::default(), Some("arch-lich")),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = hero(amulet, Bless::Uncursed, true, worn);
+        (s.hero.place, s.hero.form) = (place, form);
+        let mut dungeon = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        dungeon["first"] = json!([[place.branch, depth - i16::from(place.level) + 1]]);
+        s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
+        s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys("s"));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        let named = body.map(|b| format!(r"{b}\r"));
+        assert_eq!(
+            first["keys"].as_str().filter(|k| *k != "s"),
+            named.as_deref(),
+            "{place:?} {first}"
+        );
+    }
+    // Whoever zapped says into what.
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = hero(true, Bless::Uncursed, true, Worn::default());
+    s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+    let _ = block_on(g.answer("Become what kind of monster", r"purple worm\r"));
+    let world = machine.world.lock().expect("the world");
+    let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+    assert_eq!(first["keys"], r"purple worm\r");
+    drop(world);
+    // Keys for anything else stop before the question, and do so while either ring is on.
+    for (worn, control, stops, fidgets) in [
+        (Worn::LEFT_RING, true, true, false),
+        (Worn::default(), true, true, false),
+        (Worn::default(), false, false, false),
+        // So do those that give a copy other dice.
+        (Worn::LEFT_RING, true, true, true),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let state = hero(true, Bless::Uncursed, control, worn);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+        let _ = match fidgets {
+            true => block_on(nethack::dice::fidget(&mut g, 3)),
+            false => block_on(g.keys(r"E-n ::\r\e")),
+        };
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        let guard = first["guard"].as_array().expect("a guard");
+        let asks = guard.iter().any(|t| t == "Become what kind of monster");
+        assert_eq!(asks, stops, "{first}");
+    }
+}
+
+/// A black dragon out of a wand's last charge went up past a lord of demons, and its helm, gloves, boots and shield stayed on the stairs below.
+#[test]
+fn a_dragon_takes_up_the_armor_that_fell_off_it() {
+    for (form, lifts) in [(Form::Worm, true), (Form::Dragon, true), (Form::Cockatrice, false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (60, 60, Some(form));
+        s.view.status = Some(Default::default());
+        s.found.shed = Some((s.hero.place, s.hero.at, vec!["+3 pair of hard shoes".to_owned()]));
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::regain(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        let keys = asked.as_ref().and_then(|a| a["keys"].as_str());
+        assert_eq!(keys, lifts.then_some(","), "{form:?}");
+    }
+}
+
+/// The game's line for a thing ends within "(being worn)" where its name is long, and gauntlets of power lay where the high priest was swallowed, as
+/// nothing there had such a name. What is in the pack by then is asked for no more: the Amulet may lie there alone.
+#[test]
+fn what_fell_off_it_is_known_by_a_name_cut_short() {
+    let name = "thoroughly rusty thoroughly corroded +2 pair of gauntlets of power";
+    for (held, form, lifts) in [
+        (false, None, true),
+        (false, Some(Form::Hulk), true),
+        (true, None, false),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (60, 60, form);
+        s.view.status = Some(Default::default());
+        let worn = Item {
+            id: 1,
+            letter: Some('a'),
+            kind: Kind::GAUNTLETS_OF_POWER,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 2,
+            eroded: 3,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Worn(16),
+            name: format!("a {name} (bein"),
+            contents: Vec::new(),
+        };
+        s.pack.items.push(worn);
+        let fell: Vec<String> = s.light().into_iter().map(|(_, n)| n).collect();
+        assert_eq!(fell, [name]);
+        if !held {
+            s.pack.items.clear();
+        }
+        s.found.shed = Some((s.hero.place, s.hero.at, fell));
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::regain(&mut g));
+        let asked = !machine.world.lock().expect("the world").asked.is_empty();
+        assert_eq!(asked, lifts, "{held} {form:?}");
+        assert!(g.state.found.shed.is_none());
+    }
+}
+
+/// A vampire was a bat for more turns than one try of its copies has, and as itself again it left its boots there.
+#[test]
+fn a_vampire_takes_up_what_fell_off_the_bat_before() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.form) = (20, 60, Some(Form::Vampire));
+    s.view.status = Some(Default::default());
+    (s.hero.place, s.hero.at) = (Place::new(Branch::Doom, 1), Square::new(12, 8));
+    s.found.shed = Some((s.hero.place, s.hero.at, vec!["+3 pair of hard shoes".to_owned()]));
+    let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+    let _ = block_on(nethack::no_wishscum::shape::flitted(&mut g));
+    let world = machine.world.lock().expect("the world");
+    let asked = world
+        .asked
+        .iter()
+        .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+    let keys: Vec<Value> = asked.map(|a| a["keys"].clone()).collect();
+    assert!(keys.iter().any(|k| k == ","), "{keys:?}");
+}
+
+/// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
+/// life, and on the Planes of nothing, as the Amulet's warmth is needed there. One that does so in the pack is left there.
+#[test]
+fn a_hero_wears_the_relic_that_keeps_magic_off() {
+    let item = |id, letter, kind: Kind, name: &str, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Blessed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: name.contains("named the").then_some(nethack::state::Artifact::Quest),
+        of: None,
+        worn,
+        name: name.to_owned(),
+        contents: Vec::new(),
+    };
+    let eye = || {
+        item(
+            1,
+            'e',
+            Kind::AMULET_OF_ESP,
+            "an amulet named the Eye of the Aethiopica",
+            Worn::default(),
+        )
+    };
+    let saves = || {
+        item(
+            2,
+            's',
+            Kind::AMULET_OF_LIFE_SAVING,
+            "an amulet of life saving",
+            Worn::AMULET,
+        )
+    };
+    let amulet = || item(3, 'y', Kind::AMULET_OF_YENDOR, "the Amulet of Yendor", Worn::default());
+    let mace = || item(4, 'm', Kind::MACE, "a mace named the Sceptre of Might", Worn::default());
+    let card = || {
+        item(
+            5,
+            'c',
+            Kind::CREDIT_CARD,
+            "a card named the Platinum Yendorian Express Card",
+            Worn::default(),
+        )
+    };
+    let (deep, high, air) = (
+        Place::new(Branch::Gehennom, 9),
+        Place::new(Branch::Doom, 20),
+        Place::new(Branch::Planes, 2),
+    );
+    for (place, items, first) in [
+        (deep, vec![eye(), saves()], Some("R")),
+        (high, vec![eye(), saves()], None),
+        (high, vec![eye()], Some(r"Pe\e")),
+        (air, vec![eye(), amulet()], None),
+        (deep, vec![mace()], Some(r"wm\e")),
+        (deep, vec![card()], None),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.place) = (16, 16, place);
+        s.view.status = Some(Default::default());
+        s.reached.insert(Goal::Wand);
+        s.pack.items = items;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::warded(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        let keys = asked.as_ref().and_then(|a| a["keys"].as_str());
+        assert_eq!(keys, first, "{place:?}");
+    }
+}
+
+/// The heaviest thing in her pack was a smoky potion, which the line keeps. She asked to drop it again and again, and nothing else. Nor does her cloak
+/// go before what she can spare.
+#[test]
+fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
+    let item = |id, letter, kind: Kind, look: &str| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: look.to_owned(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: format!("a {look} thing"),
+        contents: Vec::new(),
+    };
+    for first in [
+        item(1, 'a', Kind::POT_SEE_INVISIBLE, "smoky"),
+        item(1, 'a', Kind::CLOAK_OF_PROTECTION, ""),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.status = Some(Default::default());
+        let kind = first.kind;
+        s.pack.items = vec![first, item(2, 'b', Kind::POT_BLINDNESS, "")];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        block_on(nethack::no_wishscum::loot::cast(&mut g, true)).expect("no refusal");
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"], r"db\e", "{kind}");
+    }
+    // What it may not drop stays on, and its light armor too, but where it may go up bare.
+    let on = |kind| Item {
+        worn: Worn(1),
+        ..item(1, 'a', kind, "")
+    };
+    for (first, bare, keys) in [
+        (on(Kind::SHIELD_OF_REFLECTION), true, None),
+        (on(Kind::IRON_SHOES), false, None),
+        (on(Kind::IRON_SHOES), true, Some(r"Ta\e")),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.status = Some(Default::default());
+        s.pack.items = vec![first];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        block_on(nethack::no_wishscum::loot::cast(&mut g, bare)).expect("no refusal");
+        let world = machine.world.lock().expect("the world");
+        let asked = world.asked.first();
+        let asked = asked.map(|r| serde_json::from_str::<Value>(r).expect("a request")["keys"].clone());
+        assert_eq!(asked.as_ref().and_then(Value::as_str), keys, "{bare}");
+    }
+}
+
+/// A Caveman stood on the stairs to the Sanctum with one charge left, five scrolls that charge and a foe beside him, and read none.
+#[test]
+fn a_foe_beside_it_keeps_no_scroll_of_charging_from_the_way_to_the_amulet() {
+    let item = |id, letter, kind: Kind, spe| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    for (book, hp, reads) in [(true, 16, true), (true, 4, false), (false, 16, false)] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: Some(asked.clone()),
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn, s.hero.at) = (hp, 16, 1, Square::new(12, 8));
+        s.hero.place = Place::new(Branch::Gehennom, 12);
+        s.view.status = Some(Default::default());
+        s.view.monsters = vec![Monster {
+            species: Species::named("jackal"),
+            name: "jackal".to_owned(),
+            glyph: 'd',
+            at: Square::new(13, 8),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        s.reached.insert(Goal::Wand);
+        s.pack.items = vec![
+            item(1, 'w', Kind::WAN_POLYMORPH, 1),
+            item(2, 's', Kind::SCR_CHARGING, 0),
+        ];
+        if book {
+            s.pack.items.push(item(3, 'b', Kind::SPE_BOOK_OF_THE_DEAD, 0));
+        }
+        let mut g = Game::new(machine, Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::refill(&mut g));
+        let asked = asked.lock().expect("the list");
+        assert_eq!(asked.iter().any(|r| r.contains("\"rs")), reads, "book {book}, {hp} HP");
+    }
+}
+
+/// The game lets a xorn and a titan put a cloak on, which fell off them as they became so, and no body as small as a tengu.
+#[test]
+fn a_cloak_goes_on_again_in_a_large_body() {
+    let cloak = Item {
+        id: 1,
+        letter: Some('c'),
+        kind: Kind::CLOAK_OF_PROTECTION,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Worn::default(),
+        name: "a +0 cloak of protection".to_owned(),
+        contents: Vec::new(),
+    };
+    for (form, puts) in [
+        (Form::Xorn, true),
+        (Form::Titan, true),
+        (Form::Lich, true),
+        (Form::Tengu, false),
+        (Form::Worm, false),
+    ] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: Some(asked.clone()),
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form, s.hero.turn) = (16, 16, Some(form), 1);
+        s.view.status = Some(Default::default());
+        s.pack.items = vec![cloak.clone()];
+        let mut g = Game::new(machine, Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::don(&mut g));
+        let asked = asked.lock().expect("the list");
+        assert_eq!(asked.iter().any(|r| r.contains("Wc")), puts, "{form:?}");
+    }
+}
+
+/// A helmet turns seven in eight of a mind flayer's tentacles whatever rust left of it, and goes on in every body with hands.
+#[test]
+fn a_bare_head_gets_the_helmet_in_the_pack() {
+    let item = |id, letter, kind: Kind, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe: 0,
+        eroded: 3,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let rusty = |bless| item(1, 'h', Kind::HELMET, bless, Worn::default());
+    let on = || item(2, 'i', Kind::HELMET, Bless::Uncursed, Worn::ARMOR);
+    for (form, items, keys) in [
+        (Some(Form::Xorn), vec![rusty(Bless::Uncursed)], Some(r"Wh\e")),
+        (None, vec![rusty(Bless::Uncursed)], Some(r"Wh\e")),
+        (None, vec![rusty(Bless::Cursed)], None),
+        (Some(Form::Worm), vec![rusty(Bless::Uncursed)], None),
+        (Some(Form::Lich), vec![rusty(Bless::Uncursed), on()], None),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (16, 16, form);
+        s.view.status = Some(Default::default());
+        s.reached.insert(Goal::Wand);
+        s.pack.items = items;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::hat(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        assert_eq!(asked.as_ref().and_then(|a| a["keys"].as_str()), keys, "{form:?}");
+    }
+}
+
+/// Before the Valley a hero becomes a new man as long as that makes it stronger: by the two rings for no charge, and by the wand while that holds bodies
+/// enough. A level lost since asks for it again.
+#[test]
+fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
+    let item = |id, letter, kind: Kind, spe, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let ring = |bless| item(1, 'a', Kind::RIN_POLYMORPH, 0, bless, Worn::default());
+    let wand = |spe| item(1, 'a', Kind::WAN_POLYMORPH, spe, Bless::Uncursed, Worn::default());
+    let below: &[Goal] = &[Goal::Wand, Goal::Valley];
+    // With the level and the turn at which copies no longer grew.
+    for (means, form, reached, vain, grows) in [
+        (ring(Bless::Uncursed), None, &below[..1], None, true),
+        (ring(Bless::Uncursed), Some(Form::Lich), &below[..1], None, true),
+        (ring(Bless::Uncursed), Some(Form::Worm), &below[..1], None, false),
+        (ring(Bless::Cursed), None, &below[..1], None, false),
+        (ring(Bless::Uncursed), None, &below[..0], None, false),
+        (ring(Bless::Uncursed), None, below, None, false),
+        (ring(Bless::Uncursed), None, &below[..1], Some((14, 1000)), false),
+        (ring(Bless::Uncursed), None, &below[..1], Some((14, 700)), true),
+        (ring(Bless::Uncursed), None, &below[..1], Some((13, 1000)), true),
+        (
+            ring(Bless::Uncursed),
+            Some(Form::Lich),
+            &below[..1],
+            Some((13, 700)),
+            false,
+        ),
+        (wand(8), None, &below[..1], None, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.form) = (100, 100, 14, form);
+        (s.hero.turn, s.hero.place) = (1100, Place::new(Branch::Quest, 1));
+        s.view.status = Some(Default::default());
+        s.reached.extend(reached.iter().copied());
+        s.found.settled = vain;
+        let control = item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, 0, Bless::Blessed, Worn::RIGHT_RING);
+        s.pack.items = vec![means, control];
+        let had = &s.pack.items[0];
+        assert_eq!(s.outgrows(300), grows, "{had:?} {form:?} {reached:?} {vain:?}");
+    }
+}
+
+/// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
+/// that is closed first. An answer to a question goes to that question.
+#[test]
+fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
+    for (ruleset, message, first) in [
+        (&ANY, "You sense your surroundings.", r"\e"),
+        (&ANY, "You hear the splashing.", "l"),
+        (&NO_WISHSCUM, "You sense your surroundings.", r"\e"),
+        (&NO_WISHSCUM, "You hear the splashing.", "l"),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.messages = vec![message.to_owned()];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys("l"));
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"].as_str(), Some(first));
+    }
+}
+
+/// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
+/// random, after five more questions.
+#[test]
+fn a_wish_of_a_wand_she_did_not_know_is_declined() {
+    for (castle, declines) in [(None, true), (Some(8), true), (Some(7), false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.pack.items.push(Item {
+            id: 7,
+            letter: Some('q'),
+            kind: Kind::WAN_SLEEP,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 4,
+            eroded: 0,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Default::default(),
+            name: "a pine wand".to_owned(),
+            contents: Vec::new(),
+        });
+        s.found.bridge.wand = castle;
+        s.does(&Request::keys("zq").json());
+        s.view.prompt = Some("For what do you wish?".to_owned());
+        assert_eq!(s.next_wish().is_none(), declines);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::moves::steady(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("an answer")).expect("a request");
+        assert_eq!(first["keys"].as_str() == Some(r"nothing\r"), declines, "{first}");
+    }
+}
+
+/// A Ranger with the Bell left his helm, his boots and his cloak in the Quest for the leap to the Valley, and took a broad pick along.
+#[test]
+fn a_leap_with_the_bell_leaves_the_weapon_behind_before_the_helm() {
+    for (bell, first) in [(true, r"w-\e"), (false, r"Tb\e")] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        let mut holds = |id: u32, letter, kind, worn| {
+            s.pack.items.push(Item {
+                id,
+                letter: Some(letter),
+                kind,
+                look: String::new(),
+                count: 1,
+                bless: Bless::Uncursed,
+                spe: 3,
+                eroded: 0,
+                greased: false,
+                lit: false,
+                artifact: None,
+                of: None,
+                worn,
+                name: String::new(),
+                contents: Vec::new(),
+            });
+        };
+        holds(1, 'a', Kind::LONG_SWORD, Worn::WIELDED);
+        holds(2, 'b', Kind::HELMET, Worn(4));
+        if bell {
+            holds(3, 'c', Kind::BELL_OF_OPENING, Worn::default());
+        }
+        let most = s.pack.weight() - 20;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(loot::pare(&mut g, most, true));
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"].as_str(), Some(first), "{bell}");
+    }
+}
+
+/// With teleport control NetHack asks where to, and a Wizard on his Quest gave no answer to seven charges of his wand.
+#[test]
+fn a_hero_on_its_quest_says_where_it_teleports_to() {
+    for (asked, answers) in [("Where do you want to be teleported?", true), ("Really attack?", false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let (at, stairs) = (Square::new(12, 8), Square::new(30, 6));
+        let land = json!([[at.cell(), FLOOR], [stairs.cell(), DOWN]]);
+        let row = json!({"t": 1, "whole": 1, "land": land, "ways": [{"i": stairs.cell(), "up": 0}],
+            "hero": {"x": at.x, "y": at.y, "dn": 3, "dl": 3, "dep": 17}});
+        s.take(Row::read(format!(r#"{{"k":"view",{}"#, &row.to_string()[1..]).as_bytes()).expect("a row"));
+        assert_eq!(s.hero.place, Place::new(Branch::Quest, 3));
+        s.reached.extend([Goal::Xl, Goal::Wand]);
+        s.legs.quest.admitted = true;
+        s.view.status = Some(Status::default());
+        s.view.prompt = Some(asked.to_owned());
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        assert_eq!(block_on(quest::lands(&mut g)).expect("a turn"), answers);
+        let world = machine.world.lock().expect("the world");
+        let first = world.asked.first();
+        let first = first.map(|r| serde_json::from_str::<Value>(r).expect("a request")["keys"].clone());
+        assert_eq!(first, answers.then(|| json!("@LLllkk.")));
+    }
 }
 
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.

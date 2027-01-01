@@ -178,13 +178,25 @@ pub fn known(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> Option<boo
     let (count, least) = told(name, &seen)?;
     let mut others = TOWERS.iter().filter(|o| TOWERS.contains(&name) && **o != name);
     let worse = |o: &&str| told(o, &seen).is_none_or(|(n, against)| n < ENOUGH || against >= least + Laid::OUT);
-    // So lie the lairs of Asmodeus and Baalzebub among mazes.
-    let (enough, sure) = if TOWERS.contains(&name) || ["asmodeus", "baalz"].contains(&name) {
+    // So lie the lairs of Asmodeus, Baalzebub and Orcus among mazes.
+    let (enough, sure) = if TOWERS.contains(&name) || ["asmodeus", "baalz", "orcus"].contains(&name) {
         (TOWER, SURE)
     } else {
         (ENOUGH, 8)
     };
     Some(count >= enough && least as usize * sure <= count && others.all(worse))
+}
+
+/// Whether a level goes by this name by its stairs down and what was seen about them, all of which its map has there.
+pub fn known_by_stairs(name: &str, down: Square, seen: impl Fn(Square) -> Option<Terrain>) -> bool {
+    const FEW: usize = 6;
+    let (fits, least) = fit(name, None, &seen);
+    let lies = fits.iter().find(|l| l.places("down").any(|q| q == down));
+    let same = |l: &Laid| {
+        let all = (0..CELLS).map(Square::of_cell);
+        all.filter(|s| seen(*s).is_some() && l.terrain(*s).is_some()).count()
+    };
+    least == 0 && lies.is_some_and(|l| same(l) >= FEW)
 }
 
 /// How much of what was seen of a level is as one of the three levels of the Wizard's Tower has it, which look the same from

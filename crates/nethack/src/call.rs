@@ -1,7 +1,9 @@
 //! One call of the rules: what a game does next, and the playing of it.
 
+use std::sync::PoisonError;
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde_json::json;
 
 use crate::conduct::body;
@@ -207,18 +209,24 @@ impl Move {
         }
     }
 
-    pub async fn play(self, g: &mut Game) -> Result<(), Halt> {
+    /// Plays it. It is on the heap: as a part of each call all legs of the game together left the tests no room on a thread's stack.
+    pub fn play(self, g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+        Box::pin(self.plays(g))
+    }
+
+    async fn plays(self, g: &mut Game) -> Result<(), Halt> {
         // The one, then the other.
         for _ in 0..2 {
             body::ready(g).await?;
         }
         match self {
+            Move::Steady if no_wishscum::hides(&g.state) => no_wishscum::shows(g).await,
             Move::Steady if g.state.spent() => fight(g).await,
             Move::Steady => steady(g).await,
             Move::Fit => legs::fit::fit(g).await,
             Move::Seek(buy) => legs::stock::seek(g, buy).await,
             Move::Gamble(from, wish) => legs::stock::gamble(g, from, wish, |s, w| s.next_wish() == Some(w)).await,
-            Move::Quest => legs::quest::arrive(g).await,
+            Move::Quest => Box::pin(legs::quest::arrive(g)).await,
             Move::Leave => legs::quest::leave(g).await,
             Move::Bell => legs::quest::bell(g).await,
             Move::Valley => legs::vlad::valley(g).await,
@@ -226,14 +234,14 @@ impl Move {
             Move::Regain(relic) => legs::chase(g, relic).await,
             Move::Book => legs::book::book(g).await,
             Move::Invoke => legs::invoke::invoke(g).await,
-            Move::Sanctum => legs::sanctum::take(g).await,
-            Move::Climb => legs::climb::rise(g).await,
-            Move::Planes => legs::planes::cross(g).await,
+            Move::Sanctum => Box::pin(legs::sanctum::take(g)).await,
+            Move::Climb => Box::pin(legs::climb::rise(g)).await,
+            Move::Planes => Box::pin(legs::planes::cross(g)).await,
             Move::Away => stuck::away(g).await,
             Move::Flee => stuck::flee(g).await,
             Move::Heal => heal(g).await,
             Move::Delve => one_life::delve(g).await,
-            Move::Forage => no_wishscum::play(g).await,
+            Move::Forage => Box::pin(no_wishscum::play(g)).await,
             // Luck comes back as the turn passes a multiple of 600.
             Move::Wait => sit_out(g, 601 - g.state.hero.turn % 600).await,
         }
@@ -250,7 +258,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
             looked = again(&mut g).await;
         }
         if let Err(halt) = looked {
-            if let Some(end) = end(&halt) {
+            if let Some(end) = end(&halt, &g.state) {
                 let text = format!("{}: {halt}", ask.tool);
                 return Turn {
                     end: Some(end),
@@ -286,13 +294,20 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     if silent {
         came = again(&mut g).await;
     }
-    let shared = g.machine().hosts() > 1;
+    let sets = std::mem::take(&mut *g.sets.lock().unwrap_or_else(PoisonError::into_inner));
+    let (shared, tries) = (g.machine().hosts() > 1, g.tries.into_inner());
     let mut after = g.state;
+    after.course.tries += tries;
     after.course.shared = shared;
     match &came {
         Err(Halt::Stopped(Stop::Fight)) => after.course.beaten = after.course.beaten.saturating_add(1),
         _ if !after.hero.below(50) => after.course.beaten = 0,
         _ => {}
+    }
+    if after.hero.place != before.hero.place || after.pack.relics() != before.pack.relics() {
+        after.course.doomed = 0;
+    } else {
+        sets.into_iter().for_each(|set| after.course.fares(set));
     }
     let keep = watch::note(&before, &mut after, g.clock.now());
     let passed = after.hero.turn - before.hero.turn;
@@ -303,7 +318,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
         decided = Decision::Stuck(Why::NoProgress);
     }
     let end = match &came {
-        Err(halt) if end(halt).is_some() => end(halt),
+        Err(halt) if end(halt, &after).is_some() => end(halt, &after),
         // There is no save to go back to.
         _ if !after.ruleset.copies => None,
         _ => watch::ends(&before, &after, game.seated, g.clock.now()).map(End::Restore),
@@ -364,9 +379,34 @@ async fn again(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// How a game ended that stopped on `halt`, if it did.
-fn end(halt: &Halt) -> Option<End> {
+fn end(halt: &Halt, s: &State) -> Option<End> {
     Some(match halt {
-        Halt::Over(Death::Ascended) => End::Won("ascended".to_owned()),
+        Halt::Over(Death::Ascended) => {
+            let told = [
+                (s.found.blinks, "as an arch-lich that teleported on the Astral Plane"),
+                (s.found.crossed, "as an arch-lich that teleported on the Amulet's level"),
+                (
+                    s.found.strayed,
+                    "as an arch-lich that teleported by chance where the level bars it",
+                ),
+                (s.found.molts, "in bodies by a ring of polymorph that copies wore"),
+            ];
+            let told = told.iter().filter(|(n, _)| *n > 0);
+            let told: String = told.map(|(n, how)| format!(", {how}, times: {n}")).collect();
+            let led = match s.found.led {
+                0 => String::new(),
+                n => format!(", from the best of copies that came first to a level, times: {n}"),
+            };
+            let recalled = match s.found.recalled {
+                0 => String::new(),
+                n => format!(", by stairs that only a line before it had found, levels: {n}"),
+            };
+            let lady = match s.found.lady {
+                None => String::new(),
+                Some(turn) => format!(", with Excalibur from the best of copies that dipped a sword, on turn {turn}"),
+            };
+            End::Won(format!("ascended{told}{led}{recalled}{lady}"))
+        }
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),
         Halt::Lost(_) => End::Exited(halt.to_string()),
@@ -419,15 +459,19 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
     // After the ritual there is no turn to lose: on the stairs below Orcus one kicked at the air four times more in each life, and 400 of those
     // were over before its first move.
-    let deep = g.state.ruleset.finds_gear && g.state.invoked() && g.state.in_gehennom();
-    let hurried = handless || g.state.pressed(3) || deep;
+    let deep =
+        g.state.ruleset.finds_gear && g.state.invoked() && (g.state.in_gehennom() || g.state.pack.relics().amulet);
+    // Nor are there other dice in a line that the game refuses.
+    let hurried = handless || g.state.pressed(3) || deep || !g.state.engraves();
     // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
-    // Samurai died one death in every four of his lives there.
-    if deep {
+    // Samurai died one death in every four of his lives there. So it is above Gehennom: a Ranger with the Amulet came to one and the same moment of a
+    // fight on Medusa's isle six times, from three saves, and to another beside the Wizard seven times.
+    // And so it is anywhere: a Rogue below Vlad's Tower lived one life 38 times, in 165 s. The copies have these till its first turns are played (`watch.rs`
+    // `note`).
+    if g.state.ruleset.finds_gear {
         g.state.course.dice = owed.div_ceil(4);
     }
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
-        g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
         let moves = if handless { owed } else { owed.div_ceil(4) };

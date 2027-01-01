@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::flee;
 use super::live::shifted;
+use super::trek::{USED, dry};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Square;
@@ -60,12 +61,21 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
             delve(c, i).await
         })
     });
-    let (place, had) = (g.state.hero.place, g.state.fills());
+    let from = g.state.clone();
+    let (place, fills) = (from.hero.place, from.fills());
+    let had = g.state.pack.sum(dry);
     let judge = |t: &Tried<Ended>| {
         tracing::debug!(copy = t.index, out = ?t.out, steps = t.log.len(), turn = t.state.hero.turn, hp = t.state.hero.hp, at = ?t.state.hero.at, said = ?t.state.view.messages.last(), about = %t.state.about(), "a delve");
         match t.out {
-            // The sea ran into its first hole, and washed four scrolls of charging blank.
-            Ok(Ended::Through) | Err(Halt::Refused(Refusal::Fishes)) if t.state.fills() < had => Verdict::Worth(2),
+            // The sea ran into its first hole, and washed four scrolls of charging blank, or left its armor rusty.
+            Ok(Ended::Through) | Err(Halt::Refused(Refusal::Fishes))
+                if t.state.fills() < fills
+                    || t.state.soaked(&from) > 0
+                    || t.state.pack.sum(dry) + USED < had
+                    || t.state.wardrobe() < from.wardrobe() =>
+            {
+                Verdict::Worth(2)
+            }
             Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(20) => Verdict::Take,
             Ok(Ended::Through) => Verdict::Take,
             Ok(Ended::Hard) => Verdict::Worth(1),

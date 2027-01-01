@@ -19,7 +19,7 @@ pub struct Ruleset {
     pub means: &'static str,
     /// May she play in copies, and go back to a save?
     pub copies: bool,
-    /// May copies be used to try for a wish, or to pick the best of many new levels?
+    /// May copies be used to try for a wish, or to pick the best of many new levels? A no-wishscum hero's may do the latter from the ritual on.
     pub wish_fishing: bool,
     /// Is the hero's gear what is found on the way, with no wish to count on?
     pub finds_gear: bool,

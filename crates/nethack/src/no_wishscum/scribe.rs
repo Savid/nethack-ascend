@@ -4,30 +4,38 @@
 //! and read or drink one of what came of it, and the hero zaps as the copy did that has what it wants.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::live::shifted;
-use super::{ink, loot, past, shape};
+use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Square};
+use crate::data::{Class, Kind, Slot, Species};
+use crate::dice;
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::{RELICS, invoke};
+use crate::legs::{RELICS, climb, invoke};
 use crate::look;
 use crate::machine::Step;
 use crate::map::route::{Reach, Way};
 use crate::map::{Terrain, TrapKind};
-use crate::moves::{put_on, walk};
+use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Bless, Form, Item, Pack, Prop, State, Worn};
 use crate::text::Conditions;
 
 /// The fewest scrolls that are worth a charge.
 const LEAST: u32 = 2;
+/// What it brings each piece of its armor to before the Valley: at five the next goes up in smoke four times in five.
+const BEST: i16 = 5;
+/// The charges that a scroll gives a wand of polymorph, or nearly.
+const EACH_FILL: u32 = 8;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
+/// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
+/// within half an hour of the Quest, and 26 of 77 with fewer.
+const SPARE: u32 = 5;
 /// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
 const SETS: usize = 8;
 const COPIES: usize = 64;
@@ -97,7 +105,8 @@ impl State {
         let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
         // One foe strikes it for the four turns that a pile takes. A Caveman with a xorn at him wrote away the paper for it.
         let calm = !self.pressed(1) || self.foes_in(1).count() < 2 && !self.hero.below(60);
-        shown && sees && calm && !self.hero.floats() && self.hero.form.is_none_or(Form::hands)
+        // A mind flayer at the Castle and vampires in the mazes kept 20 sheets each, as what flies was taken for out of reach of the floor.
+        shown && sees && calm && self.hero.reaches_floor() && self.hero.form.is_none_or(Form::hands)
     }
 }
 
@@ -108,9 +117,127 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
     }
 
+    /// How many scrolls of charging it has lost since `from`, past the Castle's wand: burnt, cursed, stolen or left behind. Each is eight bodies.
+    /// What it read fills a wand, and what turned blank one zap makes anew.
+    pub fn forfeits(&self, from: &State) -> i64 {
+        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH) + 8 * s.fills());
+        let washed = i64::from(self.blanks()) - i64::from(from.blanks());
+        if !from.reached.contains(&Goal::Wand) {
+            return 0;
+        }
+        ((bodies(from) - bodies(self)).max(0) / 8 - washed.max(0)).max(0)
+    }
+
+    /// The scrolls of teleportation that it has for its leaps, from the Castle's wand to the ritual. In 103 games copies read or lost two of them a
+    /// hero in fights, water and fire, and a scroll of charging, eight bodies, was laid under a zap for the next.
+    pub fn leaps_left(&self) -> u32 {
+        if self.invoked() || !self.reached.contains(&Goal::Wand) {
+            return 0;
+        }
+        self.pack.sum(|i| i.kind == Kind::SCR_TELEPORTATION)
+    }
+
+    /// How many of those it has lost since `from`.
+    pub fn leaps_lost(&self, from: &State) -> i64 {
+        if self.invoked() {
+            return 0;
+        }
+        i64::from(from.leaps_left().saturating_sub(self.leaps_left()))
+    }
+
+    /// How many of the scrolls that its leaps, its bodies and its relics hang on water has blanked since `from`. What it read leaves no blank one.
+    pub fn soaked(&self, from: &State) -> u32 {
+        const DEAR: [Kind; 5] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_CONFUSE_MONSTER,
+            Kind::SCR_CHARGING,
+            Kind::SCR_GENOCIDE,
+            Kind::SCR_REMOVE_CURSE,
+        ];
+        let dear = |s: &State| s.pack.sum(|i| DEAR.contains(&i.kind));
+        let blank = |s: &State| s.pack.sum(Item::blank);
+        let gone = dear(from).saturating_sub(dear(self));
+        gone.min(blank(self).saturating_sub(blank(from)))
+    }
+
     /// The scrolls that a zap may make something better of.
     pub fn pile(&self) -> u32 {
         self.pack.sum(Item::sound)
+    }
+
+    /// Its old sheets by stacks. Blank ones are one, whatever letters they are under: they merge as it lays them down.
+    fn stacks(&self) -> Vec<u32> {
+        let old = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.sound() && !i.blank())
+            .map(|i| i.count);
+        let clean = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.sound() && i.blank())
+            .map(|i| i.count)
+            .sum();
+        old.chain([clean]).filter(|n| *n > 0).collect()
+    }
+
+    /// The next scroll that it makes several of by one zap at one stack, as a stack stays a stack, of how many sheets, and how many it wants for all such.
+    /// First what takes it up to the Quest or down again, where its paper is all of one stack: no zap makes two kinds of that ([`haul`]). Then four of
+    /// teleportation for the way down from the Castle: of 50 heroes that took the Book the 11 with two of them or more all came to the Amulet, and 18 of the
+    /// 39 with fewer, and most went into the Valley with one.
+    fn batch(&self) -> Option<(Kind, u32, u32)> {
+        /// Of more than four one stack in four breaks under a zap, not one in eight.
+        const MOST: u32 = 4;
+        const FLOCK: u32 = 3;
+        let zaps = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.shifter().is_some() && self.fills() > 0;
+        let stacks = self.stacks();
+        let n = stacks.iter().copied().max().unwrap_or(0).min(MOST);
+        // A Samurai with a xorn at him laid them down in 298 copies that died of it.
+        if !zaps || n == 0 || self.pressed(2) || self.found.flown.max(self.found.brewed) >= VAIN {
+            return None;
+        }
+        let lacks = self.lacks_way();
+        if n < LEAST {
+            // One sheet makes what goes with the one that it holds.
+            let mut pair = PAIR.into_iter().filter(|k| lacks.contains(k));
+            return pair.next().filter(|_| pair.next().is_none()).map(|k| (k, 1, 1));
+        }
+        if let Some(kind) = PAIR.iter().rev().find(|k| stacks.len() == 1 && lacks.contains(k)) {
+            // The last sheet is for the other of the two.
+            let both = PAIR.iter().all(|k| lacks.contains(k));
+            let n = if both { n.min(stacks[0] - 1) } else { n };
+            return Some((*kind, n, if *kind == Kind::SCR_TELEPORTATION { 2 * n } else { n }));
+        }
+        // The way up to the Quest, out of it and down again takes three.
+        let need = if self.lacks_bell() { 5 } else { 3 };
+        let short = self.sets_out() && n >= FLOCK && self.pack.count(Kind::SCR_TELEPORTATION) < need;
+        // They leap for nobody who has nothing that confuses: a Barbarian made three of his three sheets, twice, and walked for 300 s.
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
+        let dazes = cursed || self.forgets() || self.pack.holds(DAZE);
+        short.then_some(if dazes {
+            (Kind::SCR_TELEPORTATION, n, n)
+        } else {
+            (DAZE, 1, n)
+        })
+    }
+
+    /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
+    /// sheets, and nothing counted those as paper any more: a Ranger went to the Valley with eleven that confuse, an empty wand and no scroll for it.
+    fn surplus(&self) -> Option<(Is, u32)> {
+        // Two leaps are little worth to one that has no body left for what comes after.
+        let leaps = if self.fills() == 0 { 2 } else { 4 };
+        // The way up to the Quest, out of it and down again takes three more.
+        let trip = if self.lacks_bell() { 3 } else { 0 };
+        let daze: Is = |i| i.kind == Kind::SCR_CONFUSE_MONSTER && i.spare();
+        let leap: Is = |i| i.kind == Kind::SCR_TELEPORTATION && i.spare();
+        let more = |(is, leaps): (Is, u32)| (is, self.pack.sum(is).saturating_sub(leaps));
+        [(daze, leaps), (leap, leaps + trip)]
+            .map(more)
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .filter(|(_, n)| *n >= LEAST)
     }
 
     /// The sheets it keeps till it has the Book and no relic of it is cursed: the Wizard had cursed those of 18 heroes in 24, and a zap makes
@@ -120,6 +247,144 @@ impl State {
         let candelabrum = self.pack.relics().candelabrum;
         let poor = !candelabrum && self.pack.charges(Kind::WAN_POLYMORPH) < 2 && self.fills() == 0;
         if poor || self.booked() { 0 } else { SHEETS }
+    }
+
+    /// The sheets that it keeps of what would be armor, for what frees a relic, where it has no scroll that does. A lich cursed a Priest's candles once
+    /// all of his paper was armor, and 17 of his 97 lives were given up for want of it.
+    pub fn withholds(&self) -> u32 {
+        /// With so many scrolls that charge two of them do for that as well ([`supply`]): a Ranger with 18 had two sheets, and one gave his shield five
+        /// points.
+        const MANY: u32 = 4;
+        if self.fills() >= MANY {
+            return 0;
+        }
+        let frees = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        self.reserve().saturating_sub(self.pack.sum(frees))
+    }
+
+    /// Whether it has the Castle's wand and has yet to enter Gehennom: what its paper makes of its armor there it wears all the way down and up. Winners enter
+    /// the Valley at AC -24 in the middle, and it came there at -13, with four sheets in five kept for later.
+    pub fn gears_up(&self) -> bool {
+        let below = self.reached.contains(&Goal::Valley) || self.in_gehennom();
+        self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
+    }
+
+    /// The bodies, a charge each and eight for a scroll that charges, that armor leaves it. Of 527 heroes in the Valley 246 of the 325 with 21 or more
+    /// took the Amulet, and 45 of the 95 with 12 or fewer. At the Book it was 233 of 258 with 13 or more, and 103 of 174 with fewer, with both rings of
+    /// polymorph as well as without. The way to the Bell takes eight, and the one from there to the Valley a few.
+    pub fn body_floor(&self) -> u32 {
+        const QUEST: u32 = 29;
+        const CASTLE: u32 = 24;
+        const VALLEY: u32 = 21;
+        const BOOK: u32 = 13;
+        match () {
+            () if self.pack.relics().book => BOOK,
+            () if self.in_gehennom() => VALLEY,
+            () if self.lacks_bell() => QUEST,
+            () => CASTLE,
+        }
+    }
+
+    /// Whether one more zap leaves it those: only then is its paper for anything but more of them.
+    pub fn affords(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        self.fills() > 0 && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
+    }
+
+    /// Whether it may use a sheet for its armor that costs no charge: it has those bodies, or nothing that makes any of a sheet. A scroll of enchant armor is
+    /// paper as any other till then. After the ritual none is made of paper that it still holds.
+    pub fn spares_sheet(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        let takes = self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let paper = takes && (charges > 0 || self.charges());
+        self.invoked() || !paper || charges + EACH_FILL * self.fills() >= self.body_floor()
+    }
+
+    /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
+    pub fn low_pieces(&self) -> u32 {
+        const LOW: i16 = 3;
+        let low = |i: &&Item| i.on() && loot::clings(i) && i.spe < LOW;
+        self.pack.items.iter().filter(low).count() as u32
+    }
+
+    /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
+    fn lacks_kit(&self) -> Option<Kind> {
+        let good = |k: &Kind| self.pack.count(*k) > self.pack.count_of(*k, Bless::Cursed);
+        let lacks = [Kind::SCR_REMOVE_CURSE, TRAPS].into_iter().find(|k| !good(k));
+        lacks.filter(|_| self.gears_up() && self.found.brewed < VAIN)
+    }
+
+    /// Whether one of its old sheets becomes the scroll that frees a relic before its leaps get theirs: the first leap keeps its two. Of 71 heroes that kept
+    /// sheets for one leap alone 47 came to the Valley with such a scroll, and of 39 that kept them for all 18. A sheet and a charge are half a leap, and
+    /// with one cursed relic there is no ritual.
+    pub fn cures_first(&self) -> bool {
+        const LEAP: u32 = 2;
+        self.lacks_kit() == Some(Kind::SCR_REMOVE_CURSE) && self.pile() > self.leap_sheets().min(LEAP)
+    }
+
+    /// The sheets that its leaps still take, which no armor gets: one to Vlad's Tower, one to the Wizard's and one from there to the vibrating square,
+    /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
+    /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
+    pub fn leap_sheets(&self) -> u32 {
+        let (plain, daze) = self.leap_lacks();
+        plain + daze
+    }
+
+    /// The leaps that it has still to read for, whatever does alone counted off: how many scrolls of teleportation go with one that confuses.
+    ///
+    /// Two are for the way to the Book. While it gears up those that take it to its Quest and down from there are beside them: its armor took what
+    /// they left, and of heroes with such armor half came to the Valley with no leap. Without one at the Book the ritual was at 180 s, and at 42 with it.
+    pub fn leaps_due(&self) -> u32 {
+        let relics = self.pack.relics();
+        let leaps: u32 = match () {
+            () if self.invoked() || !self.reached.contains(&Goal::Wand) => 0,
+            () if self.gears_up() => {
+                let up = self.strands() && self.lacks_bell();
+                let down = self.lacks_bell() || !self.past_medusa();
+                2 + u32::from(up) + u32::from(down)
+            }
+            () if relics.book => 1,
+            () if relics.candelabrum => 2,
+            () => 3,
+        };
+        // The Orb of Fate leaps for no scroll.
+        let orb = if self.pack.items.iter().any(Item::leaps) { 2 } else { 0 };
+        leaps.saturating_sub(orb + self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed))
+    }
+
+    /// How many scrolls of teleportation, and how many that confuse, it lacks for those.
+    fn leap_lacks(&self) -> (u32, u32) {
+        let due = self.leaps_due();
+        let plain =
+            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
+        let daze = if self.forgets() { 0 } else { due.saturating_sub(dazes) };
+        (due.saturating_sub(plain), daze)
+    }
+
+    /// The sheets of a `pile` that become scrolls of charging while it gears up: what its leaps take stays, or the `batch` that takes it to its Quest and back,
+    /// which is some of the same. Taken off one after the other they left a hero 4 of 17. Short of bodies, with one such scroll or none, four go into that all the
+    /// same: a Caveman with 14 and seven sheets would have made none.
+    pub fn charging_sheets(&self, pile: u32, batch: u32) -> u32 {
+        const FIRST: u32 = 4;
+        let short = self.fills() < 2 && !self.affords();
+        let least = if short { pile.min(FIRST) } else { 0 };
+        pile.saturating_sub(self.leap_sheets().max(batch)).max(least)
+    }
+
+    /// The scroll that it makes next for those leaps, and how many, once it has the Bell: what goes with one that it holds comes first. A sheet is no
+    /// leap: 28 heroes of 100 came to the Valley with scrolls of teleportation and nothing that confuses.
+    pub fn lacks_leap(&self) -> Option<(Kind, u32)> {
+        if !self.gears_up() || self.lacks_bell() {
+            return None;
+        }
+        match self.leap_lacks() {
+            (0, 0) => None,
+            (plain, daze) if daze > plain || plain == 0 => Some((DAZE, daze - plain.min(daze - 1))),
+            (plain, 0) => Some((Kind::SCR_TELEPORTATION, plain)),
+            // It leaves the sheets for what goes with them.
+            (plain, _) => Some((Kind::SCR_TELEPORTATION, plain.min(self.pile().div_ceil(2)).max(1))),
+        }
     }
 
     /// Whether it has the Book and no relic of it is cursed. What it needs from there on is charges: one swallows the high priest, and the
@@ -142,6 +407,13 @@ impl State {
         }
     }
 
+    /// Whether it stands on the stairs to the Sanctum. What lies there may change too: the relics do not (`zap.c` `obj_resists`).
+    fn on_steps(&self) -> bool {
+        let at = self.hero.at;
+        let down = self.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == at);
+        self.invoked() && down
+    }
+
     /// The nearest bare floor to lay a pile on: what else lies there would change too.
     fn spread(&self) -> Option<Square> {
         const FAR: u32 = 30;
@@ -150,14 +422,23 @@ impl State {
             let clear = !self.found.things.contains_key(&(q.cell() as u16)) && self.monster_at(q).is_none();
             self.bare(q) && clear && !self.boulders().contains(&q)
         };
-        if free(at) {
+        // A zap down makes other words of what copies wrote there in the dust, and two times in five they are cut or burned into the floor for good
+        // (`zap.c` `zap_updown`). No hand writes over those, and 63 of 64 copies walked off their next pile.
+        let marred = self.found.scorched == Some((self.hero.place, at));
+        if free(at) && !marred {
             return Some(at);
         }
         let level = self.level()?;
         let reach = Reach::new(level, at, &self.way(&[]));
-        let floor = level.squares(Terrain::Floor).filter(|q| free(*q));
+        let floor = level.squares(Terrain::Floor).filter(|q| *q != at && free(*q));
         let near = floor.filter_map(|q| Some((reach.cost(q)?, q))).min();
-        near.filter(|(cost, _)| *cost < FAR).map(|(_, q)| q)
+        let near = near.filter(|(cost, _)| *cost < FAR).map(|(_, q)| q);
+        near.or(free(at).then_some(at))
+    }
+
+    /// Marks the floor that it zapped a pile on, which the next one keeps away from.
+    pub(super) fn mars(&mut self) {
+        self.found.scorched = Some((self.hero.place, self.hero.at));
     }
 
     /// The marker, once its ink does for no scroll of charging. Ink fills it once in its life, to 50 or more however little it had
@@ -176,7 +457,7 @@ impl State {
         let leapt = place.branch == Branch::Gehennom && place.level >= 8;
         let thin = self.blanks() < 3 && self.fills() == 0 && self.pack.charges(Kind::WAN_POLYMORPH) < 3;
         let held = self.pack.holds(Kind::SCR_GENOCIDE);
-        held || (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
+        held || (leapt || !self.has_say()) && (self.pack.relics().candelabrum || !thin)
     }
 
     /// Whether it may have cursed relics to free before the ritual.
@@ -184,14 +465,63 @@ impl State {
         self.pack.relics().book && !self.invoked() && (self.hero.cursed_turn > self.found.proved || self.jinxed())
     }
 
+    /// Whether it has a scroll of remove curse for something else than the relics known to be cursed, without which there is no ritual. On the level of
+    /// the vibrating square a Monk made one six times for his Bell, and read each confused for the curse that a potion of gain level needs: the
+    /// ritual was at 304 s, and at 16 s for another from the same save.
+    pub fn spares_cure(&self) -> bool {
+        let scrolls = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
+        scrolls > if self.invoked() { 0 } else { self.cursed_relics() }
+    }
+
+    /// How many relics are known to be cursed. A scroll of remove curse that is not blessed frees one, taken in hand.
+    pub fn cursed_relics(&self) -> u32 {
+        let bound = |i: &&Item| i.cursed() && RELICS.contains(&i.kind);
+        self.pack.all().filter(bound).count() as u32
+    }
+
+    /// What a copy has to make to read for the vibrating square, how many scrolls of the two, and the stacks it may lay down for them. None where
+    /// there are fewer of those than it lacks, as one stack becomes one kind.
+    pub fn lays_for_square(&self) -> Option<(usize, Vec<char>)> {
+        /// A turn each.
+        const LAID: usize = 3;
+        let holds = |kind| self.pack.items.iter().any(|i| i.kind == kind && !i.cursed());
+        let dazed = self.hero.is(Conditions::CONFUSED) || holds(DAZE) || holds(Kind::POT_CONFUSION);
+        let lacks = usize::from(!holds(TRAPS)) + usize::from(!dazed);
+        // What it reads is no paper, and what a zap makes of a cursed one is cursed.
+        let paper = |i: &&Item| {
+            let scroll = i.kind.class() == Class::Scroll && !i.name.contains("unpaid");
+            scroll && !i.cursed() && ![TRAPS, DAZE].contains(&i.kind)
+        };
+        let stacks = self.pack.items.iter().filter(paper);
+        let stacks: Vec<char> = stacks.filter_map(|i| i.letter).take(LAID).collect();
+        (lacks <= stacks.len()).then_some((lacks, stacks))
+    }
+
     /// Whether a relic is known to be cursed.
-    fn jinxed(&self) -> bool {
+    pub fn jinxed(&self) -> bool {
         self.pack.all().any(|i| i.cursed() && RELICS.contains(&i.kind))
     }
 
     /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
     fn frees(&self) -> bool {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
+    }
+
+    /// Whether it has something to lift a curse with, or to make that of.
+    pub fn may_lift(&self) -> bool {
+        let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
+        let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
+        let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
+        let fills = self.fills() > 0 && self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let zaps = self.shifter().is_some() || fills;
+        // That wand takes the Bell's charges with its curse, so nobody zaps it at that. A Knight who had one and nothing else stood on the vibrating
+        // square with a cursed Bell for half an hour, and no save of those was given up.
+        let bell = self
+            .pack
+            .find(|i| i.kind == Kind::BELL_OF_OPENING && i.cursed())
+            .is_some();
+        let cancels = !bell && self.pack.charges(Kind::WAN_CANCELLATION) > 0;
+        self.frees() || inks || paper && zaps || cancels
     }
 
     /// Whether it looks for any scroll that lies about: a zap makes one of remove curse of it, and it may be one. Three heroes of four stood on
@@ -323,6 +653,43 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
     invoke::lift(g).await
 }
 
+impl State {
+    /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears. With the
+    /// Amulet a cursed scroll of teleportation does nothing (`teleport.c` `level_tele`).
+    pub fn freer(&self) -> Option<char> {
+        const WORTH: u32 = 2;
+        const GOES_BY: [Kind; 4] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_MAGIC_MAPPING,
+            Kind::SCR_CHARGING,
+            Kind::POT_FULL_HEALING,
+        ];
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let dazed = self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let reads = !dazed && self.hero.form.is_none_or(Form::hands);
+        let bound = self.pack.sum(|i| i.cursed() && GOES_BY.contains(&i.kind));
+        let on = |i: &Item| i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) && i.kind != Pack::STAYS;
+        // By its curse a potion lifts it a level, and a scroll shows the portal of a plane to who has nothing to confuse itself with.
+        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
+        let keeps = self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0;
+        let due = climbs && reads && !keeps && (bound >= WORTH || self.pack.items.iter().any(on));
+        let scroll = self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed));
+        scroll.filter(|_| due)?.letter
+    }
+}
+
+/// Reads it. Says whether it did.
+pub async fn free(g: &mut Game) -> Result<bool, Halt> {
+    let shown = g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed;
+    let Some(l) = g.state.freer().filter(|_| shown && !g.copy) else {
+        return Ok(false);
+    };
+    let turn = g.state.hero.turn;
+    g.keys(format!(r"r{l}\e")).await?;
+    tracing::info!(said = ?g.state.view.messages, text = %g.state.progress().summary, "freed what it carries of its curses");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
@@ -342,7 +709,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // At once: a Caveman set out with the scroll unread in four lines of six, and read it in none.
     let calm = !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
-    if g.state.jinxed() && !g.state.invoked() && g.state.frees() && calm && !g.copy {
+    if g.state.jinxed() && !g.state.invoked() && g.state.frees() && g.state.takes_bound() && calm && !g.copy {
         return invoke::lift(g).await;
     }
     // Past the leap it has no paper and no charge left for that: a Barbarian stood on the square with fourteen candles and a cursed Candelabrum
@@ -352,6 +719,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
             return ink::write(g, Kind::SCR_REMOVE_CURSE).await;
         }
         let sum = |is: fn(&Item) -> bool| g.state.pack.sum(is);
+        // A Tourist and a Ranger laid down three scrolls of charging for one relic each.
+        let bound = g.state.cursed_relics();
         // One that charges makes it as well as any, where the wand can do without.
         let (is, n): (fn(&Item) -> bool, u32) = match (sum(Item::sound), sum(Item::spare)) {
             (0, 0) => (
@@ -364,7 +733,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         // However often a zap made nothing: without it there is no ritual, and a pile in vain tells what is cursed. A Rogue with six charges had
         // two sheets that the Wizard had cursed unseen, and stood on the square with a cursed Bell for a hundred lines.
         if n > 0 && g.state.shifter().is_some() {
-            return change(g, is, n, Kind::SCR_REMOVE_CURSE).await;
+            return change(g, is, n.min(bound), Kind::SCR_REMOVE_CURSE).await;
         }
         if cancel(g).await? {
             return Ok(true);
@@ -436,9 +805,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (Kind::SCR_CONFUSE_MONSTER, 2, priests && !leap),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
-        // The last paper is for the scroll of confuse monster beside the one of taming.
-        (Kind::SCR_GOLD_DETECTION, 1, up && !(priests && leap)),
-        (Kind::SCR_CONFUSE_MONSTER, 1, up),
+        // The last paper is for the scroll of confuse monster beside the one of taming. With the Amulet the two wait till the sea lies behind it
+        // ([`light`]).
+        (TRAPS, 1, up && !(priests && leap) && !s.pack.relics().amulet),
+        (DAZE, 1, up && !s.pack.relics().amulet),
     ];
     let next = wants
         .into_iter()
@@ -447,6 +817,106 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return ink::write(g, kind).await;
     }
     if up { curse(g).await } else { Ok(false) }
+}
+
+impl State {
+    /// Which of the two scrolls that show it the portals of the Planes it lacks and has the ink for, once no water is left on its way up: the moat
+    /// of the Castle and Medusa's sea wash three scrolls in four blank (`trap.c` `water_damage`), and of 21 heroes on the Plane of Earth two held
+    /// what to read there.
+    pub fn lights(&self) -> Option<Kind> {
+        // With bad Luck one that nobody has read is written 1 time in 570 (`rnd.c` `rnl`), and with the Amulet a point of that goes every 300 turns.
+        const LAST: i16 = 4;
+        /// Medusa lives no higher (`dungeon.lua`).
+        const HIGHEST: u8 = 21;
+        let medusa = self.dungeon.special("medusa").map_or(HIGHEST, |p| p.level);
+        let above = self.in_branch(Branch::Doom) && self.hero.place.level < medusa;
+        let lucky = self.luck() > -2 || self.depth() <= LAST;
+        let kind = match () {
+            () if !self.pack.holds(TRAPS) => TRAPS,
+            // Whoever reads one that is cursed sees them (`read.c` `seffect_gold_detection`).
+            () if self.pack.count_of(TRAPS, Bless::Cursed) == 0 && !self.pack.holds(DAZE) && self.dazes() == 0 => DAZE,
+            () => return None,
+        };
+        (self.pack.relics().amulet && above && lucky && self.inks(kind)).then_some(kind)
+    }
+
+    /// The fountain that is least out of its way up.
+    fn font(&self) -> Option<Square> {
+        /// The squares that it goes aside for one.
+        const ASIDE: u32 = 4;
+        let level = self.level()?;
+        let boulders = self.boulders();
+        let reach = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let up = level.up().and_then(|up| Some((up, reach.cost(up)?)));
+        let aside = |q: Square| {
+            let cost = reach.cost(q)?;
+            Some(up.map_or(cost, |(up, all)| (cost + u32::from(q.dist(up))).saturating_sub(all)))
+        };
+        let free = |q: &Square| {
+            let new = !self.found.waters.contains(&(self.hero.place, *q));
+            new && (*q == self.hero.at || self.monster_at(*q).is_none())
+        };
+        let all = level.squares(Terrain::Fountain).filter(free);
+        let near = all.filter_map(|q| Some((aside(q)?, q))).min();
+        near.filter(|(aside, _)| *aside <= ASIDE).map(|(_, q)| q)
+    }
+}
+
+/// Writes what shows it the portals of the Planes, above Medusa's level and before all else that takes ink: of 26 heroes that came past the moat 14
+/// had ink for it, and five of those a sheet. Says whether it did something.
+pub async fn light(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    match s.lights().filter(|_| !g.copy && s.brews()) {
+        Some(kind) if s.blanks() > 0 => ink::write(g, kind).await,
+        Some(_) => rinse(g).await,
+        None => Ok(false),
+    }
+}
+
+/// Dips a scroll that it can do without into a fountain by the way, which leaves it blank whatever its Luck (`fountain.c` `dipfountain`). Copies
+/// go there and dip first, as something may come out of the water. Says whether it has paper of it.
+async fn rinse(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let spare = |i: &&Item| {
+        let used = i.blank() || i.charges() || [TRAPS, DAZE].contains(&i.kind);
+        i.kind.class() == Class::Scroll && !used && !i.name.contains("unpaid")
+    };
+    // On cursed paper it writes one that wants no confused reader.
+    let scroll = s.pack.items.iter().filter(spare).max_by_key(|i| (i.cursed(), i.old()));
+    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(s.font()) else {
+        return Ok(false);
+    };
+    let (place, form) = (s.hero.place, s.hero.form);
+    let set = g.copies(COPIES, "a fountain", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            walk(c, at, "a fountain").await?;
+            c.keys(r"#dip\r").await?;
+            c.answer("want to dip?", scroll).await?;
+            c.answer(" into the fountain", "y").await?;
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        let came = t.out.is_ok() && !t.died() && s.view.prompt.is_none() && s.hero.place == place;
+        if came && s.blanks() > 0 && s.pack.relics().amulet && s.hero.form == form {
+            Verdict::Worth(s.hero.hp.into())
+        } else {
+            Verdict::Never
+        }
+    };
+    if let Some(best) = set.best(judge).await {
+        g.replay(best.log).await?;
+    }
+    let washed = g.state.blanks() > 0;
+    if !washed {
+        g.state.found.waters.push((place, at));
+    }
+    tracing::info!(washed, ?at, said = ?g.state.view.messages, text = %g.state.progress().summary, "a scroll into a fountain");
+    Ok(washed)
 }
 
 /// Makes scrolls of charging of its old and blank ones by one zap, the last charge too: each of them gives the wand more. Heroes came to the
@@ -472,17 +942,59 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // an empty wand.
     let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
     let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
-    let pile = s.pack.sum(is).saturating_sub(writes);
+    let sheets = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
-    let due = s.shifter().is_some() && pile >= least && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
+    // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
+    let more = s.fills() >= most && s.wants_bodies();
+    // What armor left for a cursed relic goes for bodies only where no scroll is left that charges.
+    let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
+    let pile = match () {
+        // What its armor wants of its paper it gets once there are bodies enough.
+        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has one of those or none.
+        () if s.gears_up() => s.charging_sheets(sheets, 0),
+        () if more => sheets.saturating_sub(SPARE),
+        () if plated => sheets.saturating_sub(s.withholds()),
+        () => sheets,
+    };
+    let least = if more { 1 } else { least };
+    // Nor does it make any for wands that can take no more: a hero whose wand had been charged seven times had 12,664 copies burst it, for 80 of the 98
+    // seconds from Sokoban to Earth.
+    let takes = s.shifter().is_some() && s.chargeable().is_some() && (s.found.scribed < VAIN || elsewhere);
+    let due = takes && pile >= least && (s.fills() < most || more);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
+    // One zap may make what takes it on its way as well.
+    if haul(g).await? {
+        return Ok(true);
+    }
+    // One with no scroll that charges makes that first, and keeps what its leaps take if four sheets are left for it: an Archeologist made three scrolls of
+    // teleportation of his five, and had no body left.
+    const PLENTY: u32 = 4;
+    let batch = g.state.batch();
+    let first = due && g.state.fills() == 0;
+    if let Some((kind, n, _)) = batch.filter(|_| !first) {
+        return change(g, Item::sound, n, kind).await;
+    }
+    let s = &g.state;
+    let all = batch.map_or(0, |(.., all)| all);
+    let pile = match s.gears_up() {
+        true => s.charging_sheets(sheets, all),
+        false => pile - all.min(pile.saturating_sub(PLENTY)),
+    };
+    let bare = takes && s.fills() < most;
+    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
+        return change(g, of, n, Kind::SCR_CHARGING).await;
+    }
     if due {
         return change(g, is, pile, Kind::SCR_CHARGING).await;
+    }
+    let s = &g.state;
+    if s.wants_teleport() && s.pile() > 0 && s.shifter().is_some() && s.found.flown < VAIN {
+        return change(g, Item::sound, 1, Kind::SCR_TELEPORTATION).await;
     }
     // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
@@ -505,18 +1017,393 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
+/// Makes the scroll that frees a relic, and then, from the Bell on, writes or makes those of its leaps down to the Book before its armor gets any paper. A
+/// leap is worth three charges, and the last scroll that charges stays unread for it. Says whether it did something.
+pub async fn outfit(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let bound = s.sets_out() || s.in_branch(Branch::Quest);
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let calm = bound && hands && !s.pressed(2) && !s.in_shop() && s.brews();
+    // With one charge left it reads the last scroll that charges.
+    let least = match s.fills() {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let spare = |s: &State| s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > least;
+    // What takes it up to the Quest and back comes before that.
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    // A scroll that charges comes before all, as it is eight zaps.
+    if calm && !g.copy && !way && spare(s) && s.fills() > 0 && s.cures_first() {
+        return change(g, Item::sound, 1, Kind::SCR_REMOVE_CURSE).await;
+    }
+    let Some((kind, n)) = s.lacks_leap().filter(|_| calm && !g.copy) else {
+        return Ok(false);
+    };
+    if haul(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if s.writes(kind) {
+        return ink::write(g, kind).await;
+    }
+    let tried = if kind == DAZE { s.found.brewed } else { s.found.flown };
+    // A stack becomes one kind, and two stacks seldom the same.
+    let n = n.min(s.stacks().into_iter().max().unwrap_or(0));
+    if !spare(s) || n == 0 || tried >= VAIN {
+        return Ok(false);
+    }
+    change(g, Item::sound, n, kind).await
+}
+
+/// On its way to the Castle it makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph that it found: a stack stays a
+/// stack, and what it does not read is paper to the next zap as before. [`loot::enchants`] keeps enough of it: of 217 heroes 63 had such a wand at Dlvl
+/// 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand its paper and its charges are for bodies, for leaps and for what
+/// the ritual takes, and none is for points: of 80 heroes the 40 with three pieces of +3 came no further up with the Amulet than the 40 without. Says
+/// whether it did something.
+pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
+    /// It keeps ten on its way there, so with fewer there is little to read.
+    const PAPER: u32 = 12;
+    /// The pieces that gain two or three points each.
+    const PIECES: usize = 3;
+    /// Zaps on its way to the Castle.
+    const TRIES: u8 = 2;
+    /// With two left it asks the Castle's wand for no other.
+    const CHARGES: u32 = 3;
+    if Box::pin(coat(g)).await? || Box::pin(cobble(g)).await? {
+        return Ok(true);
+    }
+    if g.state.reached.contains(&Goal::Wand) {
+        return provide(g).await;
+    }
+    let s = &g.state;
+    let plain = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2;
+    let plain = s.pack.items.iter().filter(plain).count();
+    // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
+    let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
+    let due = s.found.plated < TRIES && !known && !s.in_shop();
+    let own = !s.hero.polymorphed && s.hero.form.is_none();
+    let able = own && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4);
+    if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
+        return Ok(false);
+    }
+    // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
+    shape::sound(g).await?;
+    if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
+        return Ok(false);
+    }
+    // Ten stay unread, and are paper as before.
+    let n = g.state.pile();
+    change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
+}
+
+/// Makes the scrolls of its kit that it has yet to have before the Valley, one of one sheet each. Says whether it did something.
+async fn provide(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    // What takes it up to the Quest and back comes first.
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    let calm = !s.pressed(2) && !s.in_shop();
+    let bound = s.sets_out() || s.in_branch(Branch::Quest);
+    let rich = s.affords() && s.shifter().is_some() && s.brews();
+    let due = !g.copy && whole && calm && bound && rich && !way && s.pile() > s.leap_sheets();
+    match s.lacks_kit().filter(|_| due) {
+        Some(kind) => change(g, Item::sound, 1, kind).await,
+        None => Ok(false),
+    }
+}
+
+impl State {
+    /// Whether it writes scrolls of enchant armor now, for no charge: before the Valley, with its wishes granted, a piece of light armor that one does
+    /// good, and more old and blank sheets than its next leap and two scrolls that charge take.
+    pub fn inks_armor(&self) -> bool {
+        const KIND: Kind = Kind::SCR_ENCHANT_ARMOR;
+        let bound = self.sets_out() || self.in_branch(Branch::Quest);
+        let short = |i: &Item| i.on() && loot::clings(i) && i.spe < BEST;
+        let unread = |i: &Item| i.kind == KIND && !i.cursed();
+        let kept = self.leap_sheets() + LEAST.saturating_sub(self.fills());
+        let due = self.gears_up() && bound && self.affords() && self.inks(KIND) && self.pile() > kept;
+        due && self.pack.items.iter().any(short) && !self.pack.items.iter().any(unread)
+    }
+}
+
+/// Writes a scroll of enchant armor, which [`loot::enchants`] reads next, or washes old ones to write on. Half of all heroes hold a marker at the
+/// Castle's wand, with ink for four in the middle, and wrote none: they went into the Valley with the ink, and what paper was left was not blank. Says
+/// whether it did something.
+pub async fn inscribe(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let reads = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    if g.copy || !reads || !s.inks_armor() || !s.brews() || s.pressed(2) || s.in_shop() {
+        return Ok(false);
+    }
+    if s.writes(Kind::SCR_ENCHANT_ARMOR) {
+        return ink::write(g, Kind::SCR_ENCHANT_ARMOR).await;
+    }
+    wash(g).await
+}
+
+/// Makes a scroll that confuses for the reader of those of enchant armor, of one sheet that is for nothing else, or of one of three of those. Says
+/// whether it did something.
+pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
+    const ARMOR: Kind = Kind::SCR_ENCHANT_ARMOR;
+    const MANY: u32 = 3;
+    let s = &g.state;
+    let sheet: Is = |i| i.sound() && i.kind != ARMOR;
+    let own: Is = |i| i.sound() && i.kind == ARMOR;
+    let is = match () {
+        () if s.pack.sum(sheet) > s.withholds() + s.leap_sheets() => sheet,
+        () if s.pack.sum(own) >= MANY => own,
+        () => return Ok(false),
+    };
+    // The last charge is a body, and in its own it takes one more to read.
+    let reader = u32::from(s.hero.form.is_none() && !s.morphs());
+    let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
+    let spare = spare && (s.invoked() || s.affords());
+    if !spare || s.shifter().is_none() || !s.brews() {
+        return Ok(false);
+    }
+    g.state.found.tempers += 1;
+    let had = g.state.pack.count(Kind::SCR_CONFUSE_MONSTER);
+    let went = change(g, is, 1, Kind::SCR_CONFUSE_MONSTER).await?;
+    g.state.found.dazing = g.state.pack.count(Kind::SCR_CONFUSE_MONSTER) > had;
+    Ok(went)
+}
+
+/// The two that take it past Medusa's level together, read by one in another body.
+const PAIR: [Kind; 2] = [Kind::SCR_CONFUSE_MONSTER, Kind::SCR_TELEPORTATION];
+
+/// What a zap at all its old scrolls brought a copy: what each stack is, as far as it is good for something, and how much of the log leads there.
+#[derive(Debug)]
+struct Haul {
+    kinds: Vec<(char, Kind, u32)>,
+    steps: usize,
+}
+
+impl State {
+    /// What it would wish for that a zap at old scrolls may make: the way back up to the Quest, or with the Bell the leap down to the Valley, and with
+    /// that a charge for its wands.
+    fn lacks_way(&self) -> Vec<Kind> {
+        let up = self.strands() && !self.bears_up();
+        let back =
+            self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum;
+        let down = back && !self.past_medusa() && self.chooses() && self.leaps_held() == 0;
+        if !up && !down {
+            return Vec::new();
+        }
+        let mut lacks: Vec<Kind> = PAIR
+            .into_iter()
+            .filter(|k| !self.pack.holds(*k) && !self.writes(*k))
+            .collect();
+        if lacks.is_empty() {
+            return lacks;
+        }
+        if self.fills() == 0 && self.chargeable().is_some() {
+            lacks.push(Kind::SCR_CHARGING);
+        }
+        lacks
+    }
+}
+
+/// Makes the scrolls that take it back up to the Quest or down again, and one that charges, of its old ones by one zap at them all, before it wishes for any. Ten
+/// become all three 1 time in 67 (`objects.h`), so of 512 copies some see that, and the hero goes on as the one that got the most. Says whether
+/// it did something.
+pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
+    /// Fewer than so many scrolls for each that it lacks bring them too seldom.
+    const EACH: usize = 2;
+    /// No more of one stack than it has use for: the 14 blank sheets of a Samurai became as many scrolls of teleportation, which are no paper again.
+    /// And of more than four one stack in four breaks, not one in eight.
+    const MOST: u32 = 3;
+    /// What both that take it there are worth, and a scroll of charging beside them.
+    const ALL: i64 = 40;
+    const FILL: i64 = 15;
+    /// Each copy reads whatever its zap made, so a set takes four seconds. Four stacks bring both in 1 copy of 41, so more sets than these find none.
+    const SETS: usize = 4;
+    let s = &g.state;
+    let lacks = s.lacks_way();
+    // Two for each way.
+    let tries = if s.strands() { 2 } else { 4 };
+    // What it can write on is worth more as it is.
+    let pen = s.pack.holds(Kind::MAGIC_MARKER);
+    let paper = s.pack.items.iter().filter(|i| i.sound() && !(pen && i.blank()));
+    // Blank ones are one stack on the floor, whatever letters they were under: an Archeologist laid 14 of his 19 down, and one scroll that charges came of them.
+    let (mut pile, mut clean, mut stacks, mut sheets) = (0, 0, 0, Vec::new());
+    for i in paper {
+        let few = i.count.min(if i.blank() { MOST - clean } else { MOST });
+        let Some(l) = i.letter.filter(|_| few > 0) else {
+            continue;
+        };
+        stacks += usize::from(!i.blank() || clean == 0);
+        clean += if i.blank() { few } else { 0 };
+        pile += few;
+        sheets.push(if few < i.count {
+            format!("d{few}{l}")
+        } else {
+            format!("d{l}")
+        });
+    }
+    let unlike = stacks >= lacks.iter().filter(|k| PAIR.contains(k)).count();
+    let due = !lacks.is_empty() && unlike && pile as usize >= EACH * lacks.len() && s.found.hauled < tries;
+    // The last charge is a body.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let able = spare && s.brews() && !s.may_be_swamp() && !s.hexed() && !s.pressed(1);
+    if g.copy || !due || !able {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.hauled += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let all = ALL + if lacks.contains(&Kind::SCR_CHARGING) { FILL } else { 0 };
+    let was = g.state.hero.polymorphed;
+    // Where every copy of a set died no other dice help. A Ranger with 17 HP near a xorn laid her paper down in vain for two thirds of her time.
+    let lived = AtomicBool::new(false);
+    let mut judge = |t: &Tried<Option<Haul>>| {
+        if !t.died() {
+            lived.store(true, Ordering::Relaxed);
+        }
+        match &t.out {
+            Ok(Some(haul)) if !t.died() && !warps(was, &t.state) => {
+                let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
+                let way = PAIR.iter().filter(|k| lacks.contains(k)).filter(|k| !got(k)).count();
+                // One of the two alone takes it nowhere, and the other costs a charge more.
+                let way = if way == 0 {
+                    ALL
+                } else {
+                    ALL / 4 * i64::from(PAIR.iter().any(got))
+                };
+                let fills = haul.kinds.iter().filter(|(_, k, _)| *k == Kind::SCR_CHARGING);
+                let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
+                match way + FILL * i64::from(fills.count() > 0) {
+                    0 => Verdict::Never,
+                    n => Verdict::Worth(n + i64::from(more.min(9))),
+                }
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let (sheets, had) = (sheets.clone(), had.clone());
+        let set = g.copies_from(n, COPIES, "a haul", move |i, c| {
+            let (sheets, had) = (sheets.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                let writes = c.state.writes_here();
+                if !writes {
+                    shifted(c, i).await?;
+                }
+                // Past the guard, as for any other pile.
+                for keys in sheets {
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
+                if writes {
+                    dusted(c, i).await?;
+                }
+                sorts(c, &had).await
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        // Two sets are enough for one that charges beside them: another zap makes that as well, and two heroes waited half a minute for all three.
+        let enough = if n == 0 { all } else { ALL };
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= enough) || !lived.load(Ordering::Relaxed) {
+            break;
+        }
+    }
+    let Some((haul, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(pile = g.state.pile(), text = %g.state.progress().summary, "no copy hauled what it lacks");
+        // Another turn has other dice.
+        return g.play(Request::search(1)).await.map(|()| true);
+    };
+    let same = g.replay(log[..haul.steps].to_vec()).await?;
+    g.state.mars();
+    if same {
+        for (l, kind, _) in &haul.kinds {
+            learn(g, &[*l], |i| i.kind = *kind);
+        }
+    }
+    let kinds: Vec<String> = haul.kinds.iter().map(|(_, k, n)| format!("{n} {k}")).collect();
+    tracing::info!(?kinds, same, lacks = g.state.lacks_way().len(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a haul");
+    Ok(true)
+}
+
+/// A copy's zap at what lies under it, and one look at each new scroll: it reads one of each stack, and what happens tells its kind.
+async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let mut haul = Haul {
+        kinds: Vec::new(),
+        steps: c.log().len(),
+    };
+    let new = |i: &&Item| i.kind.class() == Class::Scroll && !had.contains(&i.id);
+    let new: Vec<(char, Kind, u32)> = (c.state.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.letter?, i.kind, i.count)))
+        .collect();
+    let (told, untold): (Vec<_>, Vec<_>) = new.into_iter().partition(|(_, kind, _)| !kind.is_unknown());
+    haul.kinds.extend(
+        told.into_iter()
+            .filter(|(_, k, _)| k == &Kind::SCR_CHARGING || PAIR.contains(k)),
+    );
+    for (l, _, n) in untold {
+        // Read in the confusion that another brought, one of teleportation takes it off the level, and a copy that goes where the hero has not been
+        // plays no further.
+        match reveals(c, l, wand).await {
+            Err(Halt::Refused(Refusal::Fishes)) => {
+                haul.kinds.push((l, Kind::SCR_TELEPORTATION, n));
+                break;
+            }
+            Ok(kind) => haul.kinds.extend(kind.map(|k| (l, k, n))),
+            // What it knew before a scroll was the end of it is as true.
+            Err(_) => break,
+        }
+    }
+    Ok(Some(haul))
+}
+
+/// The kind of an unknown scroll by what happens as a copy reads it, where it is one of those that take the hero up, or that charge.
+async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt> {
+    let from = (c.state.hero.place, c.state.hero.at);
+    match c.keys(format!("r{l}")).await {
+        Err(Halt::Refused(why)) if !matches!(why, Refusal::Fishes) => return Ok(None),
+        // Refused so, it goes to a level where it has not been.
+        read => read?,
+    }
+    let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    let asks = |c: &Game, what: &str| c.state.view.prompt.as_deref().is_some_and(|p| p.contains(what));
+    let kind = if said(c, "charging scroll") || asks(c, "want to charge") {
+        let wand = c.state.chargeable().unwrap_or(wand);
+        c.answer("want to charge", wand).await?;
+        // A cursed one takes charges.
+        said(c, " glows ").then_some(Kind::SCR_CHARGING)
+    } else if said(c, "charged up") {
+        // Read in the confusion that the one before brought.
+        Some(Kind::SCR_CHARGING)
+    } else if said(c, "begin to glow") || said(c, "glow a brilliant") || said(c, "feel confused") {
+        Some(Kind::SCR_CONFUSE_MONSTER)
+    } else {
+        warped(c, from).await?.then_some(Kind::SCR_TELEPORTATION)
+    };
+    settle(c).await?;
+    Ok(kind)
+}
+
 /// Has copies make a map of the level, of the hero's own paper and by its own charge or ink, and read it: both are but the copies', and what
 /// they saw is told. A zap makes one of a stack 1 time in 22 (`objects.h`). A hero that made it himself paid a charge and a sheet for it, and
 /// fire and water took it. Says whether one read it.
 pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     const MAP: Kind = Kind::SCR_MAGIC_MAPPING;
-    const SETS: usize = 5;
     /// The stacks it lays down, a turn each.
     const LAID: usize = 3;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     let scrolls = s
         .pack
         .items
@@ -525,7 +1412,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     let stacks: Vec<char> = scrolls.filter_map(|i| i.letter).take(LAID).collect();
     // A copy fills an empty wand first, by the hero's scroll.
     let wand = s.shifter().or_else(|| {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH)?.letter;
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, 0);
         wand.filter(|_| s.charger().is_some() && stacks.len() > 1)
     });
     let (zaps, inks) = (wand.is_some() && !stacks.is_empty(), s.writes(MAP));
@@ -535,70 +1422,68 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     }
     let held = |s: &State, l: char| s.pack.letter(l).is_some();
     let laid: String = stacks.iter().collect();
-    for n in 0..SETS {
-        let stacks = stacks.clone();
-        let mut died = 0;
-        let mut ends: BTreeMap<String, u32> = BTreeMap::new();
-        let judge = |t: &Tried<bool>| {
-            died += usize::from(t.died());
-            let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
-            *ends.entry(end.chars().take(110).collect()).or_default() += 1;
-            if matches!(t.out, Ok(true)) {
-                Verdict::Take
-            } else {
-                Verdict::Never
-            }
-        };
-        let set = g.copies_from(n * COPIES, COPIES, "a map of its own", move |i, c| {
-            let stacks = stacks.clone();
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                if inks && (i % 2 == 0 || !zaps) {
-                    let made = ink::scribe(c, MAP, 0).await?;
-                    return reads(c, made.into_iter().collect()).await;
-                }
-                match c.state.spread() {
-                    Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
-                    Some(_) => {}
-                    None => return Ok(false),
-                }
-                let Some(wand) = wand else { return Ok(false) };
-                if c.state.shifter().is_none() {
-                    shape::charge(c, wand).await?;
-                }
-                // Past the guard, which keeps what may be holy.
-                for l in stacks.into_iter().filter(|l| held(&c.state, *l)).collect::<Vec<_>>() {
-                    let request = Request::keys(format!("d{l}")).json();
-                    c.replay(vec![Step { request, expect: None }]).await?;
-                }
-                let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
-                c.keys(format!("z{wand}")).await?;
-                if c.state.view.prompt.is_none() {
-                    return Ok(false);
-                }
-                c.keys(">").await?;
-                take_up(c).await?;
-                let may = |i: &&Item| i.kind == MAP || i.kind.class() == Class::Scroll && i.kind.is_unknown();
-                let new = c.state.pack.items.iter().filter(may);
-                let new = new.filter(|i| !had.contains(&(i.id, i.count))).filter_map(|i| i.letter);
-                let new = new.collect();
-                reads(c, new).await
-            })
-        });
-        let best = set.best(judge).await;
-        g.hear();
-        let stairs = g.state.level().map(|l| l.stairs.len());
-        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
-        if best.is_some() {
-            return Ok(true);
-        }
-        // What strikes it kills them before they have read.
-        if 4 * died > 3 * COPIES {
-            break;
-        }
+    // The same copies would do the same again, and of 12,892 further sets with other dice 39 made one.
+    let moment = (s.hero.turn, s.hero.hp, laid.clone());
+    if s.found.untraced.as_ref() == Some(&moment) {
+        return Ok(false);
     }
-    Ok(false)
+    let mut died = 0;
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let judge = |t: &Tried<bool>| {
+        died += usize::from(t.died());
+        let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
+        *ends.entry(end.chars().take(110).collect()).or_default() += 1;
+        if matches!(t.out, Ok(true)) {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let set = g.copies(COPIES, "a map of its own", move |i, c| {
+        let stacks = stacks.clone();
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if inks && (i % 2 == 0 || !zaps) {
+                let made = ink::scribe(c, MAP, 0).await?;
+                return reads(c, made.into_iter().collect()).await;
+            }
+            match c.state.spread() {
+                Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
+                Some(_) => {}
+                None => return Ok(false),
+            }
+            let Some(wand) = wand else { return Ok(false) };
+            if c.state.shifter().is_none() {
+                shape::charge(c, wand).await?;
+            }
+            // Past the guard, which keeps what may be holy.
+            for l in stacks.into_iter().filter(|l| held(&c.state, *l)).collect::<Vec<_>>() {
+                let request = Request::keys(format!("d{l}")).json();
+                c.replay(vec![Step { request, expect: None }]).await?;
+            }
+            let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
+            c.keys(format!("z{wand}")).await?;
+            if c.state.view.prompt.is_none() {
+                return Ok(false);
+            }
+            c.keys(">").await?;
+            take_up(c).await?;
+            let may = |i: &&Item| i.kind == MAP || i.kind.class() == Class::Scroll && i.kind.is_unknown();
+            let new = c.state.pack.items.iter().filter(may);
+            let new = new.filter(|i| !had.contains(&(i.id, i.count))).filter_map(|i| i.letter);
+            let new = new.collect();
+            reads(c, new).await
+        })
+    });
+    let best = set.best(judge).await;
+    g.hear();
+    let stairs = g.state.level().map(|l| l.stairs.len());
+    tracing::info!(copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
+    if best.is_none() {
+        g.state.found.untraced = Some(moment);
+    }
+    Ok(best.is_some())
 }
 
 /// Goes to a square of its level by a scroll of teleportation, which it makes of its paper where it has none that is not cursed: seventy steps
@@ -691,6 +1576,8 @@ pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
 /// What shows the vibrating square, and what confuses a monster's body for that.
 const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
 const DAZE: Kind = Kind::SCR_CONFUSE_MONSTER;
+/// How many walks in vain copies read for the square after once more, and the hero pays for it himself.
+const AGAIN: u8 = 3;
 
 impl State {
     /// Whether it knows where the vibrating square of its level is.
@@ -700,11 +1587,175 @@ impl State {
     }
 }
 
+/// Has copies find the vibrating square, as they make a map ([`trace`]): each makes what it lacks of the hero's paper, by his charge, and reads it. All
+/// that is but the copies', and what they saw is told. Of 67 heroes 17 made the scrolls themselves there, nearly all of scrolls of charging. Says
+/// whether one saw it.
+async fn traps_told(g: &mut Game, vain: u8) -> Result<bool, Halt> {
+    /// The sets of those that have nothing to make.
+    const READS: usize = 2;
+    let s = &g.state;
+    let Some((lacks, stacks)) = s.lays_for_square() else {
+        return Ok(false);
+    };
+    // Both at once are made by one copy in some 200, so a first walk is sooner.
+    if g.copy || vain % AGAIN != u8::from(lacks > 1) {
+        return Ok(false);
+    }
+    // A copy fills an empty wand first, by the hero's scroll.
+    let wand = s.shifter().or_else(|| {
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, 0);
+        wand.filter(|_| s.charger().is_some() && stacks.len() > 1)
+    });
+    if lacks > 0 && (wand.is_none() || !s.hero.reaches_floor()) {
+        return Ok(false);
+    }
+    let sets = if lacks == 0 { READS } else { SETS };
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let (mut tried, mut died) = (0, 0);
+    for n in 0..sets {
+        let stacks = stacks.clone();
+        let set = g.copies_from(n * COPIES, COPIES, "the square read", move |i, c| {
+            let stacks = stacks.clone();
+            Box::pin(async move {
+                c.copy = true;
+                if c.state.hero.form.is_none() {
+                    shape::turn(c, Form::Lich).await?;
+                }
+                let new = match wand.filter(|_| lacks > 0) {
+                    Some(wand) => anew(c, i, wand, &stacks).await?,
+                    None => {
+                        shifted(c, i).await?;
+                        Vec::new()
+                    }
+                };
+                senses(c, i, new).await
+            })
+        });
+        let judge = |t: &Tried<bool>| {
+            tried += 1;
+            died += usize::from(t.died());
+            // What one saw counts whatever became of it.
+            if t.state.feels() {
+                return Verdict::Take;
+            }
+            let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
+            *ends.entry(end.chars().take(80).collect()).or_default() += 1;
+            Verdict::Never
+        };
+        set.best(judge).await;
+        g.hear();
+        if g.state.feels() || 4 * died > 3 * tried {
+            break;
+        }
+    }
+    let found = g.state.feels();
+    tracing::info!(found, lacks, stacks = stacks.len(), tried, died, ?ends, text = %g.state.progress().summary, "copies read for the square");
+    Ok(found)
+}
+
+/// Lays these down in a copy and zaps them, and says what scrolls they became: those that it knows for one that confuses first.
+async fn anew(c: &mut Game, i: usize, wand: char, stacks: &[char]) -> Result<Vec<char>, Halt> {
+    match c.state.spread() {
+        Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
+        Some(_) => {}
+        None => return Ok(Vec::new()),
+    }
+    if c.state.shifter().is_none() {
+        shape::charge(c, wand).await?;
+    }
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    // Past the guard, which keeps what may be holy.
+    for l in stacks
+        .iter()
+        .filter(|l| c.state.pack.letter(**l).is_some())
+        .collect::<Vec<_>>()
+    {
+        let request = Request::keys(format!("d{l}")).json();
+        c.replay(vec![Step { request, expect: None }]).await?;
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(Vec::new());
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let may = |i: &&Item| {
+        let kind = [TRAPS, DAZE].contains(&i.kind) || i.kind.class() == Class::Scroll && i.kind.is_unknown();
+        kind && !had.contains(&(i.id, i.count))
+    };
+    let mut new: Vec<(bool, char)> = (c.state.pack.items.iter().filter(may))
+        .filter_map(|i| Some((i.kind != DAZE, i.letter?)))
+        .collect();
+    // Of those that it doesn't know every copy reads another first.
+    let turns = i % new.len().max(1);
+    new.rotate_left(turns);
+    new.sort_by_key(|(rest, _)| *rest);
+    Ok(new.into_iter().map(|(_, l)| l).collect())
+}
+
+/// Confuses a copy by what it holds, and has it read these scrolls and its own of gold detection till it sees the vibrating square.
+async fn senses(c: &mut Game, i: usize, new: Vec<char>) -> Result<bool, Halt> {
+    let letter = |s: &State, kind: Kind| s.pack.find(|i| i.kind == kind && !i.cursed()).and_then(|i| i.letter);
+    if !c.state.hero.is(Conditions::CONFUSED) {
+        let drink = letter(&c.state, Kind::POT_CONFUSION).map(|l| format!("q{l}"));
+        let dazer = drink.or_else(|| letter(&c.state, DAZE).map(|l| format!("r{l}")));
+        if let Some(keys) = dazer {
+            c.keys(keys).await?;
+            settle(c).await?;
+        }
+    }
+    // One that shows gold to a clear head may be read once more after the one that confuses.
+    for _ in 0..2 {
+        let own = letter(&c.state, TRAPS).filter(|l| !new.contains(l));
+        for l in new.iter().copied().chain(own) {
+            if c.state.pack.letter(l).is_none() || own == Some(l) && !c.state.hero.is(Conditions::CONFUSED) {
+                continue;
+            }
+            c.keys(format!("r{l}")).await?;
+            settle(c).await?;
+            if c.state.feels() {
+                return Ok(true);
+            }
+        }
+    }
+    tracing::trace!(copy = i, "no square read");
+    Ok(false)
+}
+
 /// Finds the vibrating square of the level it stands on: a scroll of gold detection shows whoever reads it confused every trap (`detect.c`), and one
-/// of confuse monster confuses a monster's body. It makes them of its own paper, for a charge and a sheet each, where it has not made them while it
-/// was rich. Copies that walked the maze for the square died among the crowd there after thirty turns. Says whether it saw it.
+/// of confuse monster confuses a monster's body. Copies do that first, and walk the maze for it: with nothing read they found it for 36 heroes of 47,
+/// for 16 of these in the first set. Only where they fail for some time it makes the scrolls itself, of its own paper, for a charge and a sheet
+/// each, and reads them. Says whether it saw it.
 pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
     const TRIES: usize = 8;
+    let place = g.state.hero.place;
+    let ready = |s: &State| {
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
+        able && !s.feels() && s.dungeon.vibrating() == Some(s.hero.place)
+    };
+    if ready(&g.state) {
+        let vain = g
+            .state
+            .found
+            .unfelt
+            .filter(|(at, _)| *at == place)
+            .map_or(0, |(_, n)| n);
+        g.state.found.unfelt = Some((place, vain.saturating_add(1)));
+        if traps_told(g, vain).await? {
+            return Ok(true);
+        }
+        if vain < AGAIN {
+            return Ok(false);
+        }
+    }
     for _ in 0..TRIES {
         let s = &g.state;
         let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
@@ -714,30 +1765,38 @@ pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
         }
         let holds = |kind| s.pack.find(|i| i.kind == kind && !i.cursed()).is_some();
         let dazed = s.hero.is(Conditions::CONFUSED);
+        // A cursed one marks the traps whoever reads it, confused or not.
+        let marks = !holds(TRAPS) && s.pack.holds(TRAPS);
         let lacks = match () {
+            () if marks => None,
             () if !holds(TRAPS) => Some(TRAPS),
             () if !dazed && !holds(DAZE) && s.dazes() == 0 => Some(DAZE),
             () => None,
         };
         match lacks {
             Some(kind) => {
-                // One that charges is paper to a zap as well. The last charge is for the way on.
-                let paper: Is = if s.pile() > 0 { Item::sound } else { Item::charges };
+                // Copies make maps of their own. One that charges is paper to a zap as well. The last charge is for the way on.
+                let maps = s.pack.items.iter().any(Item::map);
+                let (paper, fewest): (Is, u32) = match () {
+                    () if s.pile() > 0 => (Item::sound, 2),
+                    () if maps => (Item::map, 2),
+                    () => (Item::charges, 6),
+                };
                 let left = s.pack.charges(Kind::WAN_POLYMORPH) + 4 * s.fills();
-                let fewest = if s.pile() > 0 { 2 } else { 6 };
                 if left < fewest || s.shifter().is_none() || !s.pack.items.iter().any(paper) {
                     break;
                 }
                 change(g, paper, 1, kind).await?;
             }
-            None if !dazed && s.hero.form.is_none() => {
+            None if !marks && !dazed && s.hero.form.is_none() => {
                 if !shape::turn(g, Form::Lich).await? {
                     break;
                 }
             }
             None => {
                 look::find_traps(g).await?;
-                tracing::info!(saw = g.state.feels(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
+                let marks = g.state.found.marked.as_ref().map(|(_, m)| m.len());
+                tracing::info!(saw = g.state.feels(), ?marks, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
                 break;
             }
         }
@@ -775,18 +1834,71 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// Lays so many of what `is` at its feet and changes them.
-async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+/// Goes to the nearest bare floor to lay a pile on. Says whether it went or found none, and nothing where it stands on some.
+pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
     let Some(floor) = g.state.spread() else {
         tracing::info!(at = ?g.state.hero.at, "no floor for a pile");
-        return Ok(false);
+        return Ok(Some(false));
     };
-    if floor != g.state.hero.at {
-        let turn = g.state.hero.turn;
-        return match walk(g, floor, "floor for a pile").await {
-            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
-            went => went.map(|()| g.state.hero.turn > turn),
+    if floor == g.state.hero.at {
+        writable(g).await?;
+        return Ok(None);
+    }
+    let turn = g.state.hero.turn;
+    match walk(g, floor, "floor for a pile").await {
+        Err(Halt::Stopped(_)) => {}
+        went => went?,
+    }
+    Ok(Some(g.state.hero.turn > turn))
+}
+
+/// Begins to write where copies are to write over a pile, and leaves off, which takes no time. Nobody tells it that its shield was cursed, and with a
+/// cursed weapon in the other hand it writes nothing: the letters then ran as commands, and 63 of 64 copies of a Samurai walked off their paper, six
+/// sets in a row, until it had no try left for a scroll of teleportation.
+async fn writable(g: &mut Game) -> Result<(), Halt> {
+    if !g.state.writes_here() {
+        return Ok(());
+    }
+    g.keys("E-").await?;
+    if g.state.view.prompt.is_some() {
+        return g.keys(r"\e").await;
+    }
+    // What the game said of its hands or of the words there is known now. Whatever else kept it from writing, copies step aside for that first.
+    if g.state.writes_here() {
+        g.state.mars();
+    }
+    tracing::info!(said = ?g.state.view.messages, at = ?g.state.hero.at, "no writing over a pile here");
+    Ok(())
+}
+
+/// Lays so many of what `is` at its feet and changes them.
+async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+    // Vlad's throne turns one in dragon scales into that dragon, which zaps nothing: 512 copies of a hero found that out every ten seconds.
+    let hands = g.state.hero.form.is_some_and(Form::hands) || !g.state.hero.polymorphed;
+    g.state.found.paws &= !hands;
+    if g.state.found.paws || g.state.hero.form.is_some_and(|f| !f.hands()) {
+        return Ok(false);
+    }
+    if !(n == 1 && g.state.on_steps())
+        && let Some(went) = to_floor(g).await?
+    {
+        return Ok(went);
+    }
+    // Paper in its bag counts, and lies in no hand: all 512 copies of a hero whose sheets were in there zapped a bare floor, 40 times in a row.
+    let loose = |s: &State| -> u32 { s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum() };
+    while loose(&g.state) < n {
+        let had = loose(&g.state);
+        match take_out(g, is, n - had).await {
+            Err(Halt::Stopped(_)) => break,
+            took => took?,
         };
+        if loose(&g.state) <= had {
+            break;
+        }
+    }
+    n = n.min(loose(&g.state));
+    if n == 0 {
+        return Ok(false);
     }
     let here = Some(g.state.hero.place);
     if g.state.found.laid != here {
@@ -797,12 +1909,17 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         Kind::SCR_CHARGING => g.state.found.scribed += 1,
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GENOCIDE => g.state.found.charted += 1,
         Kind::SCR_TELEPORTATION => g.state.found.flown += 1,
+        Kind::SCR_ENCHANT_ARMOR => g.state.found.plated += 1,
         _ => g.state.found.brewed += 1,
     }
-    // The blank ones last: those it can write on.
-    let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
-    stacks.sort_by_key(|i| i.blank());
+    // The blank ones last: those it can write on. And those that it would make again after all others.
     let laid = n;
+    let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
+    // Several that are for its leaps are of one stack, and each comes out right with the others. Blank ones are one stack together.
+    let clean: u32 = stacks.iter().filter(|i| i.blank()).map(|i| i.count).sum();
+    let whole = |i: &Item| !PAIR.contains(&to) || (if i.blank() { clean } else { i.count }) >= laid;
+    let again = |i: &Item| PAIR.contains(&i.kind) || i.kind == TRAPS;
+    stacks.sort_by_key(|i| (!whole(i), again(i), i.blank()));
     // What a zap makes of cursed paper is cursed, and of other paper it is not.
     let hexes = stacks.iter().all(|i| i.cursed());
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
@@ -822,10 +1939,26 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let (mut empty, mut spoiled) = (false, Vec::new());
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let died = AtomicUsize::new(0);
+    // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
+    let (barred, hexed) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let was = g.state.hero.polymorphed;
     let mut judge = |t: &Tried<Made>| match &t.out {
+        Ok(_) if warps(was, &t.state) => Verdict::Never,
+        // No other makes more.
+        Ok(made) if made.count >= laid && !t.died() => Verdict::Take,
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
+            hexed.fetch_or(made.spoiled.contains(&laid), Ordering::Relaxed);
+            let blind = t.state.hero.is(Conditions::BLIND) || !t.state.hero.reaches_floor();
+            // One stack in eight vanishes under a zap, and one in three that is cursed.
+            let bare = t
+                .state
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("nothing here to pick up"));
+            barred.fetch_add(usize::from(made.empty || blind || bare), Ordering::Relaxed);
             spoiled.extend(&made.spoiled);
             let new = t
                 .state
@@ -844,35 +1977,54 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     };
     let mut best = None;
     // Most copies that write for dice of their own while something strikes them die of it.
-    let sets = if g.state.pressed(1) { 2 } else { SETS };
+    // One stack in 16 becomes enchant armor, and one in 67 charges.
+    let few = g.state.pressed(1) || to == Kind::SCR_ENCHANT_ARMOR && !g.state.gears_up();
+    let sets = if few { 2 } else { SETS };
     for n in (0..sets).map(|n| n * COPIES) {
         let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n, COPIES, "another pile", move |i, c| {
             let (lays, had) = (lays.clone(), had.clone());
             Box::pin(async move {
                 c.copy = true;
-                // Nobody writes in the dust under a pile, so that comes first.
-                shifted(c, i).await?;
+                // What it writes in the dust comes last: each turn after that brings copies back to the same dice, and each stack that it lays
+                // down takes one. Who cannot write there goes a step for other dice, so that comes first: a Samurai stood on the words that are burned
+                // into the floor at the Castle's chest, and 479 of 512 copies were no longer on their pile as they zapped.
+                let writes = c.state.writes_here();
+                if !writes {
+                    shifted(c, i).await?;
+                }
                 // Past the guard, which keeps what may be holy.
                 for keys in lays {
                     let request = Request::keys(keys).json();
                     c.replay(vec![Step { request, expect: None }]).await?;
                 }
+                if writes {
+                    dusted(c, i).await?;
+                }
                 zapped(c, &had, to).await
             })
         });
-        set.better(&mut best, &mut judge).await;
+        let whole = set.better(&mut best, &mut judge).await;
         // A stack of one that came right is one scroll, and the whole pile lies there but once.
-        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
+        if whole
+            || best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
             || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES)
+            || 2 * barred.load(Ordering::Relaxed) > n + COPIES
+            || hexed.load(Ordering::Relaxed)
         {
             break;
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
         tracing::info!(%to, empty, laid, ?spoiled, ?ends, "no copy made it");
+        g.state.found.paws = ends
+            .keys()
+            .any(|e| e.contains("able to zap anything in your current form"));
         // Nobody told it which of its paper is cursed: a Monk laid the same seven sheets three times.
-        for (id, _) in sheets.iter().filter(|(_, few)| spoiled.contains(few)) {
+        // Only what is cursed alike comes back as one stack, so one of the whole pile tells of every sheet in it: a Rogue laid the same two single
+        // sheets again and again for five minutes.
+        let all = spoiled.contains(&laid);
+        for (id, _) in sheets.iter().filter(|(_, few)| all || spoiled.contains(few)) {
             g.state.pack.learn(|i| {
                 if i.id == *id {
                     i.bless = Bless::Cursed;
@@ -890,6 +2042,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         return g.play(Request::search(1)).await.map(|()| true);
     };
     let same = g.replay(log[..made.steps].to_vec()).await?;
+    g.state.mars();
     if same {
         learn(g, &made.letters, |i| {
             i.kind = to;
@@ -897,11 +2050,12 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                 i.bless = Bless::Cursed;
             }
         });
+        learn(g, &made.cursed, |i| i.bless = Bless::Cursed);
         // Only what was in vain counts.
         let f = &mut g.state.found;
         (f.scribed, f.charted, f.brewed, f.flown) = (0, 0, 0, 0);
     }
-    tracing::info!(%to, count = made.count, same, said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
+    tracing::info!(%to, count = made.count, same, cursed = made.cursed.len(), said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)
 }
 
@@ -1012,7 +2166,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     // Before the ritual its scrolls are the way there, and lift the curses that spoil it.
     let able = able && s.foes_in(1).count() < 2 && s.invoked();
     if !able || s.found.piles >= PILES || !s.chooses() {
@@ -1037,7 +2191,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     }
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     if had < 3 {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+        let wand = s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX);
         let Some(wand) = wand.filter(|_| s.charges()) else {
             return Ok(false);
         };
@@ -1055,6 +2209,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::WAN_SPEED_MONSTER => s.hastens_by(i),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
@@ -1180,9 +2335,11 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
         .find(|i| i.kind == Kind::WAN_CANCELLATION && i.spe != 0)
         .is_some();
     let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
-    let old = letters(&|i| {
-        i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid")
-    });
+    let any =
+        |i: &Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid");
+    // The one that makes it fast on the way up goes for this only where no other is left.
+    let others = s.pack.items.iter().any(|i| any(i) && !s.hastens_by(i));
+    let old = letters(&|i| any(i) && !(others && s.hastens_by(i)));
     let bound: Vec<Kind> = (RELICS.into_iter())
         .filter(|k| *k != Kind::BELL_OF_OPENING && s.pack.find(|i| i.kind == *k && i.cursed()).is_some())
         .collect();
@@ -1275,12 +2432,27 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Puts things down past the guard, which keeps the relics.
-async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
+pub(super) async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
     for l in all {
         let request = Request::keys(format!("d{l}")).json();
         c.replay(vec![Step { request, expect: None }]).await?;
     }
     Ok(())
+}
+
+/// Makes scrolls of teleportation of its old ones for the way to the temple, where no wand of it does that. Says whether it did something.
+pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    let n = s.pile();
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
+    if g.copy || !due || bodies < if lich { 1 } else { 2 } {
+        return Ok(false);
+    }
+    // On the stairs one sheet by itself stays where it is laid.
+    let n = if s.on_steps() { 1 } else { n };
+    change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await
 }
 
 /// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero
@@ -1289,24 +2461,58 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 3;
     const TRIES: u8 = 2;
-    /// The charges that are worth a body.
-    const LEAST: i16 = 3;
     let s = &g.state;
+    let relics = s.pack.relics();
+    // One jump to the temple is worth a body, and nearly nobody comes there on foot: in 27 games from the ritual on the eight that
+    // teleported there took the Amulet, and none of the others did.
+    let temple = (relics.book || s.invoked()) && !relics.amulet;
+    /// The charges that are worth a body on the way up.
+    const LEAST: i16 = 3;
+    // An empty one still has a last charge, which copies in there wrest.
+    let worth = if temple { 0 } else { LEAST };
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.pressed(3);
+    // After the ritual lava and traps lie about the stairs down, and no floor for a pile. On the stairs one thing in three falls down them, and
+    // the next one takes with it what lies there (`dokick.c` `ship_object`): one wand by itself stays in two copies of three. A crowd
+    // comes to it there that does not go away.
+    let steps = temple && s.on_steps();
+    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && (steps || !s.pressed(3));
     let at = s.hero.at;
     let bare = s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16));
     // For one that is in a good body already even the last charge is well spent so.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(50);
-    let least = if whole { 0 } else { 2 };
+    // An arch-lich alone teleports in there.
+    let least = match (temple, s.hero.form) {
+        (true, Some(Form::Lich)) if whole => 0,
+        (true, _) => 1,
+        _ if whole => 0,
+        _ => 2,
+    };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
-    if !able || !bare || !due || s.found.wings >= TRIES {
+    // Where no old one has a charge, another empty one is no better than what it holds.
+    let full = s.pack.items.iter().any(|i| {
+        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !s.hastens_by(i))
+    });
+    let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
+    if able && !bare && !steps && due && temple && s.found.wings < TRIES {
+        return Ok(clear_floor(g).await? == Some(true));
+    }
+    if !able || !bare && !steps || !due || s.found.wings >= TRIES {
         return Ok(false);
     }
-    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
+    let kept = [
+        Kind::WAN_POLYMORPH,
+        Kind::WAN_DEATH,
+        Kind::WAN_SLEEP,
+        Kind::WAN_TELEPORTATION,
+    ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
+    // The one that makes it fast goes for the leap into the temple alone, where no other has a charge.
+    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !s.hastens_by(i));
+    let old = |i: &&Item| old(i) && !(s.hastens_by(i) && (others || !temple));
+    let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
+        .filter(|i| !steps || Some(i.id) == fullest)
         .filter_map(|i| i.letter)
         .map(|l| format!("d{l}"))
         .collect();
@@ -1321,12 +2527,16 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         let end = format!("{:?} {}", t.out, said.chars().take(50).collect::<String>());
         *ends.entry(end.chars().take(110).collect()).or_default() += 1;
         match t.out {
-            Ok(Some((_, charges, _))) if charges >= LEAST => Verdict::Worth(charges.into()),
+            // Half of its HP is worth two charges.
+            Ok(Some((_, charges, _))) if charges >= worth => {
+                Verdict::Worth(32 * i64::from(charges) + i64::from(t.state.hero.hp))
+            }
             _ => Verdict::Never,
         }
     };
     let mut best = None;
-    for n in 0..SETS {
+    // On the stairs one copy in three has a new wand, and one of those in fifteen is of teleportation.
+    for n in 0..if steps { 4 * SETS } else { SETS } {
         let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n * COPIES, COPIES, "wings", move |i, c| {
             let (lays, had) = (lays.clone(), had.clone());
@@ -1358,6 +2568,528 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// The wands that do nothing for it, with a charge left in each: a zap makes others of them, and leaves them their charges (`zap.c` `poly_obj`).
+    fn idle_wands(&self) -> Vec<char> {
+        const IDLE: [&str; 8] = [
+            "light",
+            "nothing",
+            "enlightenment",
+            "probing",
+            "undead turning",
+            "slow monster",
+            "locking",
+            "magic missile",
+        ];
+        // One of each of these opens or finds a door. Each charge of one that makes it fast is for the way up.
+        const ONE: [Kind; 3] = [Kind::WAN_STRIKING, Kind::WAN_OPENING, Kind::WAN_SECRET_DOOR_DETECTION];
+        let full = |i: &&Item| i.kind.class() == Class::Wand && i.spe != 0 && !i.name.contains("unpaid");
+        let twin = |i: &Item| {
+            let same = |o: &Item| o.kind == i.kind && o.id < i.id && o.spe != 0;
+            ONE.contains(&i.kind) && self.pack.items.iter().any(same)
+        };
+        let idle = |i: &&Item| match i.kind {
+            // Its copies zapped it and learned nothing (`loot::names_wands`), which no good one lets them do.
+            k if k.is_unknown() => self.found.tried.contains(&i.id),
+            Kind::WAN_MAKE_INVISIBLE => self.found.veiled || self.hero.invisible,
+            Kind::WAN_SPEED_MONSTER => !self.hastens_by(i),
+            k => IDLE.contains(&k.info().name) || twin(i),
+        };
+        let all = self.pack.items.iter().filter(full).filter(idle);
+        all.filter_map(|i| i.letter).collect()
+    }
+}
+
+impl State {
+    /// The magic cloak that it has on, where a zap may make the one that keeps magic off of it, and nothing it has on or carries does that. Of a plain one it
+    /// becomes that next to never: a zap keeps magic armor magic (`zap.c` `poly_obj`).
+    pub fn coat(&self) -> Option<&Item> {
+        const MAGIC: [&str; 6] = [
+            "elven cloak",
+            "robe",
+            "alchemy smock",
+            "cloak of protection",
+            "cloak of invisibility",
+            "cloak of displacement",
+        ];
+        const FADED: [&str; 2] = ["faded pall", "apron"];
+        let coat = self.pack.armor(Slot::Cloak).filter(|i| !i.cursed())?;
+        let magic = MAGIC.contains(&coat.kind.info().name) || FADED.contains(&coat.look.as_str()) || coat.nameless();
+        let safe = self.has(Prop::MagicResistance) || self.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE);
+        (magic && !safe && self.gears_up()).then_some(coat)
+    }
+}
+
+impl Item {
+    /// Whether it is a cloak that nobody has named, and looks as the one that keeps magic off may.
+    fn nameless(&self) -> bool {
+        self.kind.is_unknown() && Kind::CLOAK_OF_MAGIC_RESISTANCE.may_look(&self.look)
+    }
+}
+
+/// Makes the cloak that keeps magic off of the magic one that it has on, by one zap. It keeps its enchantment, falls whole off a body that is too large,
+/// and goes on again. It is 6 in 1,000 of all armor and some 14 of what magic armor becomes, so copies zap, and put on what came of it. The hero zaps only
+/// as one did that has it. Says whether it did something.
+pub async fn coat(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 2;
+    let s = &g.state;
+    let Some((coat, name)) = s.coat().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    // The last charge is a body. At the Castle's wand the paper is there still that makes it more of them.
+    let spare = s.shifter().is_some() && (s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges());
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
+    if g.copy || !spare || !dresses || !free || s.found.coats >= TRIES {
+        return Ok(false);
+    }
+    // The one that it has on may be it: nothing says so but that it goes on without a word.
+    if s.pack.letter(coat).is_some_and(Item::nameless) {
+        let set = g.copies(1, "a cloak without a name", move |_, c| {
+            Box::pin(async move {
+                c.copy = true;
+                Ok(takes_off(c, coat).await? && goes_on(c, coat).await?)
+            })
+        });
+        let is = |t: &Tried<bool>| match t.out {
+            Ok(true) => Verdict::Take,
+            _ => Verdict::Never,
+        };
+        if set.best(is).await.is_some() {
+            learn(g, &[coat], |i| i.kind = Kind::CLOAK_OF_MAGIC_RESISTANCE);
+            tracing::info!(%name, text = %g.state.progress().summary, "its cloak keeps magic off");
+            return Ok(false);
+        }
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.coats += 1;
+    let had: Vec<u32> = (g.state.pack.items.iter().filter(|i| i.letter != Some(coat)))
+        .map(|i| i.id)
+        .collect();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<char>>| {
+        let worn = t.state.pack.armor(Slot::Cloak);
+        let end = match &t.out {
+            Ok(Some(_)) => "it".to_owned(),
+            Ok(None) => worn.map_or_else(|| "bare".to_owned(), |i| i.kind.to_string()),
+            Err(Halt::Over(_)) => "died".to_owned(),
+            Err(_) => "stopped".to_owned(),
+        };
+        *ends.entry(end).or_default() += 1;
+        match t.out {
+            Ok(Some(_)) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+            _ => Verdict::Never,
+        }
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let had = had.clone();
+        let set = g.copies_from(sets * COPIES, COPIES, "another cloak", move |i, c| {
+            let had = had.clone();
+            Box::pin(async move {
+                c.copy = true;
+                recut(c, i, coat, &had).await
+            })
+        });
+        best = set.best(&mut judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let Some((letter, log)) = best.and_then(|t| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(%name, sets, ms, ?ends, text = %g.state.progress().summary, "no copy made the cloak that keeps magic off");
+        return Ok(true);
+    };
+    let same = g.replay(log).await?;
+    g.state.mars();
+    if same {
+        learn(g, &[letter], |i| i.kind = Kind::CLOAK_OF_MAGIC_RESISTANCE);
+    }
+    let on = g.state.has(Prop::MagicResistance);
+    tracing::info!(%name, same, on, sets, ms, ?ends, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a cloak that keeps magic off");
+    Ok(true)
+}
+
+/// One copy's zap at its cloak, and what it puts on after that: the letter of the one that keeps magic off, if it is that.
+async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option<char>, Halt> {
+    if !takes_off(c, coat).await? {
+        return Ok(None);
+    }
+    // What it writes in the dust comes last, as for any other pile.
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[coat]).await?;
+    // Nor does it zap at what it could not lay down.
+    if c.state.pack.letter(coat).is_some() {
+        return Ok(None);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let new = |i: &Item| i.slot() == Some(Slot::Cloak) && !had.contains(&i.id);
+    let Some(new) = c.state.pack.find(new).and_then(|i| i.letter) else {
+        return Ok(None);
+    };
+    Ok(goes_on(c, new).await?.then_some(new))
+}
+
+/// The zaps at a magic piece for speed boots that copies try in one game.
+const COBBLES: u8 = 2;
+
+impl State {
+    /// Whether it has the Castle's wand and no speed boots.
+    pub fn unshod(&self) -> bool {
+        self.gears_up() && !self.pack.holds(Kind::SPEED_BOOTS)
+    }
+
+    /// The magic piece of its armor that a zap may make speed boots of, 28 of 1,000 where of a plain one it is fewer than one, as a zap keeps magic armor
+    /// magic (`zap.c` `poly_obj`): boots first, as they make room for those. Its cloak is for the one that keeps magic off ([`State::coat`]).
+    pub fn leather(&self) -> Option<&Item> {
+        const MAGIC: [&str; 15] = [
+            "kicking boots",
+            "jumping boots",
+            "elven boots",
+            "water walking boots",
+            "fumble boots",
+            "gauntlets of dexterity",
+            "gauntlets of fumbling",
+            "shield of drain resistance",
+            "shield of shock resistance",
+            "helm of brilliance",
+            "helm of caution",
+            "helm of opposite alignment",
+            "helm of telepathy",
+            "dunce cap",
+            "cornuthaum",
+        ];
+        // The looks of magic boots, and those of gloves and shields of which more than half are magic. On its feet speed boots have told their name.
+        const LOOKS: [&str; 12] = [
+            "combat boots",
+            "jungle boots",
+            "hiking boots",
+            "mud boots",
+            "buckled boots",
+            "riding boots",
+            "snow boots",
+            "old gloves",
+            "padded gloves",
+            "riding gloves",
+            "fencing gloves",
+            "wooden shield",
+        ];
+        let magic = |i: &&Item| match i.kind.is_unknown() {
+            true => i.on() && LOOKS.iter().any(|l| i.look == *l || i.name.contains(l)),
+            false => MAGIC.contains(&i.kind.info().name),
+        };
+        let free = |i: &&Item| {
+            let armor = i.kind.class() == Class::Armor && i.artifact.is_none();
+            armor && !i.cursed() && i.letter.is_some() && !i.name.contains("unpaid")
+        };
+        let bound = self.pack.armor(Slot::Boots).is_some_and(Item::cursed);
+        let pieces = self.pack.items.iter().filter(free).filter(magic);
+        let best = pieces.max_by_key(|i| (i.slot() == Some(Slot::Boots), !i.kind.is_unknown(), !i.on(), i.spe));
+        best.filter(|_| self.unshod() && !bound && self.found.cobbled < COBBLES)
+    }
+
+    /// Whether speed boots are worth a wish: it has none, and no zap makes them.
+    pub fn wants_boots(&self) -> bool {
+        self.unshod() && self.leather().is_none()
+    }
+}
+
+/// Makes speed boots of a magic piece of its armor, by one zap: copies zap, and put on what came of it, which tells its name as it goes on. The hero
+/// zaps only as one did that has them on. Says whether it did something.
+pub async fn cobble(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    let s = &g.state;
+    let Some((piece, name)) = s.leather().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    // The last charge is a body, and others are left above what the way to the ritual takes, or the paper that makes them.
+    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
+    // Under a wand's speed they say nothing as they go on (`do_wear.c` `Boots_on`).
+    if g.copy || !spare || !dresses || !free || s.found.hasted > s.hero.turn {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.cobbled += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let had = had.clone();
+        let set = g.copies_from(sets * COPIES, COPIES, "a zap for boots", move |i, c| {
+            let had = had.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shoe(c, i, piece, &had).await
+            })
+        });
+        best = set.best(judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.mars();
+    }
+    let on = g.state.pack.wearing(Kind::SPEED_BOOTS);
+    tracing::info!(%name, made, on, sets, ms, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "speed boots by a zap");
+    Ok(true)
+}
+
+/// One copy's zap at that piece. Says whether it has speed boots on after it.
+async fn shoe(c: &mut Game, i: usize, piece: char, had: &[u32]) -> Result<bool, Halt> {
+    if !takes_off(c, piece).await? {
+        return Ok(false);
+    }
+    // What it writes in the dust comes last, as for any other pile.
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[piece]).await?;
+    if c.state.pack.letter(piece).is_some() {
+        return Ok(false);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else {
+        return Ok(false);
+    };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(false);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let new = |i: &Item| i.slot() == Some(Slot::Boots) && !had.contains(&i.id);
+    let Some(new) = c.state.pack.find(new).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    if let Some(old) = c.state.pack.armor(Slot::Boots).and_then(|i| i.letter)
+        && !takes_off(c, old).await?
+    {
+        return Ok(false);
+    }
+    goes_on(c, new).await?;
+    Ok(c.state.pack.wearing(Kind::SPEED_BOOTS))
+}
+
+/// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
+const CLASPS: usize = 3;
+
+/// Takes the cloak off. Says whether it is.
+async fn takes_off(c: &mut Game, l: char) -> Result<bool, Halt> {
+    let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+    for _ in 0..CLASPS {
+        if on(c) {
+            c.keys(format!(r"T{l}\e")).await?;
+        }
+    }
+    Ok(!on(c))
+}
+
+/// Puts the cloak on, and says whether it is the one that keeps magic off. Each of the three others that look like it tells what it is as it goes on, to one that
+/// sees himself (`do_wear.c` `Cloak_on`), and that one never does.
+async fn goes_on(c: &mut Game, l: char) -> Result<bool, Halt> {
+    let shows = !c.state.hero.invisible && !c.state.hero.is(Conditions::BLIND) && !c.state.view.engulfed;
+    let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+    for _ in 0..CLASPS {
+        if !on(c) {
+            c.keys(format!(r"W{l}\e")).await?;
+        }
+    }
+    let is = |i: &Item| i.kind == Kind::CLOAK_OF_MAGIC_RESISTANCE || shows && i.nameless();
+    Ok(on(c) && c.state.pack.letter(l).is_some_and(is))
+}
+
+/// Makes wands that dig, teleport or put to sleep of its idle ones by one zap at them all, before it wishes for any: 40 in 1,000 dig, 45 teleport and 50
+/// put to sleep (`objects.h`), and one in three breaks. Of heroes with the Castle's wand 22 in 47 wished for one that digs, and carried three or
+/// four of no use. Copies engrave with each new one and zap it, and the hero goes on as the one that got the most. Says whether it did something.
+pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 2;
+    /// Fewer bring too little for the charge.
+    const FEWEST: usize = 2;
+    /// A full wand that digs and one that teleports, for a hero with neither.
+    const GOOD: i64 = 240;
+    let s = &g.state;
+    let old = s.idle_wands();
+    // The next one is the ring's, and the last a body.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.shifter().is_some() && s.charges();
+    if g.copy || !spare || old.len() < FEWEST || s.found.rearmed >= TRIES || !s.brews() || s.pressed(1) {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.rearmed += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let was = g.state.hero.polymorphed;
+    let mut judge = |t: &Tried<Option<Arms>>| {
+        let worth = match &t.out {
+            Ok(Some(arms)) if !t.died() && !warps(was, &t.state) => arms.worth,
+            _ => 0,
+        };
+        let end = match &t.out {
+            Ok(Some(_)) => worth.to_string(),
+            Ok(None) => "no zap".to_owned(),
+            Err(Halt::Over(_)) => "died".to_owned(),
+            Err(_) => "stopped".to_owned(),
+        };
+        *ends.entry(end).or_default() += 1;
+        if worth > 0 {
+            Verdict::Worth(worth)
+        } else {
+            Verdict::Never
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (lays, had) = (old.clone(), had.clone());
+        let set = g.copies_from(n * COPIES, COPIES, "other wands", move |i, c| {
+            let (lays, had) = (lays.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                // What it writes in the dust comes last, as for any other pile.
+                let writes = c.state.writes_here();
+                if !writes {
+                    shifted(c, i).await?;
+                }
+                lay(c, &lays).await?;
+                if writes {
+                    dusted(c, i).await?;
+                }
+                let Some(wand) = c.state.shifter() else { return Ok(None) };
+                c.keys(format!("z{wand}")).await?;
+                if c.state.view.prompt.is_none() {
+                    return Ok(None);
+                }
+                c.keys(">").await?;
+                take_up(c).await?;
+                armed(c, &had).await.map(Some)
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= GOOD) {
+            break;
+        }
+    }
+    let Some((arms, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(old = old.len(), ?ends, text = %g.state.progress().summary, "no copy made another wand");
+        return Ok(true);
+    };
+    let same = g.replay(log[..arms.steps].to_vec()).await?;
+    g.state.mars();
+    if same {
+        for (l, kind, charges) in &arms.kinds {
+            learn(g, &[*l], |i| (i.kind, i.spe) = (*kind, *charges));
+        }
+    }
+    let kinds: Vec<String> = arms.kinds.iter().map(|(_, k, n)| format!("{k} {n}")).collect();
+    tracing::info!(old = old.len(), ?kinds, worth = arms.worth, ?ends, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "other wands");
+    Ok(true)
+}
+
+/// What a copy has of the wands that are new in its pack: it engraves with each, which tells what digs, burns or stops the bugs (`engrave.c`), zaps itself
+/// with what that did not tell, for one that teleports, and counts the charges of the good ones.
+async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
+    const MOST: i16 = 8;
+    let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
+    let new: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
+    let mut arms = Arms {
+        kinds: Vec::new(),
+        worth: 0,
+        steps: c.log().len(),
+    };
+    let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    let holds = |s: &State, kinds: &[Kind]| kinds.iter().any(|k| s.pack.charges(*k) > 0);
+    // Speed boots do for good what a wand of speed monster does for some 62 turns a charge.
+    let shod = c.state.pack.holds(Kind::SPEED_BOOTS);
+    let hasty = holds(&c.state, &[Kind::WAN_SPEED_MONSTER]);
+    let (digs, hops, lulls) = (
+        holds(&c.state, &[Kind::WAN_DIGGING]),
+        holds(&c.state, &[Kind::WAN_TELEPORTATION]),
+        holds(&c.state, &[Kind::WAN_SLEEP, Kind::WAN_DEATH]),
+    );
+    for l in new {
+        let (place, at) = (c.state.hero.place, c.state.hero.at);
+        let known = |c: &Game| c.state.pack.letter(l).map(|i| i.kind).filter(|k| !k.is_unknown());
+        let mut kind = known(c);
+        let mut used = 0;
+        if kind.is_none() {
+            c.keys(format!("E{l}")).await?;
+            c.answer("add to the current", "n").await?;
+            c.answer("What do you want to", r"x\r").await?;
+            let lulls = says(c, "stop moving");
+            settle(c).await?;
+            kind = known(c).or(lulls.then_some(Kind::WAN_SLEEP));
+            used = 1;
+        }
+        if kind.is_none() && !c.state.hero.is(Conditions::BLIND) {
+            c.keys(format!("z{l}")).await?;
+            if c.answer("In what direction", ".").await? {
+                let speeds = says(c, "suddenly moving") || says(c, "get new energy");
+                // The Castle bars it, and says so.
+                let hops = warped(c, (place, at)).await?;
+                let kinds = [(speeds, Kind::WAN_SPEED_MONSTER), (hops, Kind::WAN_TELEPORTATION)];
+                let told = kinds.into_iter().find(|(is, _)| *is).map(|(_, k)| k);
+                kind = known(c).or(told);
+                used += 1;
+            }
+            settle(c).await?;
+        }
+        // What a full one is worth for each charge, and what the first of its kind is besides.
+        let (each, first) = match kind {
+            Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { 60 }),
+            Some(Kind::WAN_TELEPORTATION) => (10, if hops { 0 } else { 60 }),
+            // It is worth the first digging wand and more.
+            Some(Kind::WAN_SPEED_MONSTER) if !shod => (10, if hasty { 0 } else { 100 }),
+            Some(Kind::WAN_SLEEP | Kind::WAN_DEATH) => (6, if lulls { 0 } else { 30 }),
+            Some(Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_LIGHTNING) => (2, 0),
+            _ => continue,
+        };
+        let mut charges = used;
+        while charges < MOST {
+            c.keys(format!(r"z{l}\e")).await?;
+            if !says(c, "glows and fades") {
+                break;
+            }
+            charges += 1;
+        }
+        settle(c).await?;
+        arms.kinds.extend(kind.map(|k| (l, k, charges)));
+        arms.worth += each * i64::from(charges) + first;
+    }
+    Ok(arms)
+}
+
 /// A copy zaps itself with each wand that is new in its pack till one takes it elsewhere, and that one till it is empty. Its letter, its charges,
 /// and how much of the log leads to before.
 async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>, Halt> {
@@ -1368,23 +3100,23 @@ async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>,
     for l in new {
         let mut charges = 0;
         while charges < MOST {
-            let (place, at) = (c.state.hero.place, c.state.hero.at);
+            let place = c.state.hero.place;
             c.keys(format!("z{l}")).await?;
             if !c.answer("In what direction", ".").await? {
                 break;
             }
-            let dazed = c
-                .state
-                .view
-                .messages
-                .iter()
-                .any(|m| m.contains("disoriented for a moment"));
-            if c.state.hero.place != place || !dazed && c.state.hero.at.dist(at) < 2 {
+            // A lich chooses where to, and here will do (`teleport.c` `scrolltele`).
+            let asked = c.answer(jump::WHERE, ".").await?;
+            let says = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+            let took = asked || says("disoriented for a moment") || says("materialize in ");
+            if c.state.hero.place != place || !took {
                 break;
             }
             charges += 1;
         }
-        if charges > 0 {
+        // An empty one tells nothing but its name, if the hero knows that.
+        let known = |i: &Item| i.letter == Some(l) && i.kind == Kind::WAN_TELEPORTATION;
+        if charges > 0 || c.state.pack.find(known).is_some() {
             return Ok(Some((l, charges, steps)));
         }
     }
@@ -1588,6 +3320,8 @@ struct Made {
     empty: bool,
     /// How many are in each stack that takes charges instead.
     spoiled: Vec<u32>,
+    /// Those that do their work with a curse on them.
+    cursed: Vec<char>,
 }
 
 fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
@@ -1599,7 +3333,8 @@ fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
     g.state.learn_looks();
 }
 
-async fn take_up(g: &mut Game) -> Result<(), Halt> {
+/// Takes up all that lies under it.
+pub(super) async fn take_up(g: &mut Game) -> Result<(), Halt> {
     g.keys(",").await?;
     if !g.state.view.menu().is_empty() {
         g.keys(r".\r").await?;
@@ -1611,6 +3346,31 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
             break;
         }
         g.keys("y").await?;
+    }
+    Ok(())
+}
+
+/// Whether a copy became a monster that it did not choose. A ring of polymorph that is on asks into what on any turn, and the Escape after a line in
+/// the dust answers that with a random one (`polyself.c`), which may burst its armor and have no hands.
+pub fn warps(was: bool, s: &State) -> bool {
+    s.hero.polymorphed && !was
+}
+
+/// Gives a copy that can write dice of its own right before a zap. Beside a foe the hand stops after a turn, so a line there is as long as one can
+/// be, and each copy writes three letters more than the one before it: in lines of ten letters 512 copies had some 30 dice between them.
+async fn dusted(c: &mut Game, i: usize) -> Result<(), Halt> {
+    const APART: usize = 3;
+    /// The most lines, a turn each.
+    const LINES: usize = 5;
+    if c.state.invoked() || !c.state.pressed(1) {
+        return shifted(c, i).await;
+    }
+    let mut left = (APART * i + 13 * usize::from(c.state.course.dice % 64)) % (LINES * dice::LINE);
+    while left > 0 {
+        let n = left.min(dice::LINE);
+        left -= n;
+        let Some(keys) = c.state.strewn(n) else { break };
+        c.play(Request::keys(keys)).await?;
     }
     Ok(())
 }
@@ -1653,7 +3413,8 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
     for (l, count, kind) in new {
         // Cursed paper makes cursed scrolls, and those take charges.
         let right = if to == Kind::SCR_CHARGING && (kind == to || kind.is_unknown()) {
-            let gives = charges(c, l, wand).await?;
+            let takes = c.state.chargeable().unwrap_or(wand);
+            let gives = charges(c, l, takes).await?;
             if gives == Some(false) {
                 made.spoiled.push(count);
             }
@@ -1665,6 +3426,13 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
                 made.spoiled.push(count);
             }
             frees == Some(true)
+        } else if to == TRAPS && (kind == to || kind.is_unknown()) {
+            let cursed = detects(c, l).await?;
+            if cursed == Some(true) {
+                made.cursed.push(l);
+            }
+            // The game told this one before.
+            cursed.is_some() || kind == to
         } else {
             kind == to || kind.is_unknown() && proves(c, l, to).await?
         };
@@ -1688,20 +3456,35 @@ async fn charges(c: &mut Game, l: char, wand: char) -> Result<Option<bool>, Halt
             .is_some_and(|p| p.contains("want to charge"));
     if is {
         c.answer("want to charge", wand).await?;
-        return Ok(Some(said(c, " glows ")));
+        // A wand that was charged often may burst, which tells nothing of the scroll (`read.c` `recharge`).
+        return Ok((!said(c, "explodes")).then(|| said(c, " glows ")));
     }
+    // One that read a scroll of confuse monster in another body is confused itself, and the scroll fills it with magic (`read.c`).
+    let filled = said(c, "charged up").then_some(true);
+    let filled = filled.or(said(c, "discharged").then_some(false));
     settle(c).await?;
-    Ok(None)
+    Ok(filled)
 }
 
 /// Whether one that a copy reads lifts curses, or is cursed itself. `None` where it is another scroll.
-async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
+pub async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     c.keys(format!("r{l}")).await?;
     let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
     let frees = helps.then(|| !said(c, "scroll disintegrates"));
     settle(c).await?;
     Ok(frees)
+}
+
+/// Whether one of gold detection that a copy reads is cursed. `None` where it is another scroll.
+async fn detects(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
+    c.keys(format!("r{l}")).await?;
+    let is = ["very greedy", "materially poor", "gold between your", "entrapped"]
+        .iter()
+        .any(|w| look::told(&c.state, w));
+    let cursed = look::greedy(&c.state);
+    settle(c).await?;
+    Ok(is.then_some(cursed))
 }
 
 /// Out of what a scroll asks.
@@ -1715,25 +3498,38 @@ async fn settle(c: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Whether what a copy just read took it from where it was, or would have on another level. The game asks what to call a scroll that shows nothing,
+/// and the cursor stands in that question then, not on the hero: an escape comes before any look at how far it went. Copies took scrolls of remove
+/// curse and of confuse monster for such as teleport, and their heroes never knew them again.
+async fn warped(c: &mut Game, (place, at): (Place, Square)) -> Result<bool, Halt> {
+    const TELLS: [&str; 4] = [
+        "You materialize",
+        "prevents you from teleporting",
+        "You feel disoriented for a moment",
+        "You feel very disoriented",
+    ];
+    let told = |m: &String| TELLS.iter().any(|t| m.contains(t));
+    let asks = |p: &str| p.contains("To what level") || p.contains(jump::WHERE);
+    let view = &c.state.view;
+    if view.messages.iter().any(told) || view.prompt.as_deref().is_some_and(asks) || c.state.hero.place != place {
+        return Ok(true);
+    }
+    settle(c).await?;
+    Ok(c.state.view.prompt.is_none() && !c.state.view.engulfed && c.state.hero.at.dist(at) > 2)
+}
+
 /// A copy's use of one, to see whether it is of that kind.
 async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let is = match kind {
         Kind::SCR_TELEPORTATION => {
-            let (place, at) = (c.state.hero.place, c.state.hero.at);
+            let from = (c.state.hero.place, c.state.hero.at);
             match c.keys(format!("r{l}")).await {
                 // To a level where it has not been.
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
                 read => read?,
             }
-            let asked = c
-                .state
-                .view
-                .prompt
-                .as_deref()
-                .is_some_and(|p| p.contains("To what level"));
-            let hopped = c.state.hero.at.dist(at) > 2;
-            asked || c.state.hero.place != place || hopped || said(c, "very disoriented")
+            warped(c, from).await?
         }
         Kind::SCR_MAGIC_MAPPING => {
             c.keys(format!("r{l}")).await?;
@@ -1744,10 +3540,10 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
         }
-        TRAPS => {
+        Kind::SCR_ENCHANT_ARMOR => {
             c.keys(format!("r{l}")).await?;
-            let signs = ["very greedy", "materially poor", "gold between your", "entrapped"];
-            signs.iter().any(|w| said(c, w))
+            // A piece past its best evaporates, and tells as well.
+            said(c, " silver for a ")
         }
         Kind::SCR_CONFUSE_MONSTER => {
             c.keys(format!("r{l}")).await?;
@@ -1766,6 +3562,9 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
 /// (`read.c` `seffect_remove_curse`). A copy that then rises has them cursed.
 async fn curse(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
+    if !s.spares_cure() {
+        return Ok(false);
+    }
     let letter = |is: &dyn Fn(&Item) -> bool| s.pack.find(is).and_then(|i| i.letter);
     let potion = letter(&Item::lifts);
     let scroll = letter(&|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());

@@ -164,6 +164,7 @@ pub enum Said {
     Deafening,
     /// The hero has it for good.
     Gained(Prop),
+    Lost(Prop),
     /// An amulet of life saving went: the hero had died.
     LifeSaved,
     /// The hero killed it.
@@ -245,6 +246,8 @@ pub enum Said {
     HardWall,
     /// The wand is empty, or the thing does nothing.
     NothingHappens,
+    /// The instrument of this name has no magic in it, or none left.
+    Plain(&'static str),
     /// A scroll of charging gave the wand of polymorph its charges.
     Recharged,
     ThinAir,
@@ -268,6 +271,8 @@ pub enum Said {
     Were(bool),
     /// The candles of a cursed Candelabrum went out as they were lit.
     Flickered,
+    /// It fumbles (`timeout.c` `slip_or_trip`, `dig.c` `dig`), for its gloves, its boots or ice.
+    Fumbled,
     /// The ritual failed for something that is cursed.
     Amiss,
     /// It failed with the candles lit, for the Bell.
@@ -284,6 +289,14 @@ const WORDS: &[(&str, Said)] = &[
     ("from the heat!", Said::Shattered),
     ("a shattering noise", Said::Shattered),
     ("for a moment, then die", Said::Flickered),
+    // Over its own feet, or over what lies there.
+    ("You trip over ", Said::Fumbled),
+    ("You slip and nearly fall", Said::Fumbled),
+    ("You slip on a banana peel", Said::Fumbled),
+    ("You flounder.", Said::Fumbled),
+    ("You stumble.", Said::Fumbled),
+    ("You make a lot of noise", Said::Fumbled),
+    ("You fumble and drop ", Said::Fumbled),
     ("something is amiss", Said::Amiss),
     ("one of your relics is cursed", Said::Jinxed),
     ("runes appear scrambled", Said::Scrambled),
@@ -294,6 +307,8 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel a strange mental acuity", Said::Gained(Prop::Telepathy)),
     ("You feel in control of yourself", Said::Gained(Prop::TeleportControl)),
     ("You feel controlled", Said::Gained(Prop::TeleportControl)),
+    // A Wizard or a Monk drained under the 17th level (`attrib.c`).
+    ("You feel uncontrolled", Said::Lost(Prop::TeleportControl)),
     ("You feel healthy", Said::Gained(Prop::PoisonResistance)),
     ("You feel especially healthy", Said::Gained(Prop::PoisonResistance)),
     ("You feel wide awake", Said::Gained(Prop::SleepResistance)),
@@ -331,6 +346,12 @@ const WORDS: &[(&str, Said)] = &[
     ("glows then fades", Said::HardWall),
     ("The tree shudders but is unharmed", Said::HardWall),
     ("Nothing happens", Said::NothingHappens),
+    // One with magic in it "produces very attractive music" or "soft music" (`music.c` `do_improvisation`).
+    ("Your harp twangs", Said::Plain("harp")),
+    ("Your harp produces a lilting melody", Said::Plain("harp")),
+    ("Your harp produces a familiar, lilting melody", Said::Plain("harp")),
+    ("The flute toots", Said::Plain("flute")),
+    ("The flute trills", Said::Plain("flute")),
     ("Your wand of polymorph glows", Said::Recharged),
     ("You attack thin air", Said::ThinAir),
     ("This door is locked", Said::DoorLocked),

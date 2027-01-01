@@ -142,7 +142,8 @@ impl<R: Rules> Run<R> {
         let Some(unit) = unit else { return };
         let p = &line.progress;
         if p.turn > unit.turn {
-            (unit.turn, unit.moved) = (p.turn, Instant::now());
+            unit.turn = p.turn;
+            unit.moves();
         }
         let mut row = json!({"turn": p.turn, "rank": p.rank, "summary": p.summary, "facts": p.facts});
         if let Some(fork) = &unit.fork {
@@ -385,7 +386,7 @@ impl<R: Rules> Run<R> {
         if let Some(unit) = self.units.get_mut(&fork) {
             unit.seated.store(true, Ordering::Relaxed);
             unit.fork = None;
-            unit.moved = Instant::now();
+            unit.moves();
             unit.adopted.notify_one();
         }
         self.take(fork, if by == "inherit" { "inherit" } else { "adopt" });

@@ -75,21 +75,21 @@
 <path d="M22 784h170v30q0 8 -8 8h-154q-8 0 -8 -8z" fill="#d2233c" fill-opacity="0.295"/>
 <path d="M44 714L52.4 714L52.4 724L60.8 724L60.8 734L69.2 734L69.2 744L77.6 744L77.6 754L86 754L86 764L94.4 764L94.4 774L102.8 774L102.8 784L111.2 784L111.2 774L119.6 774L119.6 764L128 764L128 754L136.4 754L136.4 744L144.8 744L144.8 734L153.2 734L153.2 724L161.6 724L161.6 714L170 714" fill="none" stroke="#ffffff" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M44 714L52.4 714L52.4 724L60.8 724L60.8 734L69.2 734L69.2 744L77.6 744L77.6 754L86 754L86 764L94.4 764L94.4 774L102.8 774L102.8 784L111.2 784L111.2 774L119.6 774L119.6 764L128 764L128 754L136.4 754L136.4 744L144.8 744L144.8 734L153.2 734L153.2 724L161.6 724L161.6 714L170 714" fill="none" stroke="#1fb5a8" stroke-width="9" stroke-opacity="0.45" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M44 714L52.4 714L52.4 724L60.8 724L60.8 734L69.2 734L69.2 744L77.6 744L77.6 754L86 754L86 764L94.4 764L94.4 770" fill="none" stroke="#1fb5a8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 714L52.4 714L52.4 724L60.8 724L60.8 734L69.2 734L69.2 744L77.6 744L77.6 754L86 754L86 764L94.4 764L94.4 774L102.8 774L102.8 784L107 784" fill="none" stroke="#1fb5a8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="107" cy="784" r="9" fill="#ffffff" stroke="#1fb5a8" stroke-width="5"/>
 <text x="83.6" y="813" fill="#1b2130" font-size="13">Amulet</text>
 <text x="32" y="813" fill="#1b2130" font-size="13">hell</text>
 <text x="32" y="698" fill="#1b2130" font-size="13">start</text>
 <text x="124.6" y="698" fill="#1b2130" font-size="13">win</text>
-<circle cx="94.4" cy="770" r="8" fill="#1fb5a8" stroke="#1b2130" stroke-width="2.5"/>
-<text x="79.4" y="784" fill="#1b2130" font-size="13" text-anchor="end">most</text>
+<circle cx="107" cy="784" r="8" fill="#1fb5a8" stroke="#1b2130" stroke-width="2.5"/>
+<text x="122" y="798" fill="#1b2130" font-size="13" text-anchor="start">most</text>
 <polygon points="168 690 172.7 701.5 185.1 702.4 175.6 710.5 178.6 722.6 168 716 157.4 722.6 160.4 710.5 150.9 702.4 163.3 701.5" fill="#e3a600" stroke="#1b2130" stroke-width="2" stroke-linejoin="round"/>
-<text x="206" y="702" fill="#1b2130" font-size="20" font-weight="700">3 wins</text>
-<text x="206" y="722" fill="#5a6278" font-size="14">in whole games</text>
-<text x="206" y="742" fill="#5a6278" font-size="14">Most games get most</text>
-<text x="206" y="762" fill="#5a6278" font-size="14">of the way down, but</text>
-<text x="206" y="782" fill="#5a6278" font-size="14">only 3 of about 930</text>
-<text x="206" y="802" fill="#5a6278" font-size="14">were won.</text>
+<text x="206" y="702" fill="#1b2130" font-size="20" font-weight="700">7 of 52</text>
+<text x="206" y="722" fill="#5a6278" font-size="14">games won</text>
+<text x="206" y="742" fill="#5a6278" font-size="14">Most games get down</text>
+<text x="206" y="762" fill="#5a6278" font-size="14">to the Amulet, and</text>
+<text x="206" y="782" fill="#5a6278" font-size="14">most are lost on the</text>
+<text x="206" y="802" fill="#5a6278" font-size="14">way back up.</text>
 <path d="M22 838H378" stroke="#c3cad9" stroke-width="1.5"/>
 <text x="22" y="880" fill="#1b2130" font-size="20" font-weight="700">One life</text>
 <text x="22" y="901" fill="#1b2130" font-size="15">Every move counts, and death is the</text>

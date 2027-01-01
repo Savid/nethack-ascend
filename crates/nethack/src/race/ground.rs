@@ -8,17 +8,18 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
-use crate::no_wishscum::ready::Part;
+use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::Course;
+use crate::race::watch::{Course, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, Sighting, State};
+use crate::state::{Bless, Item, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -33,6 +34,12 @@ const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
 /// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
 const WORN: usize = 15;
+/// Games for one lack that make a point a dead end, and those in a row from it for what comes again.
+const TWICE: usize = 2;
+/// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
+const BARREN: usize = 2;
+/// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
+const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
@@ -55,6 +62,10 @@ const SETTLE: Duration = Duration::from_secs(20);
 const BRIEF: Duration = Duration::from_secs(20);
 /// How long a seat is left to climb as far by itself, onto a level of its own: a third of them do.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Games begun from one moment after which a hero that finds its gear is moved there no more out of a game that goes on. In 173 recorded games 714
+/// such moves to a moment begun from less often came to a new best place once in 550 s, as those left alone did in 610, and 561 to one that had
+/// been begun from three times or more once in 1,900. A Samurai was sent back 94 times, for 34 of his 70 minutes.
+const OFTEN: usize = 3;
 /// How many seats stay off the line of one Amulet, while another holds one. Its thief comes at the same turn in every game of
 /// it: one race had all six on one, and won on another.
 const APART: usize = 2;
@@ -88,6 +99,20 @@ pub struct Record<'a> {
     lines: BTreeMap<i64, usize>,
     /// How many seats play on from it now.
     live: BTreeMap<PointId, usize>,
+    /// The points that lead to nothing but an end that comes again ([`comes_again`]), and the most wishes that one of them has had granted.
+    shut: BTreeSet<PointId>,
+    wished: u32,
+    /// The games that Asmodeus ended.
+    unpaid: usize,
+    /// The ends of games that began and ended without the Bell where it may be out of reach ([`State::may_miss_bell`]): in lava or water, and counted twice
+    /// those that gave it up.
+    bereft: usize,
+    /// The ends on the Quest of games that began after its nemesis was met, counted twice those that gave the Bell up, and the bodies that the last save from
+    /// before that holds.
+    hunted: usize,
+    fresh: u32,
+    /// Whether some game did the ritual.
+    rited: bool,
     /// The points of a hero that had lost much of its armor, once a game from one of them ended badly.
     flayed: BTreeSet<PointId>,
 }
@@ -146,6 +171,21 @@ fn lack(line: &Line<State>) -> Option<&str> {
     }
 }
 
+/// Whether a game ended for what every other from the same save comes to as well: it stands where nothing leads out, or lacks what is gone for good. Other
+/// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
+/// that followed did.
+fn comes_again(end: &End) -> bool {
+    const ENDS: [&str; 6] = [
+        WANDLESS,
+        "shut in for good",
+        "shut in a shop over a debt",
+        "no way down from its level",
+        "robbed of the ring for its other bodies",
+        "robbed of the wand for its other bodies",
+    ];
+    matches!(end, End::Restore(why) if ENDS.contains(&why.as_str()))
+}
+
 impl<'a> Record<'a> {
     pub fn of(run: &'a Run) -> Record<'a> {
         let mut r = Record {
@@ -164,8 +204,17 @@ impl<'a> Record<'a> {
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
+            shut: BTreeSet::new(),
+            wished: 0,
+            unpaid: 0,
+            bereft: 0,
+            hunted: 0,
+            fresh: 0,
+            rited: run.games.values().any(|g| g.state.invoked()),
             flayed: BTreeSet::new(),
         };
+        // How many games in a row from a point ended for what comes again.
+        let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
         let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
             if g.seated
@@ -174,6 +223,7 @@ impl<'a> Record<'a> {
             {
                 *r.lines.entry(taken).or_default() += 1;
             }
+            r.unpaid += usize::from(matches!(&g.end, Some(End::Died(how)) if how.contains("Asmodeus")));
             let failed = g.end.as_ref().is_some_and(bad);
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
@@ -197,12 +247,41 @@ impl<'a> Record<'a> {
                 r.lacks.entry(what).or_default().push((goals, from));
             }
             // Whatever ended it so soon, a fault of the engine's too, may well come again.
-            let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
+            let tries = g.state.course.tries.saturating_sub(g.state.course.begun_tries);
+            let within = |most| {
+                let took = g.ended.map(|t| t.saturating_sub(g.born));
+                took.is_some_and(|took| !g.state.waited(tries, took, most))
+            };
+            let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
+                let missed = |s: &State| s.may_miss_bell();
+                if failed && missed(&g.state) && run.points.get(&point).is_some_and(|p| missed(&p.state)) {
+                    // Whoever dies there of its foes may have it yet.
+                    r.bereft += match &g.end {
+                        Some(End::Restore(why)) if why.starts_with("the relic it hunts ") => 2,
+                        Some(End::Died(how)) if how.contains("lava") || how.contains("drowned") => 1,
+                        _ => 0,
+                    };
+                }
+                let met = |s: &State| s.hunts_bell();
+                if failed && met(&g.state) && run.points.get(&point).is_some_and(|p| met(&p.state)) {
+                    let gave_up = matches!(&g.end, Some(End::Restore(why)) if why.starts_with("the relic it hunts "));
+                    r.hunted += match gave_up {
+                        true => 2,
+                        false => usize::from(g.state.in_branch(Branch::Quest)),
+                    };
+                }
+                if let Some(end) = &g.end {
+                    let row = again.entry(point).or_default();
+                    *row = if comes_again(end) { *row + 1 } else { 0 };
+                }
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
                 *r.failed.entry(point).or_default() += usize::from(failed);
-                let sudden = g.ended.is_some_and(|t| t.saturating_sub(g.born) < SUDDEN);
+                // By the clock as well: where a hero makes 300 copies in a second, lives of 1.4 s were not over soon by their copies, and a Tourist began
+                // 257 from one save. On the climb the deaths send nobody back.
+                let soon = g.ended.is_some_and(|t| t.saturating_sub(g.born) <= SUDDEN);
+                let sudden = within(SUDDEN) || soon && !g.state.pack.relics().amulet;
                 if let Some(p) = run.points.get(&point) {
                     let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
@@ -246,7 +325,51 @@ impl<'a> Record<'a> {
         if flayed.iter().any(|id| r.failed.get(id).is_some_and(|n| *n > 0)) {
             r.flayed = flayed;
         }
+        // By their numbers those that a game made come after the one it began from.
+        let mut rows: BTreeMap<PointId, usize> = BTreeMap::new();
+        for (id, p) in run.points.iter().filter(|(_, p)| p.state.ruleset.finds_gear) {
+            let made = run
+                .games
+                .get(&p.game)
+                .filter(|g| g.end.as_ref().is_some_and(comes_again));
+            let from = made.and_then(|g| match g.origin {
+                Origin::Restored { point, .. } => Some(point),
+                _ => None,
+            });
+            // Each life may leave a save of its own, which the next one begins from: that is one row all the same.
+            let row = again.get(id).copied().unwrap_or(0) + from.and_then(|from| rows.get(&from)).copied().unwrap_or(0);
+            rows.insert(*id, row);
+            if row >= TWICE {
+                r.shut.insert(*id);
+                r.wished = r.wished.max(p.state.hero.wishes);
+            }
+        }
+        // Those from before the Castle's wand hold less than it grants.
+        let before = |s: &State| {
+            let bell = s.reached.contains(&Goal::Bell) || s.pack.relics().bell;
+            s.reached.contains(&Goal::Wand) && !bell && !s.hunts_bell()
+        };
+        let last = r
+            .ready()
+            .filter(|(id, p)| before(&p.state) && !r.shut.contains(id))
+            .max_by_key(|(id, p)| (p.state.hero.turn, *id));
+        r.fresh = last.map_or(0, |(_, p)| p.state.bodies_held());
         r
+    }
+
+    /// Whether a point is left for any other: it leads to nothing but an end that comes again, or would give back a wish that such a one had been granted. An
+    /// Archeologist came up into a part of a maze that lava shuts off, and began 136 lives from saves of that, none from the levels above, for 330 s.
+    ///
+    /// So is one from after its nemesis fell or became another, once lives from such saves have come to nothing: a Priest began 14 from after he had made
+    /// a lich of Nalzok, and none from the 20 s before, and a Monk eleven where Master Kaen lay by the lava.
+    ///
+    /// And so is one from after it met him with fewer bodies left than the last from before that holds: a Caveman followed his dragon over five levels of the
+    /// Quest with an empty wand, for 200 s and through 12 lives, where one with seven charges had the Bell in 8 s.
+    fn shut(&self, id: PointId, s: &State) -> bool {
+        const BEREFT: usize = 4;
+        let gone = self.bereft >= BEREFT && s.may_miss_bell();
+        let spent = self.hunted >= BEREFT && s.hunts_bell() && s.bodies_held() < self.fresh;
+        self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
     }
 
     /// Whether a hero is much worse off for armor than it was at a point before. A disenchanter in Vlad's Tower took 8 points of a Monk's. All 31
@@ -291,6 +414,19 @@ impl<'a> Record<'a> {
             .is_some_and(|t| self.lines.get(&t).is_some_and(|n| *n >= most))
     }
 
+    /// How many games began from its moment, whichever of them kept it.
+    fn begun_there(&self, p: &Point<State>) -> usize {
+        let twins = self
+            .run
+            .points
+            .iter()
+            .filter(|(_, q)| moment(&q.state) == moment(&p.state));
+        twins
+            .filter_map(|(id, _)| self.begun.get(id))
+            .map(|n| usize::from(*n))
+            .sum()
+    }
+
     fn vain(&self, id: PointId) -> bool {
         let most = if self.gained.contains(&id) { WORN } else { VAIN };
         self.failed.get(&id).is_some_and(|n| *n >= most)
@@ -310,7 +446,6 @@ impl<'a> Record<'a> {
     /// where two had ended for one such reason before, 9 came further than any had. The point's own game ended so, or one that began from it,
     /// and two did in all that had reached no more when they began.
     fn dead_end(&self, id: PointId, p: &Point<State>) -> bool {
-        const TWICE: usize = 2;
         let made = self.run.games.get(&p.game).and_then(lack);
         let goals = p.state.reached.len();
         self.lacks.iter().any(|(what, from)| {
@@ -325,10 +460,75 @@ impl<'a> Record<'a> {
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
+    /// Whether its hero has nothing to pay Asmodeus with, who has ended some games for it, and a save of the same climb has. He lets by whoever has gold
+    /// (`minion.c` `demon_talk`), and a Samurai whose last piece was gone died of him 76 times in 174 s, five seconds up from a save with 208.
+    fn broke(&self, p: &State) -> bool {
+        const TIMES: usize = 3;
+        let below = |s: &State| {
+            let lair = s.dungeon.special("asmodeus").map_or(2, |his| his.level);
+            let climbs = s.pack.relics().amulet && s.in_branch(Branch::Gehennom);
+            climbs && s.hero.place.level >= lair && s.killed(Species::ASMODEUS).is_none()
+        };
+        let pays = |q: &State| q.amulet_at == p.amulet_at && below(q) && q.gold() > 0;
+        self.unpaid >= TIMES && p.gold() == 0 && below(p) && self.ready().any(|(_, q)| pays(&q.state))
+    }
+
     /// Whether line after line from its level comes to nothing.
     fn stuck(&self, s: &State) -> bool {
         let row = self.stuck.get(&(level(s), s.reached.len()));
         s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
+    }
+
+    /// Whether a point on the way from the ritual to the Amulet is left for an older one that holds more. The way takes something to teleport by, and
+    /// another body for the high priest: without either it is left at once, and without one of them after two games that came to nothing. In 213
+    /// recorded games with the ritual 194 lives began from saves with neither, for 1,655 s, and none had the Amulet. Of the third and later ones from
+    /// saves with bodies alone 3 of 146 had it, one in 525 s, and with a teleport alone 1 of 21, in 300 s: copies of a Monk came into the temple and
+    /// none had it off the high priest. With both it is one in 90 s, as for heroes who went back to before the ritual. That save is some seconds older.
+    fn barren(&self, id: PointId, point: &Point<State>) -> bool {
+        let p = &point.state;
+        let relics = p.pack.relics();
+        let there = p.invoked() || self.rited && relics.book;
+        if !p.ruleset.finds_gear || !there || relics.amulet {
+            return false;
+        }
+        let failed = self.failed.get(&id).copied().unwrap_or(0);
+        let poor = match (p.bodies_held() > 0, p.jumps_below()) {
+            (false, false) => true,
+            // The same want would come down with it by another ritual.
+            (false, true) => !p.invoked() || failed >= BARREN,
+            (true, false) => p.invoked() && failed >= BARREN,
+            (true, true) => false,
+        };
+        poor && self.richer(p)
+    }
+
+    /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
+    /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
+    /// or that is left for any other ([`Self::shut`]).
+    fn richer(&self, p: &State) -> bool {
+        self.ready().any(|(id, point)| {
+            let q = &point.state;
+            let more = q.bodies_held() > p.bodies_held() || q.jumps_below() && !p.jumps_below();
+            let spent = self.spent.get(&id).copied().unwrap_or(0);
+            let relics = q.pack.relics();
+            let leads = relics.bell && relics.candelabrum && (relics.book || q.bodies_held() >= SPARE);
+            more && leads
+                && q.hero.turn < p.hero.turn
+                && q.hero.wishes >= p.hero.wishes
+                && !q.invoked()
+                && spent < SPENT
+                && !self.unready(id, point)
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+                && !self.stuck(q)
+        })
+    }
+
+    /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
+    fn unready(&self, id: PointId, point: &Point<State>) -> bool {
+        let p = &point.state;
+        p.unready_for_ritual().is_some()
+            || p.ruleset.finds_gear && p.pack.relics().book && !p.invoked() && self.dead_end(id, point)
     }
 
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
@@ -339,7 +539,7 @@ impl<'a> Record<'a> {
         if p.ruleset.finds_gear {
             // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
             let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
+                5 * i64::from(p.remakes().min(20))
             } else {
                 0
             };
@@ -348,13 +548,28 @@ impl<'a> Record<'a> {
             // before the tower when a dragon killed it.
             // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
             // the wand for one that lost it.
-            let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
+            let able = (p.pack.holds(Kind::WAN_POLYMORPH) || p.morphs()) && p.chooses();
             let most = if p.invoked() && !p.pack.relics().amulet && able {
                 5 * SPENT
             } else {
                 SPENT
             };
-            let goals = rank[0] - (spent / most) as i64;
+            // Without what the ritual takes it is no further on than one that has yet to beat Vlad.
+            let come = if self.unready(id, point) {
+                p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64 - 1
+            } else {
+                rank[0]
+            };
+            // Counted in halves, as the Book is worth less than any goal to one that came out of it with nothing left: from such saves 3 of 54 heroes
+            // did the ritual in 25 minutes, and 17 of 53 from the save before it that had three charges or more. One before it that is no
+            // richer comes after both.
+            let bound = !p.invoked() && !p.pack.relics().amulet && come == rank[0];
+            let dry = match p.reached.contains(&Goal::Book) {
+                true if bound && p.runs_dry(2) => 3,
+                false if bound && p.runs_dry(3) => 1,
+                _ => 0,
+            };
+            let goals = 2 * (come - (spent / most) as i64) - dry;
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -367,7 +582,9 @@ impl<'a> Record<'a> {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };
             return Worth {
-                vain: Reverse(self.hopeless(p)),
+                vain: Reverse(
+                    self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p) || self.barren(id, point),
+                ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
@@ -460,6 +677,21 @@ impl<'a> Record<'a> {
         }
         let mut state = again(&p.state, self.run.now);
         state.course.vary = vary;
+        // What the lines before it tried counts on, as the clock does.
+        state.course.goes_on(tries(self.run));
+        // And what they saw of the levels that it knows, which are the same ones: in 177 recorded games half of the time of the looks for stairs up
+        // went by at depths where a line before had found them.
+        if state.ruleset.finds_gear {
+            let dungeon = Arc::make_mut(&mut state.dungeon);
+            let games = self.run.games.values();
+            let told: BTreeSet<Place> = games.flat_map(|g| dungeon.recall(&g.state.dungeon)).collect();
+            state.found.recalled += told.len() as u32;
+            if told.contains(&state.hero.place) && state.level().is_some_and(|l| l.up().is_some()) {
+                state.found.walled = None;
+            }
+        }
+        let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
+        state.course.fruitless = Some((p.state.hero.place, row.copied().unwrap_or_default()));
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
@@ -489,6 +721,11 @@ pub fn slips(nth: u16) -> u16 {
     nth.saturating_mul(4)
 }
 
+/// The copies that the run's games made, one after another.
+pub fn tries(run: &Run) -> u64 {
+    run.games.values().map(|g| g.state.course.tries).max().unwrap_or(0)
+}
+
 /// What was known of a game that is played on, on other dice, with which it may find now what it did not then.
 pub fn again(was: &State, now: Duration) -> State {
     let mut state = State {
@@ -496,6 +733,8 @@ pub fn again(was: &State, now: Duration) -> State {
         ..was.clone()
     };
     state.legs.hunt = None;
+    // Those tell what its old dice came to.
+    (state.found.foiled, state.found.untraced, state.found.froze) = (None, None, None);
     state
 }
 
@@ -532,9 +771,13 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
-    // Its copies looked over the very plane it comes back to.
-    if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
-        restore.state.course.bare.clone_from(&line.course.bare);
+    // It is the same level for every line of the game.
+    restore.state.found.town = restore.state.found.town.or(line.found.town);
+    // Its copies looked over the very plane it comes back to, and may have found the way off it.
+    if line.ruleset.finds_gear && line.course.bare.knows(&restore.state) {
+        let mut bare = line.course.bare.clone();
+        bare.finds(line);
+        restore.state.course.bare = bare.from(&restore.state);
     }
     Some(restore)
 }
@@ -593,6 +836,11 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !record.tired(&p.state)
                 && !record.flayed.contains(&id)
         };
+        let ahead =
+            |id, p: &Point<State>| ahead(id, p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead = |id, p: &Point<State>| {
+            ahead(id, p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state))
+        };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
@@ -600,7 +848,8 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
             .any(|(id, p)| trip::own(trip, id, p) && ahead(id, p) && due(p));
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(id, p))
-            .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()));
+            .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
+            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -633,6 +882,14 @@ pub fn ahead(p: &State, line: &State) -> bool {
         || theirs[0] == mine[0] && p.pack.relics().amulet && up >= if p.in_branch(Branch::Planes) { 1 } else { CLIMB }
 }
 
+/// Whether a point of a line's own climb is ahead of it by the potions alone that lift a level, which the line has drunk or lost since. A Valkyrie, alive and
+/// whole, was sent back three times to one with 11 HP on her own level for a potion that froze, and lost it again on the same dice each time.
+pub fn regrets(p: &State, line: &State) -> bool {
+    let climbed = |s: &State| s.rank()[1] - no_wishscum::lifts(s);
+    let both = [p, line].iter().all(|s| s.pack.relics().amulet);
+    p.ruleset.finds_gear && both && climbed(p) <= climbed(line)
+}
+
 /// The pieces a line needs and may run out of, each up to as many as matter.
 fn kit(s: &State) -> [(&'static str, u32); 8] {
     let count = |kinds: &[Kind], most: u32| s.pack.sum(|i| kinds.contains(&i.kind) && !i.cursed()).min(most);
@@ -659,6 +916,11 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.unready_for_ritual().is_some() {
+        let best = record.best(state, |_, _| true);
+        let better = best.is_some_and(|(id, p)| !record.unready(id, p));
+        return (!better).then(|| "no point of the run has what it lacks for the ritual".to_owned());
+    }
     if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
         return None;
     }
@@ -696,6 +958,17 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
 }
 
 impl State {
+    /// The other bodies that it has by its wand, with four for each scroll that fills it.
+    fn bodies_held(&self) -> u32 {
+        self.pack.charges(Kind::WAN_POLYMORPH) + 4 * self.fills()
+    }
+
+    /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
+    fn jumps_below(&self) -> bool {
+        let reads = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        self.pack.charges(Kind::WAN_TELEPORTATION) > 0 || self.pack.sum(reads) > 0
+    }
+
     /// Whether a hero without armor has little left of what does for it, on her way down or up: potions of full healing and other bodies. An
     /// Archeologist came to the Amulet with 11 and one of them, where others have 25 and 21, and began 58 times from there till his time was up.
     fn bare_of_all(&self) -> bool {

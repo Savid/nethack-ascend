@@ -228,7 +228,9 @@ impl Keys<'_> {
             'E' => {
                 let with = self.arg();
                 // To write with the wand that grants uses it up as well as to zap it does, and nobody means to.
-                match with.filter(|l| s.granter().is_some_and(|w| w.letter == Some(*l))) {
+                let own = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+                match with.filter(|l| own(*l) || s.ruleset.finds_gear && s.pack.letter(*l).is_some_and(|i| s.stray(i)))
+                {
                     Some(l) => Command::Use {
                         verb: Verb::Apply,
                         item: Some(l),

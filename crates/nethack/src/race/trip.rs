@@ -14,15 +14,19 @@ use serde::{Deserialize, Serialize};
 use crate::geom::Branch;
 use crate::kit::Goal;
 use crate::no_wishscum::ready::Part;
+use crate::race::ground;
 use crate::rules::{Archive, Kept, Line, Point, PointId};
 use crate::state::State;
 
 type Run = Archive<State>;
 
 /// How long a trip may get no further with the Castle's wand behind it, and how long before. Of 26 heroes 22 took it that gave up after one
-/// minute, and 16 after four, but no more of them came to the Candelabrum.
+/// minute, and 16 after four, but no more of them came to the Candelabrum. All these times are told by the copies made ([`State::waited`]).
 const PATIENCE: Duration = Duration::from_secs(240);
 const BEFORE: Duration = Duration::from_secs(60);
+/// The same before the wand for a line that lost no life since it last got further. Of 197 such that had stood above the Castle for 40 s 90 got
+/// further in the next 20, and 12 of 71 that had lost four lives or more. At the Castle 24 of 44 did in the next 50, and 16 of 64 that had lost any.
+const WHOLE: Duration = Duration::from_secs(120);
 /// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
@@ -84,23 +88,42 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     if g.state.invoked() || relics.candelabrum || relics.book || relics.amulet {
         return None;
     }
+    // From the Castle's wand to the Bell nothing is wanted that lies before the Castle, and a trip gave up the wand. After 38 of them in 528 games
+    // a hero came to its next goal once in 905 seconds, and one that stood on past its four minutes once in 432.
+    let reached = |goal: Goal| g.state.reached.contains(&goal);
+    if reached(Goal::Wand) && !reached(Goal::Bell) && !g.state.in_gehennom() {
+        return None;
+    }
     let trip = g.state.found.trip;
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
     let lines = run.games.values().filter(|l| l.state.found.trip == trip);
-    let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
-    let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
+    let began = |l: &Line<State>| (l.born, l.state.course.begun_tries);
+    let begun = lines.clone().map(began).min().unwrap_or(began(g));
+    let doomed = trip.nth > 0 && mine().next().is_none() && lines.clone().count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
-    let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
-    let stood = run.now.saturating_sub(further.unwrap_or(begun));
+    let when = |p: &Point<State>| (p.at, p.state.course.tries);
+    let further = mine().filter(|p| Some(p.state.come()) == best).map(when).min();
+    let since = further.unwrap_or(begun);
+    let whole = lines.max_by_key(|l| l.born).is_none_or(|l| l.born <= since.0);
+    let tries = ground::tries(run);
+    let over = |(at, from): (Duration, u64), most| {
+        g.state
+            .waited(tries.saturating_sub(from), run.now.saturating_sub(at), most)
+    };
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
-    let there = mine().filter(gate).map(|p| p.at).min();
+    let there = mine().filter(gate).map(when).min();
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
     let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
     // The Quest asks for neither: a Valkyrie of XL 15 on her way there was taken back to XL 7 for want of a pick.
-    let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
+    let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|since| over(since, wait));
     let wand = g.state.reached.contains(&Goal::Wand);
-    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
+    let patience = match () {
+        _ if wand => PATIENCE,
+        _ if whole => WHOLE,
+        _ => BEFORE,
+    };
+    if !lacks && !doomed && !over(since, patience) {
         return None;
     }
     let nth = trip.nth + 1;

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, loot, shape, trek};
+use super::{brawl, loot, scribe, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
@@ -13,25 +13,32 @@ use crate::legs::vlad;
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Way;
-use crate::moves::{beside, mend, steady, take_stairs};
+use crate::moves::{beside, mend, put_on, steady, take_stairs};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
-use crate::state::{Form, Item, State};
+use crate::state::{Form, Item, Pack, State};
 use crate::text::Conditions;
 
 impl State {
     /// Whether it goes for the candles it needs: while it is in the tower, and back there from below.
     pub fn wants_candles(&self) -> bool {
-        let left = || self.in_branch(Branch::Vlad) && self.found.niches.len() < NICHES;
-        !self.candled() && self.pack.relics().candelabrum && !self.invoked() && (left() || self.climbs_back())
+        !self.candled()
+            && self.pack.relics().candelabrum
+            && !self.invoked()
+            && (self.has_chests_left() || self.climbs_back())
+    }
+
+    /// Whether it is in the tower and has yet to look into some chest there.
+    pub fn has_chests_left(&self) -> bool {
+        self.in_branch(Branch::Vlad) && self.found.niches.len() < NICHES
     }
 
     /// Whether it goes back up to Vlad's Tower for them: once the Wizard is dead, or before him where it cannot wake him anyhow. Of seven
     /// heroes with the Book four lacked candles, and nobody went back.
     pub fn climbs_back(&self) -> bool {
         let relics = self.pack.relics();
-        let wakes = || self.charges() || self.shifter().is_some() || self.hero.form == Some(Form::Flayer);
+        let wakes = || self.charges() || self.alters() || self.hero.form == Some(Form::Flayer);
         self.in_branch(Branch::Gehennom)
             && relics.candelabrum
             && !relics.amulet
@@ -50,15 +57,19 @@ const SEARCHES: u8 = 3;
 /// none, the others marked as looked into while they were locked.
 const TRIES: usize = 6;
 
-/// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell.
-/// Says whether it did.
+/// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell. In a crowd
+/// it does so now and then, as the next flame lights them again: there is one about most of the time, and in one save of eight they burned. Says
+/// whether it did.
 pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 20;
     let lit = |s: &State| s.pack.find(|i: &Item| i.candle() && i.lit).and_then(|i| i.letter);
     let s = &g.state;
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(l) = lit(s).filter(|_| hands && !s.invoked() && !s.pressed(3)) else {
+    let spare = !s.pressed(3) || s.hero.turn >= s.found.snuffed + AGAIN && !s.hero.below(40);
+    let Some(l) = lit(s).filter(|_| hands && !s.invoked() && spare) else {
         return Ok(false);
     };
+    g.state.found.snuffed = g.state.hero.turn;
     g.keys(format!("a{l}")).await?;
     // On the Candelabrum a flame lights them again.
     g.answer("Attach", "n").await?;
@@ -130,17 +141,40 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         stock::clear(g).await?;
         return Ok(true);
     }
-    let wishes = g.state.hero.wishes;
+    // One such sit in 39 makes another monster of whoever sits there, which is one hero in five before the wish comes. With the ring on it says which.
+    let controls = |p: &Pack| p.ring(Kind::RIN_POLYMORPH_CONTROL) && !p.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    // Greased, it goes without: some ten more sits are over before that is, and in 200 turns up there one was beaten down to 3 HP.
+    if controls(&g.state.pack) && !g.state.greasy() && g.state.hero.form.is_none_or(Form::hands) {
+        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            on => on?,
+        }
+    }
     g.state.found.sits += 1;
     g.keys(r"#sit\r").await?;
+    const BECOMES: &str = "Become what kind of monster";
+    if let Some(lich) = g.state.hero.body(Form::Lich)
+        && g.state.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES))
+    {
+        g.answer(BECOMES, format!(r"{lich}\r")).await?;
+    }
     tracing::info!(sits = g.state.found.sits, said = ?g.state.view.messages, asked = ?g.state.view.prompt, text = %g.state.progress().summary, "on Vlad's throne");
+    // What it was granted is a moment to come back to. The game's own count of wishes is read at saves alone, and by it a win knew nothing of this one.
+    let granted = stock::asked(&g.state);
+    if granted {
+        g.state.found.throned = Some(g.state.hero.turn);
+    }
     if g.state.view.prompt.is_some() {
         steady(g).await?;
     }
-    // What it was granted is a moment to come back to.
-    if g.state.hero.wishes > wishes {
-        g.state.found.throned = Some(g.state.hero.turn);
+    if granted {
         return Err(Stop::Alone.into());
+    }
+    // One sit in 39 greases it, and its rings and weapon fall onto the throne: its own ring of polymorph control was sent away with what lay
+    // there, or left beside it, in 13 games of 32.
+    if g.state.view.messages.iter().any(|m| m.contains("greasy liquid")) {
+        g.state.found.greased = Some(g.state.hero.turn);
+        scribe::take_up(g).await?;
     }
     Ok(true)
 }
@@ -196,7 +230,7 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Lacks(Kind::WAX_CANDLE.to_string()).into());
         };
         // Through the walls to all of them, where the hidden doors of the niches held others up. In its own body it goes there whole.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        let spare = g.state.remakes() > 2;
         if !(g.state.chooses() && spare && shape::turn(g, Form::Xorn).await?)
             && g.state.hero.form.is_none()
             && !g.state.pressed(4)
@@ -328,9 +362,9 @@ async fn reach(c: &mut Game, to: Square) -> Result<(), Halt> {
     Err(Stop::Stuck("the way to a chest".to_owned()).into())
 }
 
-/// Breaks the lock of the chest underfoot by kicks from the door of its niche, one in five of which does it and two in three of a Monk's
-/// (`dokick.c`), and steps back onto it. Says whether it had a square to kick from.
-async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
+/// Breaks the lock of the chest underfoot by kicks from the door of its niche or a square beside it, one in five of which does it and two in three of
+/// a Monk's (`dokick.c`), and steps back onto it. Says whether it had a square to kick from.
+pub async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
     const KICKS: usize = 8;
     let s = &g.state;
     let stands = |q: Square| {
@@ -338,9 +372,8 @@ async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
             .is_some_and(|l| matches!(l.terrain(q), Terrain::Door(_) | Terrain::Floor))
     };
     let straight = |q: Square| q.x == at.x || q.y == at.y;
-    let door = at
-        .around()
-        .find(|(_, q)| straight(*q) && stands(*q) && s.monster_at(*q).is_none());
+    let free = at.around().filter(|(_, q)| stands(*q) && s.monster_at(*q).is_none());
+    let door = free.min_by_key(|(_, q)| !straight(*q));
     let Some((out, door)) = door.filter(|_| !s.hero.floats()) else {
         return Ok(false);
     };
@@ -350,6 +383,11 @@ async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
     };
     for _ in 0..KICKS {
         g.keys(format!(r"\x04{}", back.key())).await?;
+        // What is of glass breaks in there: a Monk's wand of wishing was of crystal, and he stood on its chest for 544 s. No copy that broke it is played.
+        let broke = g.state.view.messages.iter().any(|m| m.contains("muffled shatter"));
+        if broke && g.state.at_special("castle") {
+            return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
+        }
         let opens = |m: &String| m.contains("open the lock") || m.contains("lid slams open");
         if g.state.view.messages.iter().any(opens) || g.state.hero.at != door || g.state.view.prompt.is_some() {
             break;

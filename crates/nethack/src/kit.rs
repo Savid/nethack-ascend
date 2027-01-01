@@ -617,6 +617,8 @@ impl State {
         if r.amulet {
             self.amulet_at.get_or_insert(self.hero.turn);
         }
+        let late = r.bell && !self.reached.contains(&Goal::Bell) && self.reached.contains(&Goal::Valley);
+        self.legs.quest.fetched = !self.in_gehennom() && (late || self.legs.quest.fetched);
         let goals = self.ruleset.goals;
         let met = now.into_iter().filter(|(g, met)| *met && goals.contains(g));
         self.reached.extend(met.map(|(g, _)| g));

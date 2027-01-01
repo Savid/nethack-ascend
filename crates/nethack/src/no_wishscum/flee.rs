@@ -2,6 +2,7 @@
 //! dust.
 
 use super::loot::plays;
+use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
@@ -12,7 +13,7 @@ use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Hunger};
 
 /// How far the stairs may be.
@@ -111,7 +112,7 @@ pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
         return Ok(true);
     }
     // One that is whole gains nothing behind a name. It wrote on beside a foe asleep, turn after turn.
-    if !g.state.heeds() || !g.state.hero.below(80) {
+    if !g.state.heeds() || !g.state.hero.below(80) || !g.state.engraves() {
         return Ok(false);
     }
     write(g).await?;
@@ -275,7 +276,8 @@ pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
 
 /// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
 pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.here("Elbereth") || !g.state.heeds() {
+    // A dragon tried it again and again, and took what never happened for its move.
+    if g.state.here("Elbereth") || !g.state.heeds() || !g.state.engraves() {
         return Ok(false);
     }
     write(g).await?;
@@ -288,7 +290,9 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
     let s = &c.state;
     let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
     let bugle = |i: &Item| i.name.contains("bugle");
-    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !plain.contains(&i.kind) && !bugle(i));
+    // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
+    let dull = |i: &Item| plain.contains(&i.kind) || s.found.toneless.contains(&i.id);
+    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
     let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
     let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
     let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
@@ -367,6 +371,10 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     Ok(c.state.hero.turn > turn)
 }
 
+/// The charges of a wand of striking that no fight has: the hidden doors around the Amulet open to its force. Fights that had none of it cost
+/// ten of 62 heroes the Castle's wand, and those that leave two cost none.
+const SPARED: i16 = 2;
+
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
 pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;
@@ -386,6 +394,7 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && !idle.contains(&i.kind)
             && i.letter != own
             && i.spe != 0
+            && (i.kind != Kind::WAN_STRIKING || i.spe > SPARED)
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {
@@ -428,7 +437,6 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
-    let now = held.map_or(0, |w| s.cuts(w));
     // Nobody strikes a cockatrice with a bare hand, and heroes with nothing in theirs stood beside one till they were stone. Anything
     // will do.
     if s.petrifies(3) && s.pack.armor(Slot::Gloves).is_none() {
@@ -445,14 +453,67 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!("w{l}")).await?;
         return Ok(g.state.pack.wielded().is_some());
     }
+    if s.pressed(6) { ready(g).await } else { Ok(false) }
+}
+
+/// Sees in a copy whether the weapon that it would take in hand next sticks to that, and counts that one as cursed. Twelve heroes of 104 had such a one
+/// in hand, that kept them from digging with what they carried.
+pub async fn prove(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let held = s.pack.wielded();
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let free = shown && held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed;
+    let now = held.map_or(0, |w| s.cuts(w));
+    let told = |i: &Item| ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+    let new = |i: &&Item| !g.copy && free && s.cuts(i) > now && !told(i) && !s.found.plain.contains(&i.id);
+    let Some((id, l)) = s.weapon().filter(new).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(());
+    };
+    let mut sticks = false;
+    let set = g.copies(1, "a weapon", move |_, c| {
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("w{l}")).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        sticks = t.state.clings();
+        Verdict::Never
+    };
+    set.best(judge).await;
+    if sticks {
+        tracing::info!(weapon = %l, text = %g.state.progress().summary, "a weapon that would stick to its hand");
+        g.state.pack.learn(|i| {
+            if i.id == id {
+                i.bless = Bless::Cursed;
+            }
+        });
+    } else {
+        g.state.found.plain.insert(id);
+    }
+    Ok(())
+}
+
+/// Takes its own weapon in hand, whoever is near. Says whether it did.
+pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let held = s.pack.wielded();
+    let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
+    let now = held.map_or(0, |w| s.cuts(w));
     // A bow is no weapon either: two Monks beat about them with theirs at half of all their saves.
-    if s.martial() && free && held.is_some() && s.pressed(6) {
+    if s.martial() && free && held.is_some() {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
+    // Iron makes two of a pudding.
+    let now = if s.by_pudding() && held.is_some_and(Item::iron) {
+        0
+    } else {
+        now
+    };
     let own = s
-        .weapon()
-        .filter(|w| free && s.cuts(w) > now && s.pressed(6))
+        .weapon_now()
+        .filter(|w| free && s.cuts(w) > now)
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;

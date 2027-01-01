@@ -13,10 +13,12 @@ use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
+use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
-use crate::no_wishscum::live;
+use crate::no_wishscum::trek::{USED, dry};
+use crate::no_wishscum::{live, loot};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -154,8 +156,13 @@ impl Trail {
         // Standing still is no way on.
         if !self.whole
             && turn > self.before.hero.turn
-            && let Some(worth) = toll(&self.before, &g.state).map(|cost| -i64::from(left) - cost)
+            && let Some(worth) = toll(&self.before, &g.state).map(|(cost, paper)| -i64::from(left) - cost - paper)
         {
+            // In a crowd that nobody gets through the first moment was the best by that, for it had lost the fewest HP: a Valkyrie with 280 of them went
+            // on by a turn or two for each set. One that has the HP for it is as far on as it has killed.
+            const KILL: i64 = 5;
+            let kills = g.state.kills.len().saturating_sub(self.before.kills.len()) as i64;
+            let worth = worth + if self.before.sturdy() { KILL * kills } else { 0 };
             let ran = Ran {
                 worth,
                 steps: g.log().len(),
@@ -185,7 +192,7 @@ impl Trail {
                 dice::fidget(g, self.waits.into()).await?;
             } else {
                 let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
-                g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
+                g.play(lines.unwrap_or_else(|| Request::after((self.waits - 1) % dice::MOST as u16, WAIT)))
                     .await?;
             }
         }
@@ -226,9 +233,52 @@ impl Trail {
     }
 }
 
-/// What the hero of `now` has paid since `before`, in steps it would walk again to have it back. `None` for what no way is
-/// worth.
-fn toll(before: &State, now: &State) -> Option<i64> {
+/// What a copy is worth that came through at such a cost, and with so much of its paper gone: that alone never makes it less than one that did not
+/// come through, which is worth nothing at the best.
+pub fn arrival(cost: i64, paper: i64) -> i64 {
+    let rest = THROUGH - cost;
+    (rest - paper).max(rest.min(1))
+}
+
+/// What its lost scrolls and potions cost it, each counted once: those of charging and of teleportation by their price, however they went, and the
+/// others that water, fire or a thief took, but for a few that it may have read.
+pub fn paper(before: &State, now: &State) -> i64 {
+    /// The most that count by their price of either kind.
+    const FEW: i64 = 3;
+    const WASHED: i64 = 10;
+    const MOST: i64 = 250;
+    if !now.ruleset.finds_gear {
+        return 0;
+    }
+    let climbs = before.pack.relics().amulet;
+    let bodies = |s: &State| i64::from(s.remakes());
+    let fills = i64::from(before.fills().saturating_sub(now.fills()));
+    // On the way down fire and curses take its scrolls of charging, and water those of its leaps. On the way up one went on as a copy whose last
+    // scroll of charging was gone, which is most of the bodies that the Planes ask for. A cursed one fills nothing, and counted as kept: seven of
+    // 23 such scrolls that heroes lost in Gehennom with the Amulet were cursed.
+    let (dear, price) = match () {
+        () if !climbs => (now.forfeits(before).min(FEW) + now.leaps_lost(before).min(FEW), 60),
+        () if bodies(now) <= bodies(before) => (fills, 100),
+        () => (0, 100),
+    };
+    // In some mazes of Gehennom the walls are of water, and it runs into every other hole. A copy that fell into seven of them, one after another,
+    // was as good as any other by its HP.
+    let washed = if now.depth() > WATER {
+        let gone = |k: Kind| before.pack.count(k).saturating_sub(now.pack.count(k));
+        let leaps = if climbs { 0 } else { gone(Kind::SCR_TELEPORTATION) };
+        let counted = u32::try_from(dear).unwrap_or(0).min(gone(Kind::SCR_CHARGING) + leaps);
+        let all = before.pack.sum(dry).saturating_sub(now.pack.sum(dry));
+        let wet = now.soaked(before).saturating_sub(counted);
+        all.saturating_sub(counted.max(USED)).max(wet)
+    } else {
+        0
+    };
+    price * dear + (WASHED * i64::from(washed)).min(MOST)
+}
+
+/// What the hero of `now` has paid since `before`, in steps it would walk again to have it back, and what for its [`paper`]. `None` for what no way
+/// is worth.
+fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
     let robbed = before.pack.relics().amulet && !now.pack.relics().amulet;
     // A ritual that was broken off has spent one of the Bell's three charges, and only a finished one is played.
     let charges = |s: &State| s.pack.charges(Kind::BELL_OF_OPENING);
@@ -243,13 +293,14 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     }
     // There it dies sooner or later, and what it has is for the way: it pays 10 HP for a square, of all it has with the bodies it may take.
     // By what is worth HP elsewhere the copy that stood still was the best one, till the hero was dead.
+    let grounded = now.blinks_lost(before) / 8;
     if before.ruleset.finds_gear && (before.at_special("astral") || before.at_special("water")) {
         const BODY: i64 = 90;
         let life = |s: &State| {
             let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
-            i64::from(s.hero.hp + under) + BODY * i64::from(s.pack.charges(Kind::WAN_POLYMORPH))
+            i64::from(s.hero.hp + under) + BODY * i64::from(s.remakes())
         };
-        return Some((life(before) - life(now)).max(0) / 2);
+        return Some(((life(before) - life(now)).max(0) / 2 + grounded, 0));
     }
     let mut cost = 0;
     for harm in harms_between(before, now) {
@@ -278,15 +329,28 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             (Some(_), None) => 50 - 25 * share(before, now) / 100,
             _ => 15 * (100 - share(before, now)) / 100,
         };
-        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        let bodies = |s: &State| i64::from(s.remakes());
         cost += 50 * (bodies(before) - bodies(now)).max(0);
-        // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
-        let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));
-        if bodies(now) <= bodies(before) {
-            cost += 100 * (scrolls(before) - scrolls(now)).max(0);
+        // Past the ritual no other armor counts, but the light pieces stay on through its changes. A Ranger took a wolf's shape for its HP, a xorn
+        // teleported him away from what fell off him, and he went on as that copy with nothing on.
+        const PIECE: i64 = 25;
+        if before.invoked() {
+            cost += PIECE * (loot::light(before) - loot::light(now)).max(0);
         }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
+            cost += 250;
+        }
+        // The last cursed potion of gain level is the way over Orcus' town, and there is hardly another.
+        if climb::spilt(before, now) {
+            cost += 250;
+        }
+        // Above that town it has no potion left, and one that comes there with few HP dies of who is about.
+        if climb::beneath_orcus(before) && !climb::beneath_orcus(now) {
+            cost += 2 * (60 - share(before, now)).max(0);
+        }
+        // Out of Juiblex' swamp a Caveman with nothing to cure him came up ill 45 times, and was dead of it on the next level.
+        if now.sickens() {
             cost += 250;
         }
         // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
@@ -294,7 +358,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             cost += 25 * now.foes_in(1).count() as i64;
         }
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
-        cost += 4 * (hops(before) - hops(now)).max(0);
+        cost += 4 * (hops(before) - hops(now)).max(0) + grounded;
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
@@ -304,7 +368,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     } else {
         0
     };
-    Some(cost + short * short / 5 + 10 * drunk.max(0))
+    Some((cost + short * short / 5 + 10 * drunk.max(0), paper(before, now)))
 }
 
 /// Whether water blanked its scrolls on the way up. With nothing to read for the portals it has the least to do and is the first to
@@ -469,12 +533,12 @@ where
             };
             let ran = match &end {
                 Ok(()) | Err(Halt::Refused(Refusal::Fishes)) => {
-                    toll(&trail.before, &c.state).map(|cost| match blanked(&trail.before, &c.state) {
+                    toll(&trail.before, &c.state).map(|(cost, paper)| match blanked(&trail.before, &c.state) {
                         true => Ran {
                             through: false,
                             ..through(0)
                         },
-                        false => through(THROUGH - cost),
+                        false => through(arrival(cost, paper)),
                     })
                 }
                 Err(Halt::Over(Death::Ascended)) => Some(through(ASCENDED + left)),

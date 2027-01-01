@@ -79,16 +79,21 @@ that did best:
 - One zap of polymorph changes a pile of old scrolls into others. Up to 512 copies zap first, mostly for scrolls of charging, but also for maps,
   teleports, genocide, taming, and what lifts a curse. The same goes for a spare ring that becomes one of polymorph control, a tool that becomes a
   pick-axe or an instrument for the Castle's drawbridge, and old wands, armor or potions that become better ones.
+- A ring of polymorph turns whoever wears it into something else about once in 100 turns, and a hero who also wears a ring of polymorph control says
+  into what. So a ring of polymorph gives him one new body after the other, and no wand has to be charged for that. Copies make the ring out of a
+  spare one if he has none, wear it for up to 24 turns when he needs a body, and the game goes on as one that changed. From the Castle's wand on he
+  keeps it on. A win says so in its record: "in bodies by a ring of polymorph that copies wore", with the number of times.
 - Copies read a scroll of charging first, up to 256 of them, so a wand is nearly always filled to the brim. They wrest the last charge from other empty
   wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
 - After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
 
-A wand of wishing that a monster leaves is not among these. From the version after 0.18.5 on heroes leave such a wand alone.
+A wand of wishing that a monster leaves is not among these. Heroes leave such a wand alone.
 
-No copy is the first on a new level: the hero goes down himself and gets the level that he gets. From the version after 0.18.5 on that ends with the ritual. After it
-copies may go first in hell and on the last five levels, and a win tells how often.
+On the way down no copy is the first on a new level: the hero goes there himself and gets the level that he gets. From the ritual on, which opens the
+way to the Amulet, copies may go first in hell and on the Planes, and the game goes on from the one that fared best. In the Dungeon above hell the
+hero stays the first, as a magic lamp may lie there. A win that used it says how many times: "from the best of copies that came first to a level".
 
-A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.5 on.
+A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it.
 
 Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
 tells when it will. He asks no other throne and no fountain. After a death the game goes back to a save, and where the throne has not granted its wish
@@ -97,9 +102,25 @@ yet he may sit there again. No save is picked for that, and no hero holds more t
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
 
-**Three heroes have won a whole game that way so far,** the quickest in two and a half hours. Most get to the Castle and take its wand of wishing, and some come back with
-the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for each save:
-one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.
+Nobody can teleport on the level where the Amulet lies, nor on the last one, the Astral Plane, but monsters that covet a relic, and an arch-lich is
+one of those. So a hero in an arch-lich's body can: with a wand or a scroll of teleportation, or by a power of its own. This ruleset does so on both
+levels, to the temple and to the altars, and makes the wand out of old ones if it has none. NetHack 5.0 allows it unchanged, but may not have meant
+to. A win that used it says so in its record, with the number of times: "ascended, as an arch-lich that teleported on the Amulet's level" or "that
+teleported on the Astral Plane".
+
+Some heroes teleport now and then by themselves, as from something they ate. In an arch-lich's body that happens on barred levels too, and copies
+then go on from where one came down well. A win tells of that apart: "that teleported by chance where the level bars it".
+
+A lawful hero that holds a long sword and passes a fountain may get Excalibur, which NetHack gives once in a game to one that dips the sword there.
+Copies dip, and the game goes on as one that got it. A demon out of the water may offer a wish as well: a copy that is asked for one ends there, and
+is never the one that goes on. A win tells of the sword: "with Excalibur from the best of copies that dipped a sword".
+
+A line that begins again from a save knows what the lines before it, and their copies, saw of the levels in that save. A win tells on how many of
+them it knew stairs by that alone: "by stairs that only a line before it had found".
+
+**Most games are still not won.** In ten minutes, on one CPU each, 20 of 26 heroes failed to win and 6 won, the quickest in 4 minutes and 25 seconds.
+[All the numbers](rounds/no-wishscum.md) say what stops them. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for
+each save: one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.
 
 ## When a game gets stuck
 

@@ -1,7 +1,6 @@
 //! From one level to the next with found gear alone, in Gehennom and on the way down to the Castle with the Bell. Each level is crossed in
 //! copies first: a hero that beats all that comes dies there, and one that is seen to be cut off goes another way.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
@@ -11,10 +10,10 @@ use crate::data::{Class, Kind, Species};
 use crate::dice;
 use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::guard::Refusal;
-use crate::legs::stock::{ashore, dig};
+use crate::legs::stock::{self, ashore, dig};
 use crate::look;
 use crate::machine::Step;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Level, Terrain, Trap, TrapKind};
 use crate::moves::{SLIM, beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
@@ -38,7 +37,7 @@ const DIG: u32 = 8;
 
 /// Where a crossing leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Aim {
+pub enum Aim {
     Down,
     Up,
     /// A square of the level.
@@ -47,22 +46,29 @@ enum Aim {
     Door(Square),
 }
 
+/// All that a crossing begins from: the turn, the HP, the hero's square, the squares it knows, and the ways that it sees to its aim.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moment {
+    turn: i64,
+    hp: i32,
+    at: Square,
+    seen: i64,
+    aim: Aim,
+    ways: Vec<Square>,
+}
+
 /// Goes to a level of this branch by its depth.
 pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     // The mazes between Vlad's Tower and the Wizard's ended most lines that walked them. One level down is a hole away.
     let far = depth < g.state.depth() || depth > g.state.depth() + 1;
     // The Wizard and the liches curse what it carries, and such a scroll takes it over all the mazes below his tower at once.
-    if far && !g.copy && g.state.pack.relics().book && g.state.hero.cursed_turn.is_some() && !g.state.leaps(depth) {
+    let lacks = !g.state.leaps(depth) || g.state.leaps_held() == 0;
+    if far && !g.copy && g.state.pack.relics().book && g.state.hero.cursed_turn.is_some() && lacks {
         jump::tell(g).await?;
     }
     let s = &g.state;
-    // It needs another body where it lands.
-    // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
-    // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
-    let keeps = s.keeps_leap();
-    let leaps = far && spare && !keeps && s.pack.relics().candelabrum && s.leaps(depth);
-    tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
+    let leaps = far && s.leaps_on(depth);
+    tracing::info!(depth, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
     }
@@ -71,7 +77,7 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(g.state.hero.place) {
             break;
         }
-        cross(g, aim).await?;
+        cross(g, aim, far.then_some(depth)).await?;
         // Each level it comes to is a moment to come back to, once the leg ends there.
         if g.state.depth() != depth && g.state.dungeon.vibrating() != Some(g.state.hero.place) {
             return Err(Stop::Alone.into());
@@ -82,22 +88,35 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
 
 /// Goes to a trap door of this level, or falls by one on the way there.
 pub async fn fall(g: &mut Game, door: Square) -> Result<(), Halt> {
-    cross(g, Aim::Door(door)).await
+    cross(g, Aim::Door(door), None).await
 }
 
 /// Goes to a square of this level.
 pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
-    cross(g, Aim::At(at)).await
+    cross(g, Aim::At(at), None).await
 }
 
-async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
+/// Goes there or to the next level, and ends once it had better be asked again how it goes on: `leap` is the depth that it would leap to.
+async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
+    /// The turns till it is asked for its leap again.
+    const AGAIN: i64 = 20;
     let place = g.state.hero.place;
+    let asked = g.state.hero.turn;
+    // A worm that swallowed the Wizard zaps and reads nothing.
+    let hands = |s: &State| s.hero.form.is_none_or(Form::hands);
+    let bound = g.state.pack.relics().book && !g.state.invoked() && !g.copy && !hands(&g.state);
     let (mut stood, mut read) = (0, false);
     // The crossings in a row that showed no more of the level, no way on known.
     let (mut dry, mut swam) = (0, 0);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
+            return Err(Stop::Alone.into());
+        }
+        // Its leap past all the levels below may be open by now. A Caveman with a cursed scroll of teleportation walked about the Wizard's
+        // level as an arch-lich in 27 lines, as he had been asked for that as a worm alone.
+        let leaps = leap.is_some_and(|d| !g.copy && g.state.hero.turn >= asked + AGAIN && g.state.leaps_on(d));
+        if leaps || bound && hands(&g.state) && !g.state.view.engulfed {
             return Err(Stop::Alone.into());
         }
         if aim == Aim::Down && jump::down(g).await? {
@@ -117,6 +136,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
         if lay_picks(g).await? {
             continue;
+        }
+        if aim == Aim::Up {
+            Box::pin(shape::unload(g)).await?;
         }
         let known = ways(&g.state, aim);
         // One that fell into a part of the level it had not seen knew the stairs and no way to them, and stood there for minutes.
@@ -144,8 +166,26 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if stood == 0 && stroll(g, place, aim).await? {
             continue;
         }
+        closes(g).await?;
         let (from, seen) = ((g.state.hero.place, g.state.hero.at), g.state.mapped());
-        let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await;
+        let moment = Moment {
+            turn: g.state.hero.turn,
+            hp: g.state.hero.hp,
+            at: g.state.hero.at,
+            seen,
+            aim,
+            ways: ways(&g.state, aim),
+        };
+        // The dice are the same as well. Of 12,161 sets that were played again so none came off, for a third of the time that crossings took.
+        let went = if g.state.found.foiled.as_ref() == Some(&moment) {
+            g.state.course.vain = g.state.course.vain.saturating_add(1);
+            Err(Stop::Stuck("a crossing".to_owned()).into())
+        } else {
+            scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await
+        };
+        if matches!(went, Err(Halt::Stopped(_))) {
+            g.state.found.foiled = Some(moment);
+        }
         // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
         g.hear();
         // Copies are judged by the ground they gain, and under water none knows of any.
@@ -173,6 +213,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             }
             went => went,
         };
+        // It is no place to wait for the ring in: a Samurai stood in a maze cut up by lava for 83 s with two charges in the wand.
+        if matches!(went, Err(Halt::Stopped(Stop::NoWay(_)))) && !g.copy {
+            g.state.found.penned = Some(place);
+        }
         match went {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
@@ -197,7 +241,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             }
             // Where no floor is to be dug there are wings.
             Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
-            Err(Halt::Stopped(why)) if stood < 3 => {
+            // One that steps to and fro never stands: a Monk with no way on known did between two squares for a minute, and on. Of 97 that had
+            // found none after four of these 7 did later.
+            Err(Halt::Stopped(why)) if stood < 3 && dry < 8 => {
                 g.play(Request::Look).await?;
                 tracing::info!(%why, view = %g.state.view.text, "no crossing");
             }
@@ -209,12 +255,146 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             0
         };
         // A boulder shuts the way of one with nothing to dig with: a Samurai stood 8 squares from Vlad's stairs for 90 s. Rock shuts no xorn's.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
+        let spare = g.state.remakes() > 2 || g.state.charges();
         if stood == 2 && aim != Aim::Down && g.state.chooses() && spare && !g.state.burrows() {
             shape::turn(g, Form::Xorn).await?;
         }
         if stood > 4 {
             return Err(Stop::Stuck("a crossing".to_owned()).into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether it can climb out of deep water now where it did not mean to go.
+fn sunk(s: &State) -> bool {
+    s.submerged() && !s.view.engulfed && s.view.prompt.is_none()
+}
+
+/// Clears the shore from under water and climbs out, in a body that does not breathe. A blow knocks an arch-lich off the Castle's bank into the
+/// moat, and all that would fight it gathers there. It found no free square to climb out on, or carried too much to, stood in there till that
+/// body was over, and drowned, line after line. Copies tell whether it is over soon, as its turns are counted: another begins them anew. Says
+/// whether it did something.
+pub async fn surface(g: &mut Game) -> Result<bool, Halt> {
+    const LOOKS: usize = 4;
+    if !sunk(&g.state) {
+        return Ok(false);
+    }
+    let (from, begun, kills) = (g.state.hero.at, g.state.hero.turn, g.state.kills.len());
+    // Crawled out in its own body it stands among them all with the HP that it had before.
+    let renews = g.state.alters() && g.state.chooses();
+    let set = g.copies(LOOKS, "under water", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            strike_up(c).await
+        })
+    });
+    let mut over = 0;
+    let best = set
+        .best(|t: &Tried<()>| {
+            over += usize::from(t.died() || !t.state.breathless());
+            match &t.out {
+                Ok(()) if !t.died() && (t.state.breathless() || !renews && !drowns(t.state.underfoot())) => {
+                    let out = i64::from(!sunk(&t.state));
+                    Verdict::Worth(50 * out + 10 * t.state.kills.len() as i64 + i64::from(t.state.hero.hp) / 10)
+                }
+                _ => Verdict::Never,
+            }
+        })
+        .await;
+    let mut renewed = false;
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    } else {
+        renewed = renews && over > 0 && shape::remake(g, Form::Lich).await?;
+        if !renewed {
+            strike_up(g).await?;
+        }
+    }
+    // With the Amulet a xorn goes on from there, under water and through the rock, and the ring gives that body for nothing.
+    if sunk(&g.state) && g.state.pack.relics().amulet && g.state.morphs() {
+        renewed |= shape::turn(g, Form::Xorn).await?;
+    }
+    let turns = g.state.hero.turn - begun;
+    let killed = g.state.kills.len() - kills;
+    tracing::info!(?from, at = ?g.state.hero.at, turns, killed, over, renewed, out = !sunk(&g.state), said = ?g.state.view.messages, text = %g.state.progress().summary, "under water");
+    Ok(turns > 0)
+}
+
+/// Strikes who stands on the shore beside it, for some turns, and climbs out once nobody does. What does not swim cannot reach it down there
+/// (`mhitu.c` `mattacku`), and it can strike them (`hack.c` `domove_fight_empty`).
+async fn strike_up(g: &mut Game) -> Result<(), Halt> {
+    const TURNS: i64 = 40;
+    let begun = g.state.hero.turn;
+    while sunk(&g.state) && g.state.hero.turn < begun + TURNS {
+        let (s, at, turn) = (&g.state, g.state.hero.at, g.state.hero.turn);
+        let dry = |q: Square| {
+            let ground = |l: &Level| matches!(l.terrain(q), Terrain::Floor | Terrain::Ice | Terrain::Stairs);
+            s.level().is_some_and(ground)
+        };
+        let foe = |q: Square| s.monster_at(q).is_some_and(|m| !s.spare(m));
+        // It sees who swims beside it, and nobody on the shore.
+        let mut beside: Vec<(Dir, Square)> = at.around().filter(|(_, q)| dry(*q) || foe(*q)).collect();
+        // Either side of a wall of water may be dry, and with the Amulet the stairs up are on one.
+        let walled = s.underfoot() == Terrain::WaterWall && s.pack.relics().amulet;
+        let up = s.level().filter(|_| walled).and_then(|l| Some((l, l.up()?)));
+        if let Some((level, up)) = up {
+            let reach = Reach::new(level, up, &s.way(&[]));
+            beside.sort_by_key(|(_, q)| reach.cost(*q).unwrap_or(u32::MAX));
+        }
+        let aims: Vec<(Dir, bool)> = beside.into_iter().map(|(d, q)| (d, dry(q))).collect();
+        let swims = Way {
+            wet: true,
+            ..Way::default()
+        };
+        let mut shores: Vec<Square> = s.level().map_or(Vec::new(), |l| l.squares(Terrain::Floor).collect());
+        shores.sort_by_key(|q| q.dist(at));
+        // The nearest floor may lie behind the Castle's wall.
+        let way = s
+            .level()
+            .and_then(|l| shores.iter().find_map(|q| route(l, at, *q, &swims)));
+        let next = way.and_then(|w| w.first().map(|(d, _)| *d));
+        let (mut held, mut free) = (0, None);
+        for (dir, dry) in aims {
+            match g.keys(format!("F{}", dir.key())).await {
+                Err(Halt::Refused(_)) => continue,
+                struck => struck?,
+            }
+            if !sunk(&g.state) {
+                break;
+            }
+            let says = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+            // One blow in three goes astray down there and tells nothing (`mkmaze.c` `water_friction`).
+            if says("turbulence affects") {
+                continue;
+            }
+            if !says("attack nothing") && !says("attack the water") {
+                held += 1;
+            } else if dry {
+                free = free.or(Some(dir));
+            }
+        }
+        // A silver dragon minds no cold touch, and stands there for good: with one beside it a hero that is whole climbs out.
+        let climbs = held == 0 || held == 1 && free.is_some() && !g.state.hero.below(70);
+        if !climbs || !sunk(&g.state) {
+            continue;
+        }
+        let Some(dir) = free.or(next) else { break };
+        // Whoever breathes down there by magic climbs out under a burden and no more (`hack.c` `water_turbulence`).
+        while g.state.hero.load > Load::Burdened {
+            let had = g.state.pack.weight();
+            if had == 0 || !loot::slim(g, had - 1).await? && !loot::pare(g, had - 1, true).await? {
+                break;
+            }
+            g.state.sheds_armor();
+        }
+        match g.keys(format!("m{}", dir.key())).await {
+            Err(Halt::Refused(_)) => break,
+            went => went?,
+        }
+        if g.state.hero.turn == turn {
+            break;
         }
     }
     Ok(())
@@ -229,6 +409,8 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     /// The turns after which copies try again.
     const AGAIN: i64 = 5;
     const WELL: i64 = 1000;
+    /// What each scroll and potion is worth that stays dry.
+    const DRY: i64 = 40;
     let s = &g.state;
     let (place, turn) = (s.hero.place, s.hero.turn);
     let lately = s.found.mired.is_some_and(|t| t <= turn && turn < t + AGAIN);
@@ -236,7 +418,7 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !bound || lately || !digs(s) {
         return Ok(false);
     }
-    let cures = s.shifter().is_some() || s.charges() || s.horn().is_some();
+    let cures = s.alters() || s.charges() || s.horn().is_some();
     let set = g.copies(COPIES, "a way out of the swamp", |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -253,18 +435,26 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
             }
         })
     });
+    let had = g.state.pack.sum(dry);
+    let from = g.state.clone();
     let judge = |t: &Tried<Option<Step>>| {
         let ill = t.state.hero.is(Conditions::SICK);
+        // His water runs into every other hole that is dug there, and blanks what whoever digs it carries, in a bag too: a hero with 58 potions of
+        // gain level and 12 scrolls of charging came out with water and paper. Of 36 later ones five came out with three scrolls less, and counted
+        // as dry.
+        let washed = had
+            .saturating_sub(USED + t.state.pack.sum(dry))
+            .max(t.state.soaked(&from));
         match t.out {
             Ok(_) if !t.died() && (cures || !ill) => {
-                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL })
+                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL } - DRY * i64::from(washed))
             }
             _ => Verdict::Never,
         }
     };
     let best = set.best(judge).await;
     let ill = best.as_ref().map(|t| t.state.hero.is(Conditions::SICK));
-    tracing::info!(left = best.is_some(), ?ill, was = g.state.hero.is(Conditions::SICK), text = %g.state.progress().summary, "a way out of the swamp");
+    tracing::info!(left = best.is_some(), ?ill, had, dry = best.as_ref().map(|t| t.state.pack.sum(dry)), was = g.state.hero.is(Conditions::SICK), text = %g.state.progress().summary, "a way out of the swamp");
     let Some(best) = best else {
         g.state.found.mired = Some(turn);
         return Ok(false);
@@ -275,13 +465,34 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != place)
 }
 
+/// How many of those a copy reads and drinks on its way: where more are gone, they were washed.
+pub const USED: u32 = 3;
+
+/// Whether it is a scroll or a potion that water would spoil.
+pub fn dry(i: &Item) -> bool {
+    match i.kind.class() {
+        Class::Scroll => i.kind != Kind::SCR_BLANK_PAPER,
+        Class::Potion => i.kind != Kind::POT_WATER,
+        _ => false,
+    }
+}
+
 impl State {
+    /// Whether it leaps to a level below that it goes to.
+    fn leaps_on(&self, depth: i16) -> bool {
+        // It needs another body where it lands.
+        // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges() || self.pack.relics().book;
+        // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
+        spare && !self.keeps_leap() && self.pack.relics().candelabrum && self.leaps(depth)
+    }
+
     /// Whether another body would give it back the hand that it digs with: one with no hands lets go of what sticks to it (`polyself.c`
     /// `drop_weapon`). It takes a charge, and one for the body after it.
     fn unclasps(&self) -> bool {
         let picks = self.pack.items.iter().any(|i| i.kind.digs() && !i.cursed());
         let floor = self.level().is_some_and(Level::digs_down);
-        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 2 && self.chooses();
+        let spare = self.remakes() > 2 && self.chooses();
         self.clings() && picks && floor && spare && !self.pressed(2)
     }
 }
@@ -290,7 +501,8 @@ impl State {
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
 pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
+    // He lets nobody by with a mattock either (`shk.c` `inhishop`).
+    let pick = s.pack.find(|i| i.kind.picks()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {
         return Ok(false);
     };
@@ -322,7 +534,7 @@ async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     rest(g, true).await?;
     match up.filter(|_| !bores) {
         Some(up) => {
-            Box::pin(cross(g, Aim::At(up))).await?;
+            Box::pin(cross(g, Aim::At(up), None)).await?;
             g.keys("<").await?;
         }
         // Lava beside every square bars a dig of its own, and no wing.
@@ -390,7 +602,7 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::ASTRAY);
     let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
-    let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+    let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !s.saves_blink();
     let zap = || s.pack.find(wand).and_then(|i| i.letter).map(|l| format!("z{l}."));
     let read = || s.pack.find(scroll).and_then(|i| i.letter).map(|l| format!("r{l}"));
     let free = hands && !s.view.engulfed && s.view.prompt.is_none() && !s.barred.contains(&s.hero.place);
@@ -399,8 +611,12 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     };
     let scroll = keys.strip_prefix('r').and_then(|l| l.chars().next());
     let (from, place) = (s.hero.at, s.hero.place);
+    // With teleport control it asks where to, and does not go without an answer. A wall takes nobody, and it comes down anywhere then
+    // (`teleport.c` `scrolltele`), as the copies of others do.
+    let wall = s.level().and_then(|l| l.squares(Terrain::Wall).next());
+    let nowhere = wall.map_or(String::new(), |w| from.cursor_to(w));
     let set = g.copies(COPIES, "a hop", move |i, c| {
-        let keys = keys.clone();
+        let (keys, nowhere) = (keys.clone(), nowhere.clone());
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -408,6 +624,7 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
                 hopped => hopped?,
             }
+            c.answer(jump::WHERE, format!("@{nowhere}.")).await?;
             if c.state.hero.place != place {
                 return Ok(true);
             }
@@ -729,7 +946,22 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
             0
         };
     }
+    closes(g).await?;
     Ok(found(&g.state))
+}
+
+/// Declines the question that a step on its way ended at, as before a trap that it knows ("Really step onto that dart trap?"). Copies decline it
+/// for themselves, and nobody did for the hero: with the question open it took no other body and read nothing, and a Caveman with the ring of
+/// polymorph on, whole and alone, stood beside a trap for 41 crossings.
+pub async fn closes(g: &mut Game) -> Result<(), Halt> {
+    if g.state.view.prompt.is_none() && !g.state.browses() || stock::asked(&g.state) {
+        return Ok(());
+    }
+    // What a ring on its hand asks is answered before any key ([`State::becomes`]).
+    if g.state.becomes().is_none() && shape::asked(g).await? {
+        return Ok(());
+    }
+    g.keys(r"\e").await
 }
 
 /// The nearest boulder that shuts the way: the steps to where it is pushed from, that square and the direction. One with walls behind it
@@ -813,11 +1045,9 @@ async fn clear(g: &mut Game) -> Result<bool, Halt> {
 
 /// Takes the way on that it stands on.
 async fn step_off(g: &mut Game, aim: Aim) -> Result<(), Halt> {
-    let (place, at) = (g.state.hero.place, g.state.hero.at);
+    let here = (g.state.hero.place, g.state.hero.at);
     g.keys(if aim == Aim::Up { "<" } else { ">" }).await?;
-    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
-    if g.state.view.messages.iter().any(none) {
-        Arc::make_mut(&mut g.state.dungeon).no_stairs(place, at);
+    if g.state.finds_none(here) {
         return Ok(());
     }
     // The gate out of the Valley asks.
@@ -931,7 +1161,7 @@ fn far(s: &State, to: Square) -> u32 {
         secrets: true,
         ..s.way(&eyes)
     };
-    let cost = |way: &Way| s.level().and_then(|l| Reach::new(l, s.hero.at, way).cost(to));
+    let cost = |way: &Way| s.level().and_then(|l| Reach::of(l, s.hero.at, to, way));
     cost(&way).unwrap_or(UNSEEN)
 }
 
@@ -947,7 +1177,7 @@ fn left_to(s: &State, to: Square) -> u32 {
         digs: s.pack.all().any(|i| s.digs_with(i)),
         ..s.way(&[])
     };
-    let dug = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
+    let dug = s.level().and_then(|l| Reach::of(l, s.hero.at, to, &way));
     dug.unwrap_or(UNSEEN + 2 * u32::from(s.hero.at.dist(to)))
 }
 
@@ -1011,12 +1241,18 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let adrift =
             aim == Aim::Down && g.state.hero.is(Conditions::LEVITATING) && !t.before.hero.is(Conditions::LEVITATING);
         let left = if adrift { left + UNSEEN } else { left };
-        // Water blanks its scrolls, those of charging too, and a shock may burst the wand that gives it its bodies.
+        // Water blanks its scrolls, those of charging too, a shock may burst the wand that gives it its bodies, and thieves are about.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
-        let bursts = t.before.pack.holds(Kind::WAN_POLYMORPH) && !g.state.pack.holds(Kind::WAN_POLYMORPH);
+        // With the Amulet the rings count in what the way has cost it (`scout.rs`).
+        let robbed = match t.before.pack.relics().amulet {
+            true => 100 * u32::from(g.state.burst(&t.before)),
+            false => (g.state.robbed_of(&t.before) / 20) as u32,
+        };
         // A scroll that takes it above the Castle ends the line as a death does.
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
-        let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
+        // A lich's spell ends a worn helm, and a body with no hands drops it: nobody finds another down there.
+        let bared = (shape::PIECE * (loot::light(&t.before) - loot::light(&g.state)).max(0)) as u32;
+        let lost = 3 * washed + robbed + bared + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
         if climb(g).await?

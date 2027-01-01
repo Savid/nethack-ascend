@@ -1,10 +1,14 @@
 //! A game being played, or a copy of one: what a leg acts through. The same leg plays both.
 
 use std::fmt;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::copies::Fared;
+use crate::geom::{Branch, Place};
 use crate::guard::{self, Refusal};
+use crate::legs::planes;
 use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
@@ -29,14 +33,22 @@ pub struct Game {
     pub(crate) thrown: bool,
     /// What the levels showed the copies that have come back.
     pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
+    /// How the sets of copies ended that it made since the call began.
+    pub(crate) sets: Arc<Mutex<Vec<Fared>>>,
+    /// Whether its hero is dead.
+    pub(crate) died: bool,
     /// What was played since the call began, or since the copy was made, each step with what it came to.
     log: Vec<Step>,
     /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
     pub(crate) brink: Option<Step>,
+    /// Whether that step lifts the Amulet.
+    pub(crate) lifts: bool,
     /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
     pub(crate) strayed: bool,
     /// The turn of its last steps, and how many times it played some on that.
     idle: (i64, u32),
+    /// How many copies it has made since the call began.
+    pub(crate) tries: AtomicU64,
 }
 
 /// Why a leg cannot play on.
@@ -116,10 +128,14 @@ impl Game {
             copy: false,
             thrown: false,
             heard: Arc::default(),
+            sets: Arc::default(),
+            died: false,
             log: Vec::new(),
             brink: None,
+            lifts: false,
             strayed: false,
             idle: (0, 0),
+            tries: AtomicU64::new(0),
         }
     }
 
@@ -149,16 +165,27 @@ impl Game {
         }
         // To whoever has the Amulet the game shows the level now and then, as inside of what swallowed her or by water, and waits with a cursor for what
         // she likes to look at (`detect.c` `do_vicinity_map`). It asks nothing then, and took the keys for a potion or a wand for its own: in two
-        // games of three some copy lost a turn of its climb so.
-        if self.state.browses() {
+        // games of three some copy lost a turn of its climb so. Steps moved that cursor to the stairs, and a Rogue took it for himself 44 times.
+        if self.state.browses() && !(self.state.ruleset.finds_gear && r.answers()) {
             let request = Request::keys(r"\e").json();
             self.step(vec![Step { request, expect: None }]).await?;
+        }
+        if let Some(answer) = self.state.becomes().filter(|a| !r.answers_as(a)) {
+            let request = answer.json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
+        // The rest of the keys would answer it, and an Escape takes whatever comes: heroes who wrote in the dust became an ant, a horse or a golem, and
+        // a quarter of what fell off them fell so. The next request answers it instead.
+        if let Some(asks) = self.state.may_ask() {
+            r.stops_before(asks);
         }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
         // Whatever she dug with is in her hand, and no blow may be made with it.
-        if matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed()) {
+        let splits = matches!(r, Request::Fight { direction, .. } if self.state.bares_hand(direction));
+        let lays = matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed());
+        if splits || lays {
             let request = Request::keys("w-").json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
@@ -234,7 +261,12 @@ impl Game {
         }
         let came = self.run(steps).await;
         // One that dies as it lands counts as any other that went: the hero cannot know what waits there.
-        let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
+        // Up from the Dungeon's first level lies the Plane of Earth.
+        let top = before.pack.relics().amulet && before.hero.place == Place::new(Branch::Doom, 1);
+        let to = if top { Branch::Planes } else { before.hero.place.branch };
+        let fell = matches!(came, Err(Halt::Over(_)))
+            && !guard::leads(&before, to)
+            && guard::left_first(&before, &request, &self.state);
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
@@ -249,6 +281,7 @@ impl Game {
             self.strayed = true;
             self.log.truncate(played);
             self.brink = new.then_some(Step { request, expect: None });
+            self.lifts = lifts;
             return fished();
         }
         came
@@ -295,10 +328,46 @@ impl Game {
             let outcome = answer.outcome.clone();
             // One the reader refused has no report: it played nothing.
             let refused = outcome == Outcome::Failed && answer.view.report.is_none();
+            let blinking = jump::blinking(&self.state, &step.request).then_some(self.state.hero.at);
+            let stood = jump::strays(&self.state).then_some(self.state.hero.place);
+            // What a copy played before it is expected to come out the same.
+            let follows = !self.thrown && step.expect.is_some();
+            let (from, known) = (self.state.hero.place, self.state.dungeon.clone());
+            let off = self.state.hero.at;
             if !refused {
                 self.state.does(&step.request);
             }
+            let light = if self.state.ruleset.finds_gear {
+                self.state.light()
+            } else {
+                Vec::new()
+            };
+            let stands = (self.state.hero.place, self.state.hero.at);
+            // Asked what to become it changes before anybody else moves.
+            let asked = self.state.view.prompt.is_some();
             self.state.read(answer);
+            // What it felt on its way off a plane says nothing of the next.
+            if self.state.hero.place == from {
+                planes::warms(&mut self.state, off);
+            }
+            let fell = self.state.sheds(&light, stands, asked);
+            if fell && !self.copy {
+                tracing::info!(request = %step.request, form = ?self.state.hero.form, said = ?self.state.view.messages, "its light armor fell off it");
+            }
+            // `teleport.c` `teleds`. A blow may push the hero a square while the game asks where to.
+            let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
+            let blinked = elsewhere && blinking.is_some_and(|at| self.state.hero.at != at);
+            let count = match self.state.at_special("astral") {
+                true => &mut self.state.found.blinks,
+                false => &mut self.state.found.crossed,
+            };
+            *count += u32::from(blinked);
+            self.state.found.molts += u32::from(self.state.molted());
+            let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
+            self.state.found.strayed += u32::from(strayed);
+            let to = self.state.hero.place;
+            let led = follows && to != from && known.level(to).is_none() && guard::leads(&self.state, to.branch);
+            self.state.found.led += u32::from(led);
             let came = self.state.shows();
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);
@@ -310,6 +379,7 @@ impl Game {
                 });
             }
             if let Outcome::Over(death) = outcome {
+                self.died = death != Death::Ascended;
                 return Err(Halt::Over(death));
             }
         }
@@ -337,7 +407,10 @@ impl Game {
         let over = a.outcome.clone();
         self.state.read(a);
         match over {
-            Outcome::Over(d) => Err(Halt::Over(d)),
+            Outcome::Over(d) => {
+                self.died = d != Death::Ascended;
+                Err(Halt::Over(d))
+            }
             _ => Ok(()),
         }
     }

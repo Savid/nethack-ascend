@@ -47,8 +47,9 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
     }
     let taken = (g.state.legs.holder(BOOK)).is_some_and(|h| h.dead || h.species != WIZARD);
     let done = g.state.drummed() || g.state.pack.relics().book;
-    let drums = g.state.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
-    if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear && !drums {
+    // One that finds its gear draws him out with a drum in its pack as well: to look for a square in the drum's reach takes copies that go first
+    // to levels nobody has seen, and a hero with one went to and fro above his tower with all it needed until the time was up.
+    if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear {
         // One seen in the middle of his tower, by a blind mind flayer, sleeps there.
         let sleeps = |s: &State| s.sighting(WIZARD).is_none_or(|w| w.at.at.dist(MIDDLE) <= 6);
         if sleeps(&g.state) {
@@ -151,6 +152,8 @@ const SIDES: [[Square; 2]; 2] = [
 /// outside, so it does that on each that may be the first, the nearest one down before any above.
 async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     const TOWER: &str = "the Wizard's Tower";
+    /// Those of the four squares that a round of blasts was vain from.
+    const SQUARES: &str = "the squares by the Wizard's Tower";
     leave_tower(g, DEEPEST).await?;
     if g.state.wants_trap() {
         trap::change(g, Form::Flayer).await?;
@@ -166,7 +169,9 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         .map(|l| g.state.dungeon.depth(Place::new(Branch::Gehennom, l)))
         .collect();
     let tells = |d: i16| firsts.iter().filter(|f| (**f..**f + 3).contains(&d)).count();
-    let order = |d: &i16| match g.state.leaps(*d) {
+    // This one counts like those: a Monk who could leap ranked each of two levels before the one he stood on, and walked up and down between them
+    // 59,750 times, for six minutes.
+    let order = |d: &i16| match *d == here || g.state.leaps(*d) {
         true => (usize::MAX - tells(*d), false, d.abs_diff(here)),
         false => (usize::MAX, *d < here, d.abs_diff(here)),
     };
@@ -186,23 +191,42 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(depth, tower = ?tells(&g.state), named = ?g.state.level().map(|l| l.special.clone()), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
         return Err(Stop::Alone.into());
     }
-    let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
-    let mut sides = SIDES;
-    sides.sort_by_key(near);
+    // After one side in vain it takes the other: a Valkyrie sent 1,146 blasts from the two squares above the tower, for all the 350 s that she had.
+    let told = |n: i16| 4 * depth + n;
+    let tried = g.state.found.vain.get(SQUARES).cloned().unwrap_or_default();
+    let lava = |at: Square| g.state.level().is_some_and(|l| l.terrain(at) == Terrain::Lava);
+    let dry: Vec<(i16, Square)> = (0..).zip(SIDES.concat()).filter(|(_, at)| !lava(*at)).collect();
+    let mut squares: Vec<_> = dry
+        .iter()
+        .copied()
+        .filter(|(n, _)| !tried.contains(&told(*n)))
+        .collect();
+    let again = squares.len() < dry.len() && !squares.is_empty();
+    if squares.is_empty() {
+        // None of them brought him, which may have been the dice's fault.
+        g.state.found.vain.remove(SQUARES);
+        squares = dry;
+    }
+    squares.sort_by_key(|(n, _)| SIDES[*n as usize / 2][0].dist(g.state.hero.at));
     let mut stood = 0;
-    for at in sides.concat() {
+    for (n, at) in squares {
         // Those of the other side reach no further.
         if stood == 2 {
             break;
         }
         // Lava and walls lie about his tower, and rock is the way round them.
         // Two are for him.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
+        let spare = g.state.remakes() > 2 || g.state.charges();
         if spare && g.state.chooses() {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {
-            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => continue,
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                if again {
+                    g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
+                }
+                continue;
+            }
             went => went?,
         }
         stood += 1;
@@ -211,11 +235,15 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Alone.into());
         }
         mend(g, 80).await?;
-        if g.state.shifter().is_none() {
+        if !g.state.alters() {
             shape::wrest(g, Form::Flayer).await?;
         }
         // Without the body nothing told whether he is here, and the level passed for another's.
-        if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) {
+        if !g.state.alters() && g.state.hero.form != Some(Form::Flayer) {
+            // A drum wakes him as well, for one that has no body left: a hero with one stood on his level in good health until the time was up.
+            if g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0 && drum_square(&g.state, true).is_some() {
+                return wake(g).await;
+            }
             return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
         }
         if shape::rouse(g, WIZARD).await? {
@@ -224,11 +252,12 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             shape::devour(g, WIZARD, BOOK).await?;
             return Ok(());
         }
+        g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
     }
     // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
-    if stood < 2 {
+    if stood < 2 && !again {
         // With no other way there it goes as that, and has one charge left for the blast.
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::turn(g, Form::Xorn).await? {
+        if g.state.remakes() > 1 && shape::turn(g, Form::Xorn).await? {
             return Err(Stop::Alone.into());
         }
         return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());

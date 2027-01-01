@@ -164,6 +164,22 @@ fn a_game_that_stands_still_is_given_up() {
     assert_eq!(fake.state().begun, 1);
 }
 
+/// One that asks for set after set of copies is not, however long they take together, till it has asked for more than any needs.
+#[test]
+fn a_game_that_makes_slow_sets_is_not_given_up() {
+    for (how, ends) in [("sets", 1), ("endless", 2)] {
+        let fake = Fake::new(0, 0);
+        fake.state().pace = Some(Duration::from_secs(1));
+        fake.plan(&[&["walk", how][..], &["walk"; 400]].concat(), &[]);
+        race(&fake, CONFIG, Duration::from_secs(400));
+        check(&fake).unwrap();
+        let line = line(&fake);
+        assert_eq!(line.len(), ends, "{how}: {line:?}");
+        assert!(ends == 1 || line[0].starts_with("stalled for "), "{line:?}");
+        assert_eq!(fake.state().begun, 1);
+    }
+}
+
 /// A game whose process has ended is not asked for copies till it is given up for standing still.
 #[test]
 fn a_game_whose_process_ends_is_given_up_at_once() {

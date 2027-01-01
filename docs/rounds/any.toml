@@ -14,7 +14,7 @@ title = "any%"
 says = """**Where it stands: solved, but for a rare slow or lost game.** Version 0.16.0 won 1,000 of 1,000 games in a row on 26 December 2026, \
 each in less than a minute. The moon was full that day, which gives every hero in NetHack a little luck. A day later, without that luck, version 0.18.2 won \
 300 of 300, two of them in more than a minute. Versions since 0.16.0 have lost five games, which are [told of below](#slow-and-lost-games-since-then). \
-The newest release, 0.18.7, won all 200 of its games, the slowest in 28 s. No version after 0.16.0 has played 1,000 in a row under these rules.
+The newest release, 0.19.0, won all 200 of its games, half of them in 12 s and the slowest in 52 s. No version after 0.16.0 has played 1,000 in a row under these rules.
 
 The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, \
 so each round looks for a place where a few got stuck, and gets them out."""

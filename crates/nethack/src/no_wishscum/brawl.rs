@@ -3,20 +3,24 @@
 
 use std::time::Duration;
 
-use super::{castle, flee, loot, shape, shots};
+use futures::future::BoxFuture;
+
+use super::{castle, flee, loot, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
-use crate::data::Species;
+use crate::data::{Class, Kind, Species};
+use crate::dice;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::machine::Step;
 use crate::map::route::{Reach, route};
 use crate::map::{Level, Terrain};
-use crate::moves::{climb, heal};
+use crate::moves::{beside, climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::{Monster, Mood};
-use crate::state::{Form, State};
-use crate::text::{Conditions, Hunger};
+use crate::state::{Form, Relics, State};
+use crate::text::{Conditions, Hunger, Load};
 
 /// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
 /// minutes, and with 32 of them 66 and 36, though a third more lives ended.
@@ -26,6 +30,51 @@ const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
 /// What it counts to be gone from a fight that is being lost, through the floor.
 const AWAY: i64 = 400;
+/// The wands that it looks for on whom it kills. Each is a chance of one that puts to sleep, teleports, digs or makes monsters into others.
+const WANDS: u32 = 10;
+
+/// What its speed boots are worth, as much as the ring that says into what it changes: heroes that had them came 17 levels further up, more than by anything
+/// else that they wear.
+pub const SHOES: i64 = 2000;
+
+impl State {
+    /// Whether it has lost its speed boots since `from`: burst in lava, or to a nymph. What fell off a body too large lies there, and is gone back for.
+    pub fn barefoot(&self, from: &State) -> bool {
+        let lies = |(at, _, names): &(Place, Square, Vec<String>)| {
+            *at == self.hero.place && names.iter().any(|n| n.contains("speed boots"))
+        };
+        let had = from.pack.holds(Kind::SPEED_BOOTS) && !self.pack.holds(Kind::SPEED_BOOTS);
+        had && !self.found.shed.as_ref().is_some_and(lies)
+    }
+
+    /// What the relics are worth that it has no more, and the wand and the rings that give it its bodies, beside a fight's thousand for all its HP. A thief is gone at once with what he took,
+    /// and nobody stands beside a copy that he robbed: it looked better than the others. Lives in 38 games ended for the want of an Amulet that was
+    /// lost, and 24 of 172 heroes lost the ring that says into what they change.
+    pub(super) fn robbed_of(&self, from: &State) -> i64 {
+        let rings = |s: &State| {
+            2000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH_CONTROL))
+                + 1000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH))
+        };
+        let had = Relics {
+            amulet: from.pack.relics().amulet,
+            ..if self.invoked() {
+                Relics::default()
+            } else {
+                from.pack.relics()
+            }
+        };
+        3000 * (had.of(had) - self.pack.relics().of(had)) as i64
+            + (rings(from) - rings(self)).max(0)
+            + 2000 * i64::from(self.burst(from))
+            + SHOES * i64::from(self.barefoot(from))
+            + self.blinks_lost(from)
+    }
+
+    /// Whether the wand that gives it its bodies is gone.
+    pub(super) fn burst(&self, from: &State) -> bool {
+        from.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.holds(Kind::WAN_POLYMORPH)
+    }
+}
 
 impl State {
     /// How well it stands in a fight that began at `from`.
@@ -38,7 +87,7 @@ impl State {
         // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns. Each of his blows
         // brings that nearer, and to stay by him with a wand to spare ended one line in five.
         let sick = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0));
-        let lost = sick && self.shifter().is_none();
+        let lost = sick && !self.alters();
         // A lich burns slowly there, and fought on till it went under.
         let lost = lost || self.in_lava();
         // The body that flies over it gives out sooner or later, and the hero falls in: a Knight fought on so in 67 lives.
@@ -55,6 +104,11 @@ impl State {
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        // A scroll of charging is eight bodies, and counts as a quarter of its HP. More than three are worth no death.
+        // A wand that is gone counts by itself, with its charges.
+        let gone = self.burst(from).then(|| from.pack.charges(Kind::WAN_POLYMORPH) / 8);
+        let burnt = 240 * (self.forfeits(from) - i64::from(gone.unwrap_or(0))).clamp(0, 3);
+        let kept = kept - self.robbed_of(from);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
         let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
@@ -72,7 +126,7 @@ impl State {
             -1 => -back,
             _ => 0,
         };
-        hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+        hp + kept - burnt - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
             + down
             + 80 * kills
             + raised
@@ -97,7 +151,7 @@ impl State {
 
 impl State {
     /// Whether it killed all who were near, where it stood, for a tenth of its HP at the most and with nothing lost.
-    fn cleared(&self, from: &State) -> bool {
+    pub(super) fn cleared(&self, from: &State) -> bool {
         let (h, was) = (&self.hero, &from.hero);
         let whole = h.hp + h.hp_max / 10 >= was.hp && h.ac <= was.ac && h.conditions == was.conditions;
         let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear();
@@ -142,7 +196,8 @@ impl State {
     /// The step away from a cockatrice beside it, which is half as fast, or from Juiblex, who is slower still.
     fn off(&self) -> Option<Dir> {
         let level = self.level()?;
-        let from = self.foes_in(1).find(|m| m.stones() || m.is(&[Species::JUIBLEX]))?.at;
+        let flees = |m: &&Monster| m.stones() || m.is(&[Species::JUIBLEX]) || self.leaves_pudding(m.at);
+        let from = self.foes_in(1).find(flees)?.at;
         let boulders = self.boulders();
         let free = |at: Square| {
             let plain = level.terrain(at) == Terrain::Floor && level.trap(at).is_none() && !boulders.contains(&at);
@@ -173,8 +228,219 @@ impl State {
     }
 }
 
+impl State {
+    /// What it holds of what the way to the Castle and past it takes, for a choice between copies that all did well. A lost leap counts in the fight
+    /// itself: here it would be worth eight times as much, more than all its HP.
+    fn hoard(&self) -> i64 {
+        let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
+        let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
+        let wands = i64::from(self.wands().min(WANDS));
+        // Of 49 heroes 17 lost lives to hunger before the Castle's wand, most with nothing to eat in their packs. One kill in thirty of those that
+        // take things up leaves food that keeps (`mon.c` `xkilled`), and copies passed it over for a potion.
+        let fed = 200 * i64::from(self.has_food()) + 90 * i64::from(self.rations() > 0);
+        // A zap makes the ring that chooses a body of any other.
+        let rest = fed + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
+        4 * self.wares() + 100 * wands + 200 * i64::from(self.teleports()) + rest
+    }
+
+    /// Whether it holds what it is known to teleport by.
+    fn teleports(&self) -> bool {
+        self.pack.holds(Kind::WAN_TELEPORTATION) || self.pack.holds(Kind::SCR_TELEPORTATION)
+    }
+
+    /// Whether it lacks what one kill in some hundred leaves: something to put on, wands, or a teleport whose look it knows.
+    fn seeks(&self) -> bool {
+        let known = |k: &Kind| matches!(*k, Kind::WAN_TELEPORTATION | Kind::SCR_TELEPORTATION);
+        let leaps = self.teleports() || !self.dungeon.looks.values().any(known);
+        self.gaps() > 0 || self.wands() < WANDS || !leaps
+    }
+
+    /// The way to whom it can kill at little risk, and who may leave something that he did not carry: Kops don't, nor does who leaves no body
+    /// (`mon.c` `xkilled`).
+    fn prey(&self) -> Option<Dir> {
+        let calm = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = !self.hero.polymorphed;
+        let able = calm
+            && (own || self.hero.form.is_some_and(Form::hands))
+            && !self.hero.below(50)
+            && self.hero.load <= Load::Burdened;
+        let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
+        let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
+        let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
+        // At the Castle, on its Quest and in the bodies that it goes there in a sheet for its armor is all that it stops for, and a ration for the
+        // Valley where it has none.
+        let hungers = self.gears_up() && self.rations() == 0;
+        let due = match own && early && !self.at_castle() {
+            true => silent || self.takes_paper() || self.seeks(),
+            false => (early || self.in_branch(Branch::Quest)) && (self.wants_sheets() || hungers),
+        };
+        if !able || !easy || !due || self.hero.turn < self.found.spoiled {
+            return None;
+        }
+        let dir = beside(self)?;
+        let foe = self.monster_at(self.hero.at.step(dir, 1)?)?;
+        let leaves = foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
+        // He has what the Quest is for, and copies fight him for that.
+        (leaves && !foe.is(&[self.hero.role.info().nemesis])).then_some(dir)
+    }
+
+    /// Whether it has yet to enter the Valley, and fewer old sheets than its light armor takes to come to +5: each makes one point there or more.
+    pub fn wants_sheets(&self) -> bool {
+        const MOST: i16 = 5;
+        let light = self.pack.items.iter().filter(|i| loot::clings(i));
+        let lacks: i16 = light.map(|i| (MOST - i.spe).max(0)).sum();
+        let up = self.reached.contains(&Goal::Valley) || self.in_gehennom();
+        self.ruleset.finds_gear && !up && self.takes_paper() && i64::from(self.pile()) < i64::from(lacks)
+    }
+}
+
+/// Kills whom it can kill with ease in many copies, and goes on as the one that found most on him: one in six that a hero kills leaves something that
+/// he did not carry (`mon.c` `xkilled`), of any kind that lies about in the dungeon. Heroes went back up for an instrument eleven times in a quarter of
+/// an hour, and killed more than a hundred on the way. Says whether it killed him.
+pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(kill(g))
+}
+
+async fn kill(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    /// The parts of such a set for one that has no instrument, which one kill in 3,000 leaves (`mon.c` `xkilled`, `mkobj.c`).
+    const PARTS: usize = 2;
+    /// And of one that has no dust to write in, whose copies part by slips or by waits.
+    const FEW: usize = 2;
+    /// What a scroll, or any better thing, adds to its hoard.
+    const SCROLL: i64 = 160;
+    /// And a wand to one that has few.
+    const WAND: i64 = 300;
+    /// And a point of armor that it can put on. One in nine of the things that a kill leaves is armor (`mkobj.c` `mkobjprobs`).
+    const ARMOR: i64 = 120;
+    const LONGEST: Duration = Duration::from_secs(2);
+    /// The turns after which it tries again where none of them killed.
+    const AGAIN: i64 = 15;
+    let Some(dir) = g.state.prey().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let from = g.state.clone();
+    // With the Castle's wand no tune is worth a set twice as large.
+    let silent = !from.plays() && !from.reached.contains(&Goal::Wand);
+    let kills = from.kills.len();
+    // Not where the armor weighs it down.
+    let clad = |s: &State| {
+        if s.hero.load <= from.hero.load {
+            ARMOR * (s.dressed() - from.dressed()).max(0)
+        } else {
+            0
+        }
+    };
+    let gain = |s: &State| s.hoard() - from.hoard() + clad(s);
+    // The first scroll of a set is not enough for one that has bare hands or few wands, nor the first wand for bare hands: a copy more may
+    // cover them.
+    let enough = match () {
+        () if from.gaps() > 0 => 3 * ARMOR,
+        () if from.seeks() => WAND,
+        () => SCROLL,
+    };
+    let parts = match from.scrawl(1) {
+        _ if !silent => 1,
+        Some(_) => PARTS,
+        None if from.slips_on().is_some() => FEW,
+        None => 1,
+    };
+    let began = g.clock.now();
+    let (mut best, mut most, mut killed): (Option<(i64, Tried<()>)>, i64, usize) = (None, 0, 0);
+    for part in 0..parts {
+        let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
+            Box::pin(slay(c, dir, i, kills))
+        });
+        let judge = |t: &Tried<()>| match &t.out {
+            Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+            _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
+            // Its own body has all of its HP when the last one is gone.
+            _ if t.state.hero.form != from.hero.form => Verdict::Never,
+            _ if silent && t.state.plays() => Verdict::Take,
+            _ if !silent && gain(&t.state) >= enough && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
+            // A scroll is for good, and a tenth of its HP is back in some turns.
+            _ => {
+                (most, killed) = (most.max(gain(&t.state)), killed + 1);
+                Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
+            }
+        };
+        if set.within(LONGEST).better(&mut best, judge).await || best.is_none() {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
+        g.state.found.spoiled = from.hero.turn + AGAIN;
+        return Ok(false);
+    };
+    let (found, copy) = (gain(&best.state), best.index);
+    g.replay(best.log).await?;
+    tracing::info!(found, most, killed, parts, ms = g.clock.now().saturating_sub(began).as_millis(), copy, gaps = g.state.gaps(), plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    Ok(g.state.kills.len() > kills)
+}
+
+/// The slips of the hand of one copy, less one, after which it waits a turn in their place.
+const WAITED: usize = 32;
+
+/// The letters in the dust from one copy of a kill to the next.
+const APART: usize = 3;
+
+/// Strikes whom stands that way after three letters in the dust for each number, 77 to a line and a turn each. What a kill leaves hangs on how much of
+/// the dice is used by then, and copies that are close by soon use as much. At 17 kills 384 copies that wrote lines of ten letters came to six
+/// different finds each in 1,680 ms, and 128 of these to four in 640. The last line and the blow go in one request.
+async fn strew(c: &mut Game, dir: Dir, i: usize) -> Result<(), Halt> {
+    let mut left = APART * i + 13 * usize::from(c.state.course.dice % 64);
+    while left > dice::LINE {
+        left -= dice::LINE;
+        let Some(keys) = c.state.strewn(dice::LINE) else {
+            return Ok(());
+        };
+        c.play(Request::keys(keys)).await?;
+    }
+    match c.state.strewn(left).filter(|_| left > 0) {
+        Some(keys) => c.play(Request::keys(format!("{keys}F{}", dir.key()))).await,
+        None => Ok(()),
+    }
+}
+
+/// One copy's kill of whom stands that way, and what it takes up of what he leaves.
+async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
+    c.copy = true;
+    // In the dust, at a turn or three: by slips of the hand, which take none and 24 keys each, a set took 500 ms and not 146. A corridor takes no
+    // letters.
+    if c.state.scrawl(1).is_none() && c.state.slips_on().is_some() {
+        for _ in 0..i / WAITED {
+            c.keys("ms").await?;
+        }
+        if !i.is_multiple_of(WAITED) {
+            crate::call::slip(c, (i % WAITED) as u16).await?;
+        }
+    } else if c.state.strewn(1).is_some() {
+        strew(c, dir, i).await?;
+    } else {
+        super::live::shifted(c, i).await?;
+    }
+    for _ in 0..3 {
+        let at = c.state.hero.at.step(dir, 1);
+        let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
+        if c.state.kills.len() > kills || !there || c.state.view.prompt.is_some() || c.state.hero.below(50) {
+            break;
+        }
+        let (direction, count, hp) = (dir, 4, c.state.hero.hp_max / 2);
+        c.play(Request::Fight { direction, count, hp }).await?;
+    }
+    if c.state.kills.len() > kills {
+        loot::uncovers(c, dir).await?;
+    }
+    Ok(())
+}
+
 /// Fights on for a few turns. Says whether a copy lived through it.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
+    if spoil(g).await? {
+        return Ok(true);
+    }
+    // Every copy takes the best weapon in hand first: a Rogue took up a flail that the last one he killed had left, and it stuck to his hand.
+    Box::pin(flee::prove(g)).await?;
     let from = g.state.clone();
     // One that is all but won asks for few.
     let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);
@@ -231,12 +497,17 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 /// One copy's bout, of so many turns.
 pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
-    let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    // The first four have the dice of the moment, but in a life that begins again: there they won the fight that the last life had won, and it went on as that.
+    let life = usize::from(c.state.course.dice % 64);
+    let mut draw = ((index + 64 * life) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
-    let own = index >= 4 && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
-    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    let own = (index >= 4 || life > 0) && c.state.view.prompt.is_none();
+    let slips = own && crate::call::slip(c, (index / 4 + life) as u16).await?;
+    let writes = c.state.scrawl(1).is_some() || !c.state.steps().is_empty();
+    let shifts = own && writes && index >= COPIES / 2;
+    let parted = slips || shifts && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    let mut acts = 0;
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
@@ -298,7 +569,8 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             continue;
         }
         // Three steps from it are three turns in which it does nothing.
-        if index % 4 == 1
+        let leaves = c.state.foes_in(1).any(|m| c.state.leaves_pudding(m.at));
+        if (index % 4 == 1 || leaves && index % 4 > 1)
             && let Some(dir) = c.state.off()
         {
             c.keys(dir.key()).await?;
@@ -327,6 +599,8 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             .state
             .foes_in(1)
             .filter(|m| !c.state.spare(m))
+            // Some lay the iron down and strike it all the same.
+            .filter(|m| index.is_multiple_of(4) || !c.state.leaves_pudding(m.at))
             .filter_map(|m| Some((m.species.map_or(0, |s| s.info().hit), at.toward(m.at)?)))
             .collect();
         foes.retain(|(_, dir)| !vain.contains(dir));
@@ -334,7 +608,15 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         draw ^= draw << 13;
         draw ^= draw >> 7;
         draw ^= draw << 17;
-        let other = if own && !parted { draw >> 20 & 7 } else { 7 };
+        // A life that begins again differs from the last by which of its first moves are a blow, a pause or a kick.
+        let other = match life / 3usize.pow(acts) % 3 {
+            _ if !own || parted => 7,
+            _ if life == 0 || acts >= 3 => draw >> 20 & 7,
+            0 => 7,
+            1 => 0,
+            _ => 1,
+        };
+        acts = (acts + 1).min(3);
         if other == 0 {
             c.play(Request::search(1)).await?;
             continue;
@@ -455,7 +737,7 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| match &t.out {
         _ if t.died() || t.state.hero.below(40) => Verdict::Never,
         _ if t.state.kills.len() == from.kills.len() => Verdict::Never,
-        _ => Verdict::Worth(t.state.fares(&from) + t.state.gear()),
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.wares()),
     };
     let best = set.within(LONGEST).best(judge).await;
     tracing::info!(cleared = best.is_some(), ?at, "a way that is barred");
@@ -558,6 +840,9 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        if !g.copy && Box::pin(shape::unbow(g)).await? {
+            continue;
+        }
         // Its own body is worn down as fast as the last one, and no copy of a fight takes another.
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
             continue;
@@ -569,6 +854,9 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             continue;
         }
         if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
+            continue;
+        }
+        if !g.copy && tower::snuff(g).await? {
             continue;
         }
         let kills = g.state.kills.len();

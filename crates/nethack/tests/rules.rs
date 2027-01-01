@@ -7,26 +7,31 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
-use nethack::copies::{Harm, harms_between};
+use nethack::copies::{Fared, Harm, harms_between};
+use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
+use nethack::legs::Holder;
+use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::{Tunnels, crossed};
 use nethack::legs::stock::Buy;
-use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
+use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Monster, Mood, Thing};
+use nethack::no_wishscum::{ink, past};
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
-use nethack::race::Race;
-use nethack::race::watch::Course;
+use nethack::race::watch::{Bare, Course};
+use nethack::race::{Race, ground};
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
+use nethack::text::{Conditions, Hunger, Load};
 use proptest::prelude::*;
 
 fn item(kind: Kind, count: u32, bless: Bless) -> Item {
@@ -131,17 +136,95 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
 }
 
-/// A run crosses no portal, or it would have ended on another plane. Of a way that bends nobody knows what it crossed.
+/// The Amulet is warm somewhere on the way between two squares, and the game measures as the crow flies: a run aslant goes farther than its steps.
+/// A square that is taken for too far off would hide the portal from every copy.
 #[test]
-fn the_squares_that_a_run_crossed_hold_no_portal() {
-    let from = Square::new(20, 10);
-    let on = |to: (u8, u8)| crossed(from, Square::new(to.0, to.1));
-    assert_eq!(on((23, 10)), [Square::new(21, 10), Square::new(22, 10)]);
-    assert_eq!(on((17, 7)), [Square::new(19, 9), Square::new(18, 8)]);
-    assert_eq!(on((20, 12)), [Square::new(20, 11)]);
-    for none in [(20, 10), (21, 11), (23, 11), (33, 10)] {
-        assert_eq!(on(none), []);
-    }
+fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
+    let felt = |from: (u8, u8), to: (u8, u8), off: (i32, i32)| {
+        let mut bare = Bare::default();
+        bare.warms(Square::new(from.0, from.1), Square::new(to.0, to.1), off);
+        move |x, y| bare.against(Square::new(x, y)) == 0
+    };
+    let (hot, warm) = (felt((20, 10), (20, 10), (0, 3)), felt((20, 10), (20, 10), (8, 12)));
+    // Each may have been felt a square to the side.
+    assert!(hot(24, 10) && hot(24, 11) && !hot(24, 12) && !hot(25, 10) && hot(20, 10));
+    assert!(!warm(26, 10) && warm(27, 10) && warm(33, 10) && !warm(34, 10));
+    // On its way from one to the other it was 12 off at the first, and at the last it is 20.
+    let run = felt((20, 10), (28, 2), (8, 12));
+    assert!(run(8, 10) && run(28, 14) && !run(6, 10));
+}
+
+/// A hero that dies on the next plane goes on from a save on the last one, whose portal its copies had found.
+#[test]
+fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
+    let on = |dl: u8| {
+        let mut s = State {
+            dungeon: dungeon(dl, 0),
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s
+    };
+    let (first, next) = (on(1), on(2));
+    let mut bare = Bare::default().from(&first);
+    bare.portal = Some(Square::new(20, 10));
+    let bare = bare.from(&next);
+    assert!(bare.here(&next) && bare.portal.is_none() && bare.knows(&first));
+    assert_eq!(bare.from(&first).portal, Some(Square::new(20, 10)));
+    // So are the places that copies looked at on the Plane of Water, and a set of them goes on from there.
+    let mut bare = Bare::default().from(&first);
+    bare.looks = 7;
+    let bare = bare.from(&first).from(&next);
+    assert_eq!((bare.looks, bare.from(&first).looks), (0, 7));
+    // Where it saw the portal for itself on its way through, no copy had to.
+    let mut on_the_next = next.clone();
+    let mut both = (*first.dungeon).clone();
+    both.portal(first.hero.place, Square::new(30, 12));
+    on_the_next.dungeon = Arc::new(both);
+    let mut bare = Bare::default().from(&first);
+    bare.finds(&on_the_next);
+    assert_eq!(bare.from(&next).from(&first).portal, Some(Square::new(30, 12)));
+}
+
+/// Nothing tells a hero that a scroll it holds is cursed, and a Valkyrie looked for the portal of the Plane of Earth for 164 s with one that would have
+/// shown it.
+#[test]
+fn a_scroll_that_may_be_cursed_is_read_once_on_earth_and_on_air() {
+    let on = |dl: u8| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":20,"y":5,"dn":7,"dl":{dl},"dep":{}}}"#, i16::from(dl) - 6);
+        s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[[0,19,{CELLS}]]"#)));
+        s.pack.items.push(Item {
+            letter: Some('z'),
+            ..item(Kind::SCR_GOLD_DETECTION, 1, Bless::Uncursed)
+        });
+        s
+    };
+    assert_eq!(
+        [5, 4, 3, 2].map(|dl| on(dl).doubts_scroll()),
+        [true, true, false, false]
+    );
+    let with = |change: fn(&mut State)| {
+        let mut s = on(5);
+        change(&mut s);
+        s.doubts_scroll()
+    };
+    assert!(
+        !with(|s| s.pack.items[0].name = "an uncursed scroll of gold detection".to_owned()),
+        "it is known for uncursed"
+    );
+    assert!(!with(|s| s.found.doubted = Some(s.hero.place)), "its copies did");
+    assert!(
+        !with(|s| s.pack.items[0].bless = Bless::Cursed),
+        "it is known for cursed"
+    );
+    assert!(
+        !with(|s| s.pack.items.push(item(Kind::POT_CONFUSION, 1, Bless::Uncursed))),
+        "it can confuse itself"
+    );
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
@@ -735,62 +818,289 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.hero.conditions = aloft;
         assert_eq!(s.scrawl(3).is_some(), writes);
     }
-    // With an owlbear's arms about her she does not come down to it, and whoever else holds her leaves her hands free.
-    (s.hero.form, s.hero.conditions) = (None, Conditions::HELD);
-    for (name, writes) in [("giant mimic", true), ("owlbear", false)] {
-        s.view.monsters = vec![Monster {
-            species: Species::named(name),
-            name: name.to_owned(),
-            glyph: 'Y',
-            at: Square::new(31, 10),
-            mood: Mood::Hostile,
-            still: false,
-        }];
-        assert_eq!(s.scrawl(3).is_some(), writes, "{name}");
-    }
-    (s.hero.conditions, s.view.monsters) = (Conditions::IN_LAVA, Vec::new());
-    assert_eq!(s.scrawl(3), None);
-}
-
-/// The Book is a book to the game, and no copy that the Wizard had robbed of it counted as worse for that.
-#[test]
-fn a_copy_that_lost_the_book_has_come_to_harm() {
-    let mut before = State::default();
-    before.pack.items = vec![item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
-    let mut after = before.clone();
-    assert_eq!(harms_between(&before, &after), []);
-    after.pack.items.clear();
-    let lost = Harm::Lost(Kind::SPE_BOOK_OF_THE_DEAD);
-    assert_eq!(harms_between(&before, &after), [lost]);
-    // Once it was read it is only heavy.
-    after.hero.deeds.insert(Deed::Invoked);
-    assert_eq!(harms_between(&before, &after), []);
-}
-
-/// A cursed scroll of remove curse says what a sound one does, and then that it is gone. A hero took all it had for free of its curses then.
-#[test]
-fn a_cursed_scroll_lifts_no_curse() {
-    for (said, freed) in [
-        (r#"[9,"You feel like someone is helping you."]"#, true),
-        (
-            r#"[9,"You feel like someone is helping you."],[9,"The scroll disintegrates."]"#,
-            false,
-        ),
+    // With an owlbear's arms about her she does not come down to it, and whoever else holds her leaves her hands free. One that finds its gear has its
+    // other dice by a blow then, whoever it is.
+    s.hero.form = None;
+    let holder = |name: &str| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'Y',
+        at: Square::new(31, 10),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    for (bound, by, writes) in [
+        (Conditions::HELD, Some("giant mimic"), true),
+        (Conditions::HELD, Some("owlbear"), false),
+        (Conditions::IN_LAVA, None, false),
     ] {
+        s.view.monsters = by.map(holder).into_iter().collect();
+        (s.hero.conditions, s.ruleset) = (bound, &ANY);
+        assert_eq!((s.scrawl(3).is_some(), s.fidgets()), (writes, false), "{by:?}");
+        s.ruleset = &NO_WISHSCUM;
+        assert!(s.scrawl(3).is_none() && s.fidgets(), "{by:?}");
+    }
+    s.view.monsters = Vec::new();
+    // Nor does the game let one write that carries too much, or strike, and at the last it takes no step.
+    s.hero.conditions = Conditions(0);
+    s.hero.form = Some(Form::Tengu);
+    for (load, writes, walks) in [
+        (Load::Strained, true, true),
+        (Load::Overtaxed, false, true),
+        (Load::Overloaded, false, false),
+    ] {
+        s.hero.load = load;
+        assert_eq!(
+            (s.scrawl(3).is_some(), !s.steps().is_empty()),
+            (writes, walks),
+            "{load:?}"
+        );
+    }
+    assert_ne!(s.fidget(4), s.fidget(5), "it searches");
+    // What tells the copies of a life that begins again apart fits into a request.
+    (s.hero.load, s.hero.turn) = (Load::Free, 100);
+    s.course.dice = 63;
+    let long = s.scrawl(13 * 63 + 40).expect("it can write");
+    assert!(long.len() < 256, "{} keys", long.len());
+}
+
+/// Monsters curse what a hero holds untold. The game tells of it as the hero begins to write, and from then on copies write nothing over a pile.
+#[test]
+fn a_hero_learns_that_its_hands_are_stuck_as_it_begins_to_write() {
+    let mut s = State::default();
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":2,"dep":2}"#;
+    let land = format!("[{},{FLOOR}]", Square::new(30, 10).cell());
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+    for (kind, worn) in [(Kind::KATANA, Worn::WIELDED), (Kind::SHIELD_OF_REFLECTION, Worn(8))] {
+        s.pack.items.push(Item {
+            worn,
+            ..item(kind, 1, Bless::Uncursed)
+        });
+    }
+    assert!(s.writes_here());
+    s.take(says(6, "You have no free hand to write with!"));
+    assert!(!s.writes_here());
+}
+
+/// The eighth charge bursts a wand. A hero whose wand of polymorph had seven made scrolls of charging for it on every level, and burst it in thousands
+/// of copies.
+#[test]
+fn no_paper_goes_into_charges_that_no_wand_can_take() {
+    let wand = |id: u32, kind: Kind, spe: i16| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        spe,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.reached.insert(Goal::Wand);
+    s.pack.items = vec![wand(1, Kind::WAN_POLYMORPH, 3)];
+    s.found.refills.insert(1, 6);
+    assert_eq!(s.chargeable(), Some('b'));
+    s.found.refills.insert(1, 7);
+    assert_eq!(s.chargeable(), None);
+    // A second one that was charged less often takes it, and so does an empty one that digs.
+    s.pack.items.push(wand(2, Kind::WAN_POLYMORPH, 0));
+    assert_eq!(s.chargeable(), Some('c'));
+    s.pack.items[1] = wand(2, Kind::WAN_DIGGING, 0);
+    assert_eq!(s.chargeable(), Some('c'));
+    s.pack.items[1].spe = 4;
+    assert_eq!(s.chargeable(), None);
+}
+
+/// Of three wands of polymorph one was filled again and again and another was counted, so that the full one burst in its copies and the third stayed
+/// empty.
+#[test]
+fn a_charge_counts_for_the_wand_that_was_named() {
+    let wand = |id: u32| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items = vec![wand(1), wand(2), wand(3)];
+    s.found.refills.insert(1, 5);
+    for turn in 5..12 {
+        s.view.prompt = Some("What do you want to charge? [bcd or ?*]".to_owned());
+        s.does(&Request::keys("c").json());
+        s.take(says(turn, "Your wand of polymorph glows blue for a moment."));
+    }
+    let counted = |s: &State| s.found.refills.iter().map(|(id, n)| (*id, *n)).collect::<Vec<_>>();
+    assert_eq!(counted(&s), [(1, 5), (2, 7)]);
+    let held: Vec<i16> = s.pack.items.iter().map(|i| i.spe).collect();
+    assert_eq!(held, [0, 4, 0]);
+    // The next goes to the third, which was never charged, and no wish for another wand is due till all are worn.
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), Some('d'));
+    assert!(!s.worn_wand());
+    // One with charges to lose waits for the empty one.
+    s.pack.items[2].spe = 3;
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), Some('b'));
+    s.found.refills.insert(3, 7);
+    assert!(s.worn_wand());
+    s.found.refills.insert(1, 7);
+    assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), None);
+}
+
+/// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
+#[test]
+fn a_line_knows_what_another_saw_of_its_level() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let mut saved = State::default();
+    let here = Square::new(30, 10).cell();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
+    ));
+    let mut other = saved.clone();
+    let there = Square::new(40, 10).cell();
+    other.take(view(6, &format!(r#""land":[[{there},{FLOOR}]]"#)));
+    let sees = |s: &State| {
+        s.level()
+            .is_some_and(|l| l.terrain(Square::new(40, 10)) == Terrain::Floor)
+    };
+    assert!(sees(&other) && !sees(&saved));
+    let told = Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert!(sees(&saved) && told.is_empty());
+    // A win tells of the levels whose stairs one line knew only from another, each once.
+    let (place, up) = (other.hero.place, Square::new(50, 10));
+    Arc::make_mut(&mut other.dungeon).stands(place, up, true);
+    let mut tells = || Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert_eq!((tells(), tells()), (vec![place], Vec::new()));
+    assert_eq!(saved.level().and_then(|l| l.up()), Some(up));
+}
+
+/// The stairs that the ritual opens are there for no line that begins before it.
+#[test]
+fn the_stairs_of_the_ritual_are_told_to_no_line_before_it() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":25,"dep":50}"#;
+    let (here, up) = (Square::new(30, 10), Square::new(40, 10));
+    let mut saved = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, here.cell()),
+    ));
+    let place = saved.hero.place;
+    Arc::make_mut(&mut saved.dungeon).deepest(place);
+    let mut other = saved.clone();
+    let spot = other.spot();
+    let dungeon = Arc::make_mut(&mut other.dungeon);
+    dungeon.stands(place, up, true);
+    dungeon.opens(spot);
+    let knows = |s: &State, at| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
+    assert!(knows(&other, here) && knows(&other, up));
+    let mut next = saved.clone();
+    Arc::make_mut(&mut next.dungeon).recall(&other.dungeon);
+    assert!(knows(&next, up) && !knows(&next, here));
+    // Who tried the square before the ritual takes them from nobody after it.
+    Arc::make_mut(&mut saved.dungeon).no_stairs(place, here);
+    Arc::make_mut(&mut other.dungeon).recall(&saved.dungeon);
+    assert!(knows(&other, here));
+}
+
+/// A Knight with the Amulet went to and fro through a maze whose eight parts he had seen, but for the column at its end, where the stairs up were.
+#[test]
+fn the_columns_that_nobody_saw_are_looked_at_first() {
+    // The symbol of a wall.
+    const WALL: u8 = 1;
+    let looks = |blank: &dyn Fn(u8, u8) -> bool| {
+        let cells = (0..CELLS).map(Square::of_cell);
+        let seen = cells.filter(|q| (3..=74).contains(&q.x) && (2..=18).contains(&q.y) && !blank(q.x, q.y));
+        let land = seen.map(|q| {
+            let is = if q.x == 74 || q.y == 2 || q.y == 18 {
+                WALL
+            } else {
+                FLOOR
+            };
+            format!("[{},{is},1]", q.cell())
+        });
+        let land: Vec<String> = land.collect();
         let mut s = State::default();
-        let scroll = Item {
-            letter: Some('a'),
-            ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
-        };
-        let ring = Item {
-            id: 2,
-            ..item(Kind::RIN_CONFLICT, 1, Bless::Cursed)
-        };
-        s.pack.items = vec![scroll, ring];
-        s.does(&Request::keys("ra").json());
-        s.take(view(9, &format!(r#""said":[{said}]"#)));
-        let sound = s.pack.items.iter().all(|i| !i.cursed());
-        assert_eq!(sound, freed);
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        let level = s.level().expect("the level");
+        past::slits(level).iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()
+    };
+    assert!(looks(&|_, _| false).is_empty());
+    assert_eq!(looks(&|x, _| x == 3), [(3, 5), (3, 15)]);
+    // Those at an end go before wider ones in the middle, and one column in the middle is a wall.
+    let some = |x: u8, y: u8| x == 3 && y > 9 || (40..46).contains(&x) && y < 11 || x == 60;
+    assert_eq!(looks(&some), [(3, 15), (45, 5)]);
+    // A cavern has no such wall, and its stairs may be in column 78.
+    assert_eq!(looks(&|x, _| x > 72), [(73, 5), (73, 15)]);
+    // Of a wide one its near side is looked at, as far as the sight goes.
+    assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
+}
+
+/// The ground under a thing is told as floor. Copies had passed the stairs up of a Healer's maze, under what lay there, and with all of it known he went
+/// round its middle for 190 s.
+#[test]
+fn what_only_copies_saw_is_looked_at_once_all_is_known() {
+    // The symbol of a wall.
+    const WALL: u8 = 1;
+    let sees = |turn: i64, from: u8| {
+        let cells = (0..CELLS).map(Square::of_cell);
+        let seen = cells.filter(|q| (from..=74).contains(&q.x) && (2..=18).contains(&q.y));
+        let land = seen.map(|q| {
+            let edge = q.x == 2 || q.x == 74 || q.y == 2 || q.y == 18;
+            format!("[{},{},1]", q.cell(), if edge { WALL } else { FLOOR })
+        });
+        let land: Vec<String> = land.collect();
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+        view(turn, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")))
+    };
+    let mut hero = State::default();
+    hero.take(sees(5, 9));
+    let mut copy = hero.clone();
+    copy.take(sees(6, 2));
+    let looks = |s: &State| {
+        let all = past::unseen(s.level().expect("the level"), &[]);
+        all.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()
+    };
+    let near = vec![(8, 5), (8, 15)];
+    assert_eq!(looks(&hero), near);
+    assert_eq!(looks(&copy).len(), 8, "it has seen all of it itself");
+    Arc::make_mut(&mut hero.dungeon).recall(&copy.dungeon);
+    let level = hero.level().expect("the level");
+    assert_eq!(level.terrain(Square::new(5, 10)), Terrain::Floor);
+    assert_eq!(looks(&hero), near);
+}
+
+/// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
+#[test]
+fn stairs_that_are_none_are_told_of_no_more() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let at = Square::new(40, 10);
+    let mut saved = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let here = Square::new(30, 10).cell();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
+    ));
+    let mut other = saved.clone();
+    other.take(view(6, &format!(r#""ways":[{{"i":{},"up":1}}]"#, at.cell())));
+    let knows = |s: &State| s.level().is_some_and(|l| l.stairs.iter().any(|w| w.at == at));
+    assert!(knows(&other) && !knows(&saved));
+    let mut stood = other.clone();
+    Arc::make_mut(&mut stood.dungeon).no_stairs(Place::new(Branch::Gehennom, 8), at);
+    assert!(!knows(&stood));
+    for lines in [vec![&other], vec![&other, &stood], vec![&stood, &other]] {
+        let mut next = saved.clone();
+        for line in &lines {
+            Arc::make_mut(&mut next.dungeon).recall(&line.dungeon);
+        }
+        assert_eq!(knows(&next), lines.len() == 1);
     }
 }
 
@@ -893,6 +1203,24 @@ fn no_question_takes_a_line_of_the_dust_for_its_answer() {
         // Four sits on a throne come after them.
         let keys = lines.replace(r"\e", "!").replace(r"\r", "!").len();
         assert!(lines.ends_with(r"\e") && keys + 4 * "#sit!".len() <= 256, "{keys} keys");
+    }
+}
+
+/// After the ritual a turn is dear, and copies went round and round among fifty dice: of three lines each has its own.
+#[test]
+fn a_thousand_copies_write_apart_in_three_lines() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#""whole":1,"hero":{"x":20,"y":5,"dn":0,"dl":3}"#;
+    s.take(view(5, &format!(r#"{hero},"land":[[0,19,{CELLS}]]"#)));
+    s.hero.deeds.insert(Deed::Invoked);
+    let written: std::collections::HashSet<_> = (1..=1000).map(|n| s.scrawl(n).expect("it can write")).collect();
+    assert_eq!(written.len(), 1000);
+    for lines in written {
+        let letters = lines.split(r"\r").map(|l| l.matches(':').count());
+        assert!(lines.matches('E').count() <= 3 && letters.max() <= Some(10), "{lines}");
     }
 }
 
@@ -1314,10 +1642,799 @@ fn a_trip_that_dies_where_it_began_ends() {
     }
     assert!(dead > 5, "a few deaths are no reason");
 
+    // Nor does one on its way from the Castle's wand to the Bell go on another.
+    let line = run.games.get_mut(&GameId(1)).expect("the line");
+    let before = line.state.clone();
+    Arc::make_mut(&mut line.state).reached.insert(Goal::Wand);
+    assert!(race.moves(&run).is_empty());
+    let line = run.games.get_mut(&GameId(1)).expect("the line");
+    line.state = before;
     let line = run.games.get_mut(&GameId(1)).expect("the line");
     let relic = item(RELICS[1].1, 1, Bless::Blessed);
     Arc::make_mut(&mut line.state).pack.items.push(relic);
     assert!(race.moves(&run).is_empty());
+}
+
+/// On a machine that made half as many copies a second, heroes went back to an early save after half as many tries.
+#[test]
+fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
+    let moves = |secs, tries: u64| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, 8);
+        s.hero.place = Place::new(Branch::Doom, 8);
+        // What an older run made says nothing of this one.
+        s.course.tries = 40_000;
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        let point = Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        s.course.tries += tries;
+        let run = Archive {
+            now: Duration::from_secs(secs),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(s, 1, 0))]),
+            points: BTreeMap::from([(PointId(1), point)]),
+        };
+        let mut moves = race(&NO_WISHSCUM).moves(&run);
+        let went = moves.pop().map(|m| m.restore.state.course);
+        went.map(|c| (c.tries, c.begun_tries))
+    };
+    let on = |tries: u64| Some((40_000 + tries, 40_000 + tries));
+    assert_eq!((moves(60, 8_000), moves(300, 8_000)), (None, None));
+    assert_eq!((moves(60, 10_000), moves(300, 10_000)), (on(10_000), on(10_000)));
+    // One that plays on without copies is not left to stand for good.
+    assert_eq!(moves(600, 0), on(0));
+}
+
+/// Its first level lies one above that which leads there, and leads nowhere.
+#[test]
+fn sokoban_is_no_step_on_the_way_out() {
+    let rank = |branch, level| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        (s.depth(), s.rank())
+    };
+    let ((depth, first), (_, next)) = (rank(Branch::Sokoban, 4), rank(Branch::Sokoban, 3));
+    let (_, below) = rank(Branch::Doom, u8::try_from(depth).expect("a level") + 1);
+    assert!(below > first && first > next);
+}
+
+/// A Caveman whose god was angry on Dlvl 7 began again on Dlvl 29, as every save out of Gehennom counted as unfit.
+#[test]
+fn a_save_out_of_gehennom_is_fit_whatever_its_god_thinks() {
+    let fit = |branch, amulet, change: fn(&mut State)| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 7);
+        (s.hero.hp, s.hero.hp_max) = (60, 60);
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        change(&mut s);
+        s.fit()
+    };
+    let ills: [fn(&mut State); 3] = [
+        |s| s.hero.favor.angry = true,
+        |s| s.hero.hunger = Hunger::Weak,
+        |s| s.hero.hp = 9,
+    ];
+    for ill in ills {
+        assert!(fit(Branch::Doom, true, ill));
+        assert!(!fit(Branch::Gehennom, true, ill), "in Gehennom");
+        assert!(!fit(Branch::Doom, false, ill), "without the Amulet");
+    }
+    assert!(!fit(Branch::Doom, true, |s| s.hero.conditions = Conditions::DEADLY));
+}
+
+/// An arch-lich of 118 HP with all its armor on became a cockatrice for one that stood by, and was itself again with 16 HP and that armor in its pack.
+/// It holds what it is against that now. One that is all but beaten still comes out better so.
+#[test]
+fn a_whole_hero_is_worth_more_than_one_turned_to_stone() {
+    let mut from = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let foe = Monster {
+        species: Species::named("master lich"),
+        name: "master lich".to_owned(),
+        glyph: 'L',
+        at: Square::new(21, 5),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    from.hero.at = Square::new(20, 5);
+    let piece = |id, kind, on| Item {
+        id,
+        worn: Worn(u32::from(on)),
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let is = |body: Option<(Form, i32)>, own, on, near: bool| {
+        let mut s = from.clone();
+        (s.hero.form, s.hero.hp, s.hero.under) = match body {
+            Some((form, hp)) => (Some(form), hp, Some((own, 100))),
+            None => (None, own, None),
+        };
+        let light = [
+            Kind::HELMET,
+            Kind::IRON_SHOES,
+            Kind::SHIELD_OF_REFLECTION,
+            Kind::CLOAK_OF_PROTECTION,
+        ];
+        s.pack.items = (1..).zip(light).map(|(id, k)| piece(id, k, on)).collect();
+        s.view.monsters.extend(near.then(|| foe.clone()));
+        s
+    };
+    let stands = |s: State, stoned| past::stands(&s, &from, stoned);
+    let after = stands(is(None, 16, false, false), (1, 1, 0));
+    assert!(stands(is(Some((Form::Lich, 60)), 16, true, true), (0, 0, 0)) > after);
+    assert!(stands(is(None, 5, true, true), (0, 0, 0)) < after);
+    // It is over in a turn or two, whatever HP it has.
+    let small = stands(is(Some((Form::Cockatrice, 25)), 16, false, false), (1, 1, 0));
+    assert_eq!(small, after);
+}
+
+/// With the Amulet nobody but the Wizard, a lord of demons, a great lich or a minotaur is worth a cockatrice, and copies became one beside others.
+#[test]
+fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let stands = |s: &mut State, dn, dl, dep| {
+        let hero = format!(r#""whole":1,"hero":{{"x":20,"y":5,"dn":{dn},"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+    };
+    stands(&mut s, 1, 9, 35);
+    let foe = |name: &str, glyph, x| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph,
+        at: Square::new(x, 5),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    let crowd = || vec![foe("vrock", '&', 19), foe("hezrou", '&', 21)];
+    s.view.monsters = crowd();
+    assert!(past::gathers(&s), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!past::gathers(&s));
+    stands(&mut s, 7, 5, -1);
+    s.view.monsters = crowd();
+    assert_eq!((s.depth(), past::gathers(&s)), (-1, true), "on Earth");
+}
+
+/// A Caveman took up the helm and the boots of +3 that fell off her as a worm, and laid them down again to be light enough for her next leap.
+#[test]
+fn a_leap_leaves_other_things_behind_before_the_armor_it_goes_on_in() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.form, s.hero.at) = (Some(Form::Worm), Square::new(20, 5));
+    for (kind, spe) in [
+        (Kind::SHIELD_OF_REFLECTION, 0),
+        (Kind::HELMET, 3),
+        (Kind::IRON_SHOES, 3),
+        (Kind::WAN_STRIKING, 4),
+    ] {
+        s.pack.items.push(Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        });
+    }
+    let down = |s: &State| {
+        let most = s.pack.weight() - 1;
+        nethack::no_wishscum::loot::first_down(s, most, |_| true).map(|i| i.kind)
+    };
+    assert_eq!(down(&s), Some(Kind::WAN_STRIKING));
+    s.pack.items.pop();
+    assert_eq!(down(&s), Some(Kind::SHIELD_OF_REFLECTION), "the least of its armor");
+    let mut mighty = s.clone();
+    mighty.pack.items = vec![
+        item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Uncursed),
+        item(Kind::IRON_SHOES, 1, Bless::Uncursed),
+    ];
+    assert_eq!(down(&mighty), Some(Kind::IRON_SHOES), "its strength goes last");
+    s.view.monsters = vec![Monster {
+        species: Species::named("goblin"),
+        name: "goblin".to_owned(),
+        glyph: 'o',
+        at: Square::new(21, 5),
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    assert_eq!(
+        down(&s),
+        Some(Kind::IRON_SHOES),
+        "the heaviest at once with somebody beside it"
+    );
+}
+
+/// Two in three heroes came to the Valley with nothing to eat, and had eaten all that they had as soon as they were hungry.
+#[test]
+fn the_last_ration_is_kept_for_the_valley() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(item(Kind::FOOD_RATION, 2, Bless::Uncursed));
+    let next = |s: &State| s.meal_here().map(|i| i.kind);
+    assert_eq!((next(&s), s.parts(&s.pack.items[0])), (Some(Kind::FOOD_RATION), 1));
+    s.pack.items[0].count = 1;
+    assert_eq!((next(&s), s.parts(&s.pack.items[0]), s.has_food()), (None, 0, true));
+    s.reached.insert(Goal::Valley);
+    assert_eq!(next(&s), Some(Kind::FOOD_RATION), "what it was kept for");
+    // Of twelve that weigh on it with the Amulet two stay.
+    s.pack.items = vec![item(Kind::LEMBAS_WAFER, 12, Bless::Uncursed)];
+    assert_eq!(s.excess(&s.pack.items[0]), 10);
+}
+
+/// Copies of a way into the Castle that came out rusty counted as much as whole ones, and the armor was worn through at the wand.
+#[test]
+fn armor_that_rusts_at_the_castle_counts_against_a_copy() {
+    let mut from = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    from.pack.items.push(Item {
+        worn: Worn(4),
+        spe: 2,
+        ..item(Kind::HELMET, 1, Bless::Uncursed)
+    });
+    let mut s = from.clone();
+    assert_eq!(s.refits(&from), 0);
+    s.pack.items[0].eroded = 1;
+    assert_eq!(s.refits(&from), -1);
+    // What it takes off is not lost.
+    (s.pack.items[0].eroded, s.pack.items[0].worn) = (0, Worn(0));
+    assert_eq!((s.refits(&from), from.refits(&s)), (0, 3));
+}
+
+/// A Ranger left her helm of +4 and her cloak behind for a leap, with a pick and a mattock on her.
+#[test]
+fn a_leap_leaves_gold_and_what_digs_behind_before_the_armor() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(Item {
+        worn: Worn::WIELDED,
+        ..item(Kind::DWARVISH_MATTOCK, 1, Bless::Uncursed)
+    });
+    s.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::GOLD_PIECE, 158, Bless::Uncursed));
+    let first = |s: &State, over: u32| {
+        let thing = nethack::no_wishscum::loot::burden(s, s.pack.weight() - over);
+        thing.map(|(i, _)| i.kind)
+    };
+    assert_eq!(first(&s, 40), Some(Kind::DWARVISH_MATTOCK), "its one pick still digs");
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!(first(&s, 40), Some(Kind::PICK_AXE), "the lightest that is enough");
+    s.pack.items[2].count = 4779;
+    assert_eq!(first(&s, 40), Some(Kind::GOLD_PIECE));
+    s.pack.items[0].artifact = Some(Artifact::Excalibur);
+    s.pack.items.remove(1);
+    assert_eq!(first(&s, 60), Some(Kind::GOLD_PIECE), "the sword stays in hand");
+}
+
+/// Asmodeus took no gold of a Samurai with Excalibur in hand, and was the end of 36 of her lives.
+#[test]
+fn a_sword_that_demon_lords_hate_is_no_weapon_by_their_lairs() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Samurai;
+    let sword = Item {
+        artifact: Some(Artifact::Excalibur),
+        worn: Worn::WIELDED,
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let katana = item(Kind::KATANA, 1, Bless::Uncursed);
+    s.pack.items = vec![sword, katana, item(Kind::GOLD_PIECE, 208, Bless::Uncursed)];
+    let holds = |s: &State| s.weapon().map(|i| i.kind);
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    assert_eq!(holds(&s), Some(Kind::KATANA));
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "neither of them lives there");
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    s.pack.items.pop();
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "nothing to pay with");
+}
+
+/// A lich cursed a Priest's candles when all of his paper had gone into armor.
+#[test]
+fn armor_leaves_two_sheets_for_what_frees_a_relic() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert_eq!(s.withholds(), 2);
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Cursed));
+    assert_eq!(s.withholds(), 2, "a cursed one frees nothing");
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert_eq!(s.withholds(), 1);
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert_eq!(s.withholds(), 0, "those that charge are paper enough");
+}
+
+/// A Samurai with a sword for both hands came to the Valley with a shield in the pack.
+#[test]
+fn a_light_shield_goes_before_a_weapon_for_both_hands_with_the_wand() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Samurai;
+    let sword = Kind::named("two-handed sword").expect("a kind");
+    let shield = Kind::named("small shield").expect("a kind");
+    s.pack.items.push(item(sword, 1, Bless::Uncursed));
+    s.pack.items.push(item(shield, 1, Bless::Uncursed));
+    assert!(s.two_handed(), "before the wand it fights with the sword");
+    s.reached.insert(Goal::Wand);
+    assert!(!s.two_handed());
+}
+
+/// A Monk made armor of eight sheets, and had none left for what takes him down to the Book.
+#[test]
+fn armor_leaves_the_sheets_that_the_leaps_take() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    assert_eq!(s.leap_sheets(), 0, "before the Castle's wand");
+    s.reached.insert(Goal::Wand);
+    assert_eq!(
+        s.leap_sheets(),
+        6,
+        "two leaps in the Valley, and the one that takes it there: the rest is for its armor"
+    );
+    // With the Bell it makes them.
+    let mut bell = s.clone();
+    bell.reached.insert(Goal::Bell);
+    bell.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_CONFUSE_MONSTER, 2)));
+    bell.pack
+        .items
+        .push(item(Kind::SCR_CONFUSE_MONSTER, 2, Bless::Uncursed));
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
+    bell.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
+    assert_eq!((bell.lacks_leap(), bell.leap_sheets()), (None, 0));
+    // Of two sheets one is for what confuses.
+    bell.pack.items = vec![item(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed)];
+    assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
+    // A third is for what frees a relic, and no more than one.
+    assert!(!bell.cures_first());
+    bell.pack.items[0].count = 3;
+    assert!(bell.cures_first());
+    bell.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert!(!bell.cures_first());
+    // Whoever forgot a spell needs none of that.
+    bell.pack.items = vec![item(Kind::SCR_TELEPORTATION, 4, Bless::Uncursed)];
+    assert_eq!(bell.leaps_held(), 0);
+    (bell.hero.role, bell.hero.turn) = (Role::Priest, 21_000);
+    assert_eq!(bell.leaps_held(), 4);
+    s.reached.insert(Goal::Valley);
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 4, "one more of those, and three that confuse");
+    s.pack
+        .items
+        .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 2);
+    s.pack.items.push(item(Kind::SCR_CONFUSE_MONSTER, 1, Bless::Uncursed));
+    assert_eq!(s.leap_sheets(), 1);
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
+    assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
+}
+
+/// Sheets for its leaps and for the way to its Quest were taken off its pile one after the other, though those ways are among the leaps.
+#[test]
+fn the_sheets_of_its_leaps_are_held_back_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    assert_eq!(s.leap_sheets(), 6);
+    assert_eq!(s.charging_sheets(17, 0), 11);
+    assert_eq!((s.charging_sheets(17, 4), s.charging_sheets(17, 8)), (11, 9));
+    assert_eq!(
+        (s.charging_sheets(8, 8), s.charging_sheets(3, 0)),
+        (4, 3),
+        "the first scrolls"
+    );
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 4, "one is not worse than none");
+    s.pack.items[0] = wand(22);
+    assert_eq!(s.charging_sheets(6, 0), 0, "it has bodies enough");
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 0);
+}
+
+/// Eleven of 28 heroes with the Amulet held a wand of speed monster, and none of them zapped it on the way up.
+#[test]
+fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 1000);
+    s.hero.form = Some(Form::Xorn);
+    let wand = Item {
+        letter: Some('a'),
+        spe: 2,
+        ..item(Kind::WAN_SPEED_MONSTER, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand];
+    assert!(!s.hurries(), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(s.hurries());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.hurries()
+    };
+    assert!(with(|s| s.found.hasted = 1010), "what is left counts on");
+    assert!(!with(|s| s.found.hasted = 1050), "it is fast for long yet");
+    assert!(!with(|s| s.pack.items[0].spe = 0), "an empty wand");
+    assert!(!with(|s| s.hero.form = Some(Form::Dragon)), "no hands");
+    let boots = |s: &mut State| {
+        s.pack.items.push(Item {
+            worn: Worn::ARMOR,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        });
+    };
+    assert!(!with(boots), "its boots do that");
+}
+
+/// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
+#[test]
+fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![wand(8), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!((s.body_floor(), s.affords()), (24, false), "a zap would leave it 23");
+    s.pack.items[0] = wand(9);
+    assert!(s.affords());
+    s.pack.items[0] = wand(8);
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!((s.body_floor(), s.affords()), (13, true));
+}
+
+/// A scroll of enchant armor is a sheet, and that is eight bodies.
+#[test]
+fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |spe| Item {
+        spe,
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(s.spares_sheet(), "with no wand it is no paper");
+    s.pack.items = vec![wand(0)];
+    assert!(s.spares_sheet(), "nor with an empty one");
+    s.pack.items = vec![wand(7), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert!(!s.spares_sheet());
+    s.pack.items[0] = wand(8);
+    assert!(s.spares_sheet() && !s.affords(), "it takes no charge to read one");
+    assert!(!s.spares_proof(), "in its own body that takes one");
+    s.hero.form = Some(Form::Lich);
+    assert!(s.spares_proof());
+    s.hero.form = None;
+    s.pack.items[0] = wand(1);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.spares_sheet(), "after the ritual");
+}
+
+/// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
+#[test]
+fn a_helm_of_opposite_alignment_shuts_the_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Quest, 1);
+    assert!(!s.spurned());
+    s.pack.items = vec![Item {
+        worn: Worn(4),
+        ..item(Kind::HELM_OF_OPPOSITE_ALIGNMENT, 1, Bless::Cursed)
+    }];
+    assert!(s.spurned());
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(!s.spurned(), "with the Bell it is done with him");
+}
+
+/// Monks wished for gray dragon scale mail, in which their blows miss, and never put it on.
+#[test]
+fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        Item {
+            letter: Some('d'),
+            spe: 4,
+            ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
+        },
+        item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed),
+        item(Kind::SPEED_BOOTS, 1, Bless::Uncursed),
+    ];
+    for (role, kind) in [
+        (Role::Samurai, Kind::GRAY_DRAGON_SCALE_MAIL),
+        (Role::Monk, Kind::CLOAK_OF_MAGIC_RESISTANCE),
+    ] {
+        s.hero.role = role;
+        assert_eq!(nethack::no_wishscum::wish(&s).map(|w| w.kind), Some(kind), "{role:?}");
+    }
+}
+
+/// Speed boots come right after the wand, the first leap and the ring that chooses a body.
+#[test]
+fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+    ];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    let without = |kind: Kind| {
+        let mut s = s.clone();
+        s.pack.items.retain(|i| i.kind != kind);
+        wish(&s)
+    };
+    assert_eq!(without(Kind::RIN_POLYMORPH), Some(Kind::SPEED_BOOTS));
+    assert_eq!(without(Kind::RIN_POLYMORPH_CONTROL), Some(Kind::RIN_POLYMORPH_CONTROL));
+    s.pack.items.push(Item {
+        letter: Some('k'),
+        worn: Worn::ARMOR,
+        ..item(Kind::named("kicking boots").expect("a kind"), 1, Bless::Uncursed)
+    });
+    assert_eq!(s.leather().and_then(|i| i.letter), Some('k'));
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
+    s.found.cobbled = 2;
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.found.cobbled = 0;
+    s.view.messages = vec!["You wrest one last charge.".to_owned()];
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "it is the last wish");
+    s.view.messages.clear();
+    s.pack.items.push(Item {
+        letter: Some('s'),
+        ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)
+    });
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING));
+    assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
+}
+
+/// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
+#[test]
+fn a_worm_with_the_bell_goes_back_for_its_armor() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let goes = |s: &mut State, branch, form| {
+        (s.hero.place, s.hero.form) = (Place::new(branch, 5), Some(form));
+        s.fetches_shed()
+    };
+    assert!(!goes(&mut s, Branch::Quest, Form::Worm), "he is yet to be swallowed");
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(goes(&mut s, Branch::Quest, Form::Worm));
+    assert!(!goes(&mut s, Branch::Quest, Form::Cockatrice), "it can lift none of it");
+    assert!(!goes(&mut s, Branch::Gehennom, Form::Worm));
+    assert!(goes(&mut s, Branch::Gehennom, Form::Lich));
+}
+
+/// A ring mail weighs as much as twelve rations, and heroes took each that a soldier wore, as its name has a ring in it.
+#[test]
+fn a_ring_mail_is_no_ring() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack.items = vec![Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::SILVER_DRAGON_SCALE_MAIL, 1, Bless::Uncursed)
+    }];
+    for (name, wants) in [
+        ("a ring mail", false),
+        ("a cursed ring mail", false),
+        ("an opal ring", true),
+        ("3 C-rations", true),
+        ("a soldier corpse", false),
+    ] {
+        assert_eq!(s.wants_name(name), wants, "{name}");
+    }
+}
+
+/// An Archeologist came to the Valley with ink for two scrolls and two points of armor on him.
+#[test]
+fn ink_goes_into_the_armor_before_the_valley() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Quest, 1);
+    s.reached.insert(Goal::Wand);
+    s.pack.items = vec![
+        item(Kind::MAGIC_MARKER, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 3, Bless::Cursed),
+        item(Kind::SCR_CHARGING, 2, Bless::Uncursed),
+        Item {
+            worn: Worn(4),
+            spe: 3,
+            ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+        Item {
+            spe: 14,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+    ];
+    assert!(!s.inks_armor(), "nothing to write on");
+    s.pack.items.push(item(Kind::SCR_BLANK_PAPER, 1, Bless::Uncursed));
+    assert!(s.inks_armor());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.inks_armor()
+    };
+    assert!(!with(|s| s.pack.items[1].kind = Kind::SCR_FIRE), "a sheet for the leap");
+    assert!(!with(|s| s.pack.items[2].count = 1), "a sheet that is to charge");
+    assert!(!with(|s| s.pack.items[3].spe = 5), "as good as it gets");
+    assert!(
+        !with(|s| s.pack.items[0].bless = Bless::Cursed),
+        "it would take points away"
+    );
+    assert!(!with(|s| s.found.dry = Some(16)), "too dry");
+    assert!(!with(|s| _ = s.reached.insert(Goal::Valley)), "in the Valley");
+}
+
+/// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
+#[test]
+fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
+    let stood = |level: u8| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 20_000 - i64::from(level));
+        s.hero.place = Place::new(Branch::Doom, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    let point = |level: u8| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(stood(level)),
+    };
+    // Each game that began there kept the moment anew.
+    let moved = |begun: u32| {
+        let mut games = BTreeMap::from([(GameId(1), game(stood(9), 1, 0))]);
+        for n in 0..begun {
+            let mut line = game(stood(8), 1, 0);
+            line.stage = Stage::Ended;
+            line.origin = Origin::Restored {
+                point: PointId(1 + n % 2),
+                after: None,
+            };
+            games.insert(GameId(2 + n), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games,
+            points: BTreeMap::from([(PointId(1), point(5)), (PointId(2), point(5))]),
+        };
+        !race(&NO_WISHSCUM).moves(&run).is_empty()
+    };
+    assert_eq!([0, 2, 3, 4].map(moved), [true, true, false, false]);
+}
+
+/// By the copies that it makes a hero with the Amulet would have stood on one level of the Dungeons for a quarter of an hour on a slow machine.
+#[test]
+fn a_hero_with_the_amulet_stands_still_for_less_long_above_gehennom() {
+    let stalled = |branch, tries| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 10);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course.goes_on(40_000);
+        s.course.tries += tries;
+        s.stalled(Duration::from_secs(60))
+    };
+    let there = |branch| [stalled(branch, 8_900), stalled(branch, 9_100), stalled(branch, 22_600)];
+    assert_eq!(there(Branch::Doom), [false, true, true]);
+    assert_eq!(there(Branch::Gehennom), [false, false, true]);
+}
+
+/// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
+#[test]
+fn a_new_life_tries_again_what_failed_in_the_last() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 900);
+    s.found.untraced = Some((900, 50, "ab".to_owned()));
+    s.found.froze = Some((900, s.hero.at));
+    let point = Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let run = Archive {
+        now: Duration::from_secs(1),
+        dice: 0,
+        seats: 1,
+        start: Some(PointId(1)),
+        games: BTreeMap::from([(GameId(1), game(s, 1, 0))]),
+        points: BTreeMap::from([(PointId(1), point)]),
+    };
+    let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("the save").state;
+    assert_eq!((next.found.untraced, next.found.froze), (None, None));
 }
 
 /// A Knight with 3 of Intelligence went on from a save beside a mind flayer, and 25,900 of her lines died there within a second each. A save
@@ -1348,8 +2465,13 @@ fn a_save_where_lines_die_at_once_is_left() {
     };
     let (early, mut late) = (stood(8, 4000), stood(13, 9000));
     late.reached.extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle]);
+    late.pack.items.push(Item {
+        spe: 5,
+        ..item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed)
+    });
     let race = race(&NO_WISHSCUM);
-    for (lasts, leaves) in [(1, true), (60, false)] {
+    // The copies are many on a fast machine, and a life of two seconds is as short for them.
+    for (lasts, copies, leaves) in [(1, 0, true), (2, 900, true), (60, 0, false)] {
         let mut run = Archive {
             now: Duration::from_secs(600),
             dice: 0,
@@ -1361,6 +2483,7 @@ fn a_save_where_lines_die_at_once_is_left() {
         let mut from = Vec::new();
         for n in 1..=20 {
             let mut line = game(late.clone(), 1, 1);
+            Arc::make_mut(&mut line.state).course.tries += copies;
             line.origin = Origin::Restored {
                 point: PointId(2),
                 after: None,
@@ -1374,8 +2497,676 @@ fn a_save_where_lines_die_at_once_is_left() {
             from.push(race.restore(&run, GameId(n)).expect("a save").point);
         }
         assert_eq!(from[0], PointId(2));
-        assert_eq!(from[19] == PointId(1), leaves, "{lasts} s each: {from:?}");
+        assert_eq!(
+            from[19] == PointId(1),
+            leaves,
+            "{lasts} s and {copies} copies each: {from:?}"
+        );
     }
+}
+
+/// A Samurai whose gold was gone died of Asmodeus 76 times, each time from a save without any, and one of the same climb had it.
+#[test]
+fn a_line_that_asmodeus_ends_goes_back_to_a_save_with_gold() {
+    let climber = |level, turn, gold| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            amulet_at: Some(50),
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max, s.hero.turn) = (22, 200, 200, turn);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if gold > 0 {
+            s.pack.items.push(item(Kind::GOLD_PIECE, gold, Bless::Uncursed));
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (rich, poor) = (climber(11, 100, 208), climber(5, 200, 0));
+    let from = |deaths: u32| {
+        let line = |n| {
+            let mut line = game(poor.clone(), 1, 1);
+            line.end = Some(End::Died("killed by invisible Asmodeus".to_owned()));
+            (GameId(n), line)
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=deaths).map(line).collect(),
+            points: BTreeMap::from([(PointId(1), point(&rich)), (PointId(2), point(&poor))]),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(deaths)).expect("a save").point
+    };
+    assert_eq!(from(3), PointId(1));
+}
+
+/// A Ranger did the ritual and began ten lives in a row, 324 s, from the save after it, with no charge, no scroll and no way to the Amulet. The one from four
+/// seconds before had a charge, a teleport and a scroll. One that has a body and a teleport is as good as ever, and none goes back to before a wish.
+#[test]
+fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
+    let stood = |turn, invoked: bool, charges: i16, jumps: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, 20);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.reached.extend([Goal::Candelabrum, Goal::Book]);
+        let relics = [
+            Kind::BELL_OF_OPENING,
+            Kind::CANDELABRUM_OF_INVOCATION,
+            Kind::SPE_BOOK_OF_THE_DEAD,
+        ];
+        let charged = |kind, spe| Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend(relics.map(|k| charged(k, 7)));
+        s.pack.items.push(charged(Kind::WAN_POLYMORPH, charges));
+        s.pack.items.push(charged(Kind::WAN_TELEPORTATION, jumps));
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+            s.reached.extend([Goal::Square, Goal::Invocation]);
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Whether each of four lives in a row begins after the ritual, the first after the game that did the ritual.
+    let lives = |old: State, new: State, shut: bool| {
+        let (before, after) = (PointId(1), PointId(2));
+        let mut run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(new.clone(), 1, 1))]),
+            points: BTreeMap::from([(before, point(&old)), (after, point(&new))]),
+        };
+        // Two in a row ended for what comes again from the older one, and one older still holds as little as the new one.
+        if shut {
+            run.points.insert(PointId(3), point(&stood(100, false, 0, 0)));
+        }
+        for n in 5..=if shut { 6 } else { 4 } {
+            let mut line = game(old.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: before,
+                after: None,
+            };
+            line.end = Some(End::Restore("no way down from its level".to_owned()));
+            run.games.insert(GameId(n), line);
+        }
+        let mut from = Vec::new();
+        for n in 1..=4 {
+            let to = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+            from.push(to == after);
+            let mut line = game(new.clone(), 1, 1);
+            line.origin = Origin::Restored { point: to, after: None };
+            line.born = run.now;
+            run.now += Duration::from_secs(60);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n + 1), line);
+        }
+        from
+    };
+    let begins = |old, new| lives(old, new, false);
+    let old = stood(900, false, 1, 1);
+    assert_eq!(
+        lives(old.clone(), stood(1000, true, 0, 0), true),
+        [true; 4],
+        "the older one is left"
+    );
+    let left = |bodies, jumps| begins(old.clone(), stood(1000, true, bodies, jumps));
+    assert_eq!(left(0, 0), [false; 4], "nothing left");
+    assert_eq!(left(3, 0), [true, true, false, false], "bodies alone");
+    assert_eq!(left(0, 3), [true, true, false, false], "teleports alone");
+    assert_eq!(left(1, 1), [true; 4], "both");
+    let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
+    assert_eq!(poor, [true; 4], "no older one has more");
+    let mut bookless = stood(900, false, 4, 0);
+    bookless.reached.remove(&Goal::Book);
+    bookless.pack.items.retain(|i| i.kind != Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(
+        begins(bookless, stood(1000, true, 0, 3)),
+        [true, true, false, false],
+        "from before the Book"
+    );
+    let mut wished = stood(1000, true, 0, 0);
+    wished.hero.wishes = 1;
+    assert_eq!(begins(old, wished), [true; 4], "a wish between them");
+}
+
+/// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
+/// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
+#[test]
+fn a_hero_whose_luck_is_soon_mended_fights_before_he_wishes() {
+    let fights = |luck, x, stone: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land = (9..=19).map(|x| format!("[{},{FLOOR}]", Square::new(x, 9).cell()));
+        let land = land.collect::<Vec<_>>().join(",");
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{{"x":9,"y":9,"dn":0,"dl":26}},"land":[{land}]"#),
+        ));
+        s.view.monsters.push(Monster {
+            species: Species::named("soldier"),
+            name: "soldier".to_owned(),
+            glyph: '@',
+            at: Square::new(x, 9),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.hero.favor.luck = luck;
+        if stone {
+            s.pack.items.push(Item {
+                name: "a gray stone".to_owned(),
+                ..item(Kind::LOADSTONE, 1, Bless::Uncursed)
+            });
+        }
+        s.fights_first()
+    };
+    assert_eq!([10, 12, 17].map(|x| fights(-1, x, false)), [true, true, false]);
+    assert_eq!([0, -2, -5].map(|luck| fights(luck, 10, false)), [false; 3]);
+    assert!(!fights(-1, 10, true));
+}
+
+/// The Wizard stole a Knight's Bell and Candelabrum. He got the Bell back, left the other on the floor and went to the square 43 times without it: the Bell
+/// was with a thief, so nobody asked for the Candelabrum, and once it was back the save before lacked both.
+#[test]
+fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
+    const BOTH: [Kind; 2] = [Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION];
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    let there = Place::new(Branch::Gehennom, 13);
+    let spot = Spot {
+        place: there,
+        at: Square::new(22, 5),
+    };
+    let holds = |relics: &[Kind], turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        (s.hero.place, s.hero.at) = (there, spot.at);
+        s.reached.extend([Goal::Bell, Goal::Candelabrum]);
+        let rite = [(Kind::WAX_CANDLE, 7), (Kind::SCR_CHARGING, 1)];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        let relics = relics.iter().map(|k| Item {
+            spe: 7,
+            ..item(*k, 1, Bless::Uncursed)
+        });
+        s.pack.items.extend(relics);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let thief = |relic| Holder {
+        relic,
+        species: WIZARD,
+        at: spot,
+        stolen: true,
+        dead: false,
+    };
+    let ends = |after: &State| {
+        let why = nethack::race::watch::ends(&holds(&BOTH, 9000), after, true, Duration::from_secs(9));
+        why.unwrap_or_default()
+    };
+    let mut robbed = holds(&[], 9001);
+    robbed.legs.holders = vec![thief(BOTH[0])];
+    assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
+    robbed.legs.holders.push(thief(BOTH[1]));
+    assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // The Bell is back, and nobody has the other.
+    let left = holds(&BOTH[..1], 9100);
+    assert!(
+        left.unready_for_ritual()
+            .is_some_and(|what| what.contains("Candelabrum"))
+    );
+    assert_eq!(holds(&BOTH, 9100).bereft(), None);
+    // The next life begins where he has both, though that is the older save.
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), game(left.clone(), 1, 1))]),
+        points: BTreeMap::from([(PointId(1), point(holds(&BOTH, 9000))), (PointId(2), point(left))]),
+    };
+    let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save");
+    assert_eq!(next.point, PointId(1));
+    // "Someone" is the Wizard, if he was about just now.
+    for (seen, his) in [(9000, true), (8000, false)] {
+        let mut s = holds(&BOTH, 9001);
+        s.sighted.push(Sighting {
+            species: WIZARD,
+            turn: seen,
+            at: spot,
+            peaceful: false,
+        });
+        let what = "a greased candelabrum (0 of 7 candles attached)";
+        assert_eq!(s.unseen_thief(what), his.then_some(WIZARD));
+        assert_eq!(s.unseen_thief("a greased wand of digging"), None);
+    }
+}
+
+/// An Archeologist began 136 lives from saves of a part of a maze that lava shuts off, and none from those before it. Two in a row that end so are enough,
+/// and a save that such a life made is no other. But nobody goes back to before a wish for it, and a death may come from other dice.
+#[test]
+fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
+    let stood = |goals: &[Goal], turn, wishes| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.place = Place::new(Branch::Doom, 8);
+        s.hero.wishes = wishes;
+        s.reached.extend(goals.iter().copied());
+        // Whoever holds it goes on no trip.
+        let vlads = item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed);
+        s.pack.items.push(vlads);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |game, s: &State| Point {
+        game: GameId(game),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
+    let race = race(&NO_WISHSCUM);
+    let begins = |end: End, wishes| {
+        let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(there.clone(), 1, 1))]),
+            points: BTreeMap::from([(PointId(1), point(1, &before)), (PointId(2), point(1, &there))]),
+        };
+        let mut from = vec![2];
+        for n in 2..=5 {
+            let mut line = game(there.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(from[from.len() - 1]),
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(30);
+            line.ended = Some(run.now);
+            line.end = Some(end.clone());
+            run.games.insert(GameId(n), line);
+            if n == 2 {
+                run.points.insert(PointId(3), point(2, &stood(&FAR, 9100, wishes)));
+            }
+            from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
+        }
+        from
+    };
+    let shut = || End::Restore("shut in for good".to_owned());
+    let back = begins(shut(), 0);
+    assert_eq!(back[3..], [1, 1], "{back:?}");
+    assert!(!back[..3].contains(&1), "{back:?}");
+    assert!(!begins(shut(), 1).contains(&1));
+    assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+}
+
+/// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
+/// not a second one, nor one further down.
+#[test]
+fn a_climb_is_saved_once_it_is_calm() {
+    let secs = Duration::from_secs;
+    let at = |dl, turn, crowd: u8| {
+        let mut s = state((4, [true; 4], dl, 0, 100, false));
+        s.ruleset = &NO_WISHSCUM;
+        s.found.wished = true;
+        s.hero.turn = turn;
+        s.hero.at = Square::new(20, 5);
+        s.course = Course::begun(&s, secs(1), 0);
+        s.view.monsters = (0..crowd)
+            .map(|n| Monster {
+                species: Species::named("goblin"),
+                name: "goblin".to_owned(),
+                glyph: 'o',
+                at: Square::new(19 + n, 6),
+                mood: Mood::Hostile,
+                still: false,
+            })
+            .collect();
+        s
+    };
+    let go = |from: &State, dl, turn, crowd, now| {
+        let mut to = at(dl, turn, crowd);
+        to.course = from.course.clone();
+        let offer = nethack::race::watch::note(from, &mut to, secs(now));
+        (to, offer.is_some())
+    };
+    let below = at(12, 100, 0);
+    let (mobbed, saved) = go(&below, 11, 101, 3, 5);
+    assert!(!saved, "in a crowd");
+    let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
+    assert!(saved, "once it is calm");
+    assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
+/// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
+/// 65 of 66 lines of hers ended among the eels.
+#[test]
+fn a_hero_with_the_amulet_flies_over_medusas_sea() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= medusa-2 "));
+    let rows = drawn
+        .expect("her second level")
+        .lines()
+        .filter_map(|l| l.strip_prefix(':'));
+    let mut land = Vec::new();
+    for (y, row) in (1..).zip(rows) {
+        for (x, c) in (3..).zip(row.chars()) {
+            // What is hidden looks like the wall that it is in.
+            let code = match c {
+                '}' => 38,
+                '|' | 'S' => 1,
+                '-' => 2,
+                '+' => 15,
+                _ => 19,
+            };
+            // Nobody has seen its stairs.
+            if ![(7, 10), (71, 11)].contains(&(x, y)) {
+                land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+            }
+        }
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":62,"y":11,"dn":0,"dl":22,"dep":22}"#;
+    let row = view(5, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")));
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![row],
+    });
+    assert_eq!(s.dungeon.special("medusa"), Some(s.hero.place));
+    s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
+    let form = |s: &mut State, form, x| {
+        (s.hero.form, s.hero.at) = (Some(form), Square::new(x, 11));
+        climb::soars(s)
+    };
+    assert!(!form(&mut s, Form::Xorn, 62), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(form(&mut s, Form::Xorn, 62), "on the shore");
+    assert!(!form(&mut s, Form::Xorn, 71), "in her house");
+    assert!(!form(&mut s, Form::Xorn, 58), "in the water");
+    assert!(!form(&mut s, Form::Xorn, 10), "beside the stairs");
+    assert!(form(&mut s, Form::Vampire, 58), "on wings");
+    assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
+    assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
+    // What has wings and doesn't fly is in a wall, whatever its map says of the square.
+    let grounded = |s: &mut State, conditions| {
+        s.hero.at = Square::new(62, 11);
+        s.hero.conditions = conditions;
+        s.view.status = Some(Status::default());
+        let is = climb::entombed(s);
+        (s.view.status, s.hero.conditions) = (None, Conditions::default());
+        is
+    };
+    assert!(grounded(&mut s, Conditions::default()));
+    assert!(!grounded(&mut s, Conditions::FLYING) && !grounded(&mut s, Conditions::HELD));
+    // It turns back for nothing that fell off it on the shore.
+    s.hero.at = Square::new(58, 11);
+    s.found.shed = Some((s.hero.place, Square::new(62, 11), vec!["+2 helmet".to_owned()]));
+    assert!(!s.nears_shed());
+    s.hero.at = Square::new(61, 11);
+    assert!(s.nears_shed(), "beside it");
+    // Nor is it a bat there for some HP, which drops the rest into the water.
+    (s.hero.at, s.view.status) = (Square::new(58, 11), Some(Status::default()));
+    let wanes = |s: &mut State, hp| {
+        (s.hero.hp, s.hero.hp_max) = (hp, 100);
+        s.wanes()
+    };
+    assert!(wanes(&mut s, 40), "with nothing on");
+    s.pack.items.push(Item {
+        worn: Worn(4),
+        ..item(Kind::HELMET, 1, Bless::Uncursed)
+    });
+    assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
+}
+
+/// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
+/// way there for ten minutes.
+#[test]
+fn no_copy_walls_up_a_corridor_of_the_castle() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= castle "));
+    let rows = drawn.expect("the Castle").lines().filter_map(|l| l.strip_prefix(':'));
+    let shut = Square::new(43, 16);
+    let mut land = Vec::new();
+    for (y, row) in (3..).zip(rows) {
+        for (x, c) in (9..).zip(row.chars()) {
+            // What is hidden looks like the wall that it is in.
+            let code = match c {
+                '}' => 38,
+                '|' | 'S' => 1,
+                '-' => 2,
+                '.' => 19,
+                _ => continue,
+            };
+            // He sees the moat, the walls and the bank.
+            if x < 40 && Square::new(x, y) != shut {
+                land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+            }
+        }
+    }
+    let hero = r#"{"x":10,"y":11,"dn":0,"dl":27,"dep":27}"#;
+    let read = |s: &mut State, turn, land: &str| {
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![view(turn, &format!(r#""hero":{hero},"land":[{land}]"#))],
+        });
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    read(&mut s, 5, &land.join(","));
+    assert_eq!(s.dungeon.special("castle"), Some(s.hero.place));
+    let there = |s: &State| s.level().expect("the Castle").terrain(shut);
+    assert_eq!(there(&s), Terrain::Floor, "by the map");
+    let mut copy = s.clone();
+    let wall = Square::new(43, 17);
+    read(&mut copy, 6, &format!("[{},1],[{},2]", shut.cell(), wall.cell()));
+    assert_eq!(there(&copy), Terrain::Wall, "it saw one itself");
+    Arc::make_mut(&mut s.dungeon).hear(&copy.dungeon);
+    assert_eq!(there(&s), Terrain::Floor, "and he goes by the map");
+    let level = s.level().expect("the Castle");
+    assert_eq!(level.terrain(wall), Terrain::Wall, "a true one");
+
+    // A kick sent the wand out of its chest, and a Ranger took it up among other things and besieged its tower for 538 s.
+    let wand = |id, letter, kind: Option<Kind>| Item {
+        id,
+        letter: Some(letter),
+        kind: kind.unwrap_or(Kind::unknown(Class::Wand)),
+        ..item(Kind::WAN_SLEEP, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        wand(11, 'k', None),
+        wand(82, 'm', None),
+        wand(141, 'B', None),
+        wand(150, 'C', Some(Kind::WAN_SLEEP)),
+    ];
+    s.found.bridge.brought = vec![11];
+    let next = |s: &State| s.unproven().map(|i| i.id);
+    assert_eq!(next(&s), None, "its chest may hold the wand yet");
+    s.found.bridge.robbed = true;
+    assert_eq!(next(&s), Some(141));
+    assert_eq!(s.past_saving(), None);
+    s.found.bridge.guessed.push(141);
+    assert_eq!(next(&s), Some(82));
+    s.found.bridge.guessed.push(82);
+    assert!(next(&s).is_none() && s.past_saving().is_some());
+}
+
+/// Taken while blind the Castle's wand is another thing by its number once the hero sees it, and has its letter still.
+#[test]
+fn the_castles_wand_is_known_again_by_its_letter() {
+    let unknown = Kind::unknown(Class::Wand);
+    let holds = |id, letter| {
+        let mut s = State::default();
+        s.pack.items.push(Item {
+            id,
+            letter: Some(letter),
+            ..item(unknown, 1, Bless::Uncursed)
+        });
+        s
+    };
+    let next = |before: &State, id, letter| {
+        let mut s = holds(id, letter);
+        s.found = before.found.clone();
+        s.keeps_wand(before);
+        s
+    };
+    let mut blind = holds(96, 'G');
+    blind.found.bridge.wand = Some(96);
+    blind.keeps_wand(&State::default());
+    let sees = next(&blind, 97, 'G');
+    assert_eq!(sees.granter().map(|i| i.id), Some(97));
+    let other = next(&blind, 98, 'H');
+    assert!(other.granter().is_none(), "another letter");
+    assert!(next(&other, 99, 'G').granter().is_none(), "one that came later");
+}
+
+/// A hero with the Amulet on a level of Gehennom, with Orcus' town on the thirteenth and so many cursed potions of gain level.
+fn below_the_town(level: u8, potions: u32) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, level);
+    s.found.town = Some(13);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    if potions > 0 {
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+    }
+    s
+}
+
+/// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
+#[test]
+fn the_last_potion_is_for_the_town_of_orcus() {
+    assert!(!climb::flees(&below_the_town(14, 1)), "below it");
+    assert!(climb::flees(&below_the_town(13, 1)), "in it, whoever is in sight");
+    assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
+    let mut s = below_the_town(20, 1);
+    assert!(climb::spares(&s), "where the Amulet was lifted");
+    s.course.fruitless = Some((s.hero.place, 3));
+    assert!(!climb::spares(&s), "where life after life comes to nothing");
+    s.hero.place.level = 19;
+    assert!(climb::spares(&s), "on another level");
+    assert!(!climb::spares(&below_the_town(20, 2)), "one of two");
+    let spares = |sets: &[(bool, u64)]| {
+        let mut s = below_the_town(20, 1);
+        for (lived, secs) in sets {
+            let took = Duration::from_secs(*secs);
+            s.course.fares(Fared { lived: *lived, took });
+        }
+        climb::spares(&s)
+    };
+    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
+    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
+    assert!(!spares(&[(false, 6)]), "after a long one");
+    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
+}
+
+/// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
+#[test]
+fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
+    let stuck = |level, potions, lives, sets| {
+        let mut s = below_the_town(level, potions);
+        s.course.fruitless = Some((s.hero.place, lives));
+        s.course.vain = sets;
+        climb::flees(&s)
+    };
+    assert!(stuck(17, 1, 3, 0), "after three lives");
+    assert!(!stuck(17, 1, 2, 3), "the last one stays after sets in vain");
+    assert!(stuck(17, 2, 0, 3), "and one of two goes");
+    assert!(!stuck(14, 1, 3, 0), "right below the town the last one stays");
+    assert!(stuck(14, 2, 3, 0), "and one of two goes there too");
+}
+
+/// A Ranger's last potion took him over the town, and he died above it with no save there, as somebody stood beside him.
+#[test]
+fn the_way_over_the_town_is_saved_at_once() {
+    let secs = Duration::from_secs;
+    let at = |level, turn| {
+        let mut s = below_the_town(level, 0);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.at = Square::new(20, 5);
+        s.course = Course::begun(&s, secs(1), 0);
+        s.view.monsters = vec![Monster {
+            species: Species::named("goblin"),
+            name: "goblin".to_owned(),
+            glyph: 'o',
+            at: Square::new(19, 6),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        s
+    };
+    let kept = |from, to| {
+        let (before, mut after) = (at(from, 100), at(to, 101));
+        after.course = before.course.clone();
+        nethack::race::watch::note(&before, &mut after, Duration::from_millis(1100)).is_some()
+    };
+    assert!(kept(13, 12), "over the town");
+    assert!(!kept(18, 17), "one level like another");
+}
+
+/// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
+#[test]
+fn a_climb_goes_on_from_where_it_had_its_potion() {
+    let up = |level, potions| below_the_town(level, potions).rank();
+    assert!(up(21, 1) > up(13, 0), "the potion before eight levels");
+    assert!(up(12, 0) > up(14, 1), "the town behind it before the potion");
+    // One that drank it as nothing else led on is not called back for it.
+    let mut drank = below_the_town(16, 0);
+    assert!(drank.rank() < up(17, 1));
+    drank.found.drunk = true;
+    assert!(drank.rank() >= up(17, 1));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
@@ -1454,6 +3245,351 @@ fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
     assert!(given_up(&[&scroll], &[&scroll]));
     assert!(!given_up(&[&scroll, &gain], &[]) && !given_up(&[], &[&gain]));
     assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
+}
+
+/// Copies went on that had lost up to seven scrolls of charging at once, and nothing told of it. One that read or washed them has lost none.
+#[test]
+fn a_hero_has_lost_the_scrolls_of_charging_that_neither_filled_a_wand_nor_turned_blank() {
+    let holds = |spe: i16, scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State::default();
+        s.reached.insert(Goal::Wand);
+        s.pack.items.push(Item {
+            spe,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        let all = scrolls.iter().map(|(kind, count, bless)| item(*kind, *count, *bless));
+        s.pack.items.extend(all);
+        s
+    };
+    let (fill, blank, plain) = (Kind::SCR_CHARGING, Kind::SCR_BLANK_PAPER, Bless::Uncursed);
+    let from = holds(3, &[(fill, 7, plain)]);
+    for (now, lost) in [
+        (holds(3, &[]), 7),
+        (holds(3, &[(fill, 7, Bless::Cursed)]), 7),
+        (holds(1, &[(fill, 5, plain)]), 2),
+        (holds(0, &[(fill, 7, plain)]), 0),
+        (holds(8, &[(fill, 6, plain)]), 0),
+        (holds(3, &[(blank, 7, plain)]), 0),
+    ] {
+        assert_eq!(now.forfeits(&from), lost, "{:?}", now.pack.items);
+    }
+}
+
+/// Copies read them in fights that others got out of, and fire and water took them.
+#[test]
+fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual() {
+    let holds = |wand: bool, invoked: bool, scrolls: u32| {
+        let mut s = State::default();
+        if wand {
+            s.reached.insert(Goal::Wand);
+        }
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+        }
+        s.pack.items.push(item(Kind::SCR_TELEPORTATION, scrolls, Bless::Cursed));
+        s
+    };
+    for (wand, invoked, lost) in [(true, false, 2), (false, false, 0), (true, true, 0)] {
+        let (from, now) = (holds(wand, invoked, 3), holds(wand, invoked, 1));
+        assert_eq!(now.leaps_lost(&from), lost);
+        assert_eq!(from.gear() - now.gear() > 300, lost > 0);
+        assert_eq!(from.leaps_lost(&now), 0);
+    }
+}
+
+/// A Monk burnt her last wand of teleportation in Gehennom with the ring of polymorph on, and stood on the Astral Plane without one for 40 minutes.
+#[test]
+fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
+    let (wand, leap, plain) = (Kind::WAN_TELEPORTATION, Kind::SCR_TELEPORTATION, Bless::Uncursed);
+    let holds = |place: Place, ring: bool, amulet: bool, means: &[(Kind, i16, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = place;
+        let rings = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        s.pack
+            .items
+            .extend(rings.iter().filter(|_| ring).map(|k| item(*k, 1, plain)));
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, plain));
+        }
+        let means = means.iter().map(|(k, spe, bless)| Item {
+            spe: *spe,
+            ..item(*k, 1, *bless)
+        });
+        s.pack.items.extend(means);
+        s
+    };
+    let (above, below) = (Place::new(Branch::Doom, 17), Place::new(Branch::Gehennom, 9));
+    let empty = [(wand, 0, plain)];
+    let two = [(wand, 0, plain), (leap, 0, plain)];
+    for (place, ring, amulet, means, saves, lost) in [
+        (above, false, true, &empty[..], true, 1000),
+        (below, true, true, &empty, true, 1000),
+        (below, false, true, &empty, false, 300),
+        (above, false, false, &empty, false, 0),
+        (above, false, true, &two, false, 1000),
+        (above, false, true, &[(leap, 0, plain)], true, 1000),
+        // Neither works.
+        (
+            above,
+            false,
+            true,
+            &[(wand, -1, plain), (leap, 0, Bless::Cursed)],
+            false,
+            0,
+        ),
+    ] {
+        let s = holds(place, ring, amulet, means);
+        assert_eq!(s.saves_blink(), saves, "{place:?} {ring} {means:?}");
+        assert_eq!(holds(place, ring, amulet, &[]).blinks_lost(&s), lost);
+        assert_eq!(holds(place, ring, amulet, &empty).blinks_lost(&s), 0);
+    }
+}
+
+/// A wet scroll of teleportation counted as a lost leap and as wet, and with burnt ones beside it a copy that came through for less than one that did not.
+#[test]
+fn a_lost_scroll_counts_once_on_a_way_and_never_undoes_coming_through() {
+    let holds = |amulet: bool, scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, 20);
+        s.reached.insert(Goal::Wand);
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        s.pack.items.extend(scrolls.iter().map(|(k, n, b)| item(*k, *n, *b)));
+        s
+    };
+    let (leap, fill, map) = (Kind::SCR_TELEPORTATION, Kind::SCR_CHARGING, Kind::SCR_MAGIC_MAPPING);
+    let (blank, plain) = (Kind::SCR_BLANK_PAPER, Bless::Uncursed);
+    let had = [(leap, 3, plain), (fill, 3, plain), (map, 6, plain)];
+    for (amulet, has, cost) in [
+        (false, vec![(blank, 3, plain), (fill, 3, plain), (map, 6, plain)], 180),
+        (false, vec![(leap, 3, plain), (map, 6, plain)], 180),
+        (false, vec![(leap, 3, plain), (fill, 3, plain), (blank, 6, plain)], 30),
+        (true, vec![(leap, 3, plain), (fill, 1, plain), (map, 6, plain)], 200),
+        (
+            true,
+            vec![(leap, 3, plain), (fill, 3, Bless::Cursed), (map, 6, plain)],
+            300,
+        ),
+    ] {
+        assert_eq!(
+            scout::paper(&holds(amulet, &had), &holds(amulet, &has)),
+            cost,
+            "{has:?}"
+        );
+    }
+    assert_eq!((scout::arrival(0, 180), scout::arrival(20, 360)), (120, 1));
+    // What else it paid tells as before.
+    assert_eq!(scout::arrival(480, 180), scout::arrival(480, 0));
+}
+
+/// Three sheets less were taken for read, and heroes with three went on as copies that had them all wet.
+#[test]
+fn a_scroll_that_is_gone_is_soaked_only_where_a_blank_one_came() {
+    let holds = |leaps: u32, other: u32, blank: u32| {
+        let mut s = State::default();
+        let all = [
+            (Kind::SCR_TELEPORTATION, leaps),
+            (Kind::SCR_MAGIC_MAPPING, other),
+            (Kind::SCR_BLANK_PAPER, blank),
+        ];
+        let has = all.into_iter().filter(|(_, n)| *n > 0);
+        s.pack.items.extend(has.map(|(kind, n)| item(kind, n, Bless::Uncursed)));
+        s
+    };
+    let from = holds(3, 2, 1);
+    for (now, wet) in [
+        (holds(0, 0, 6), 3),
+        (holds(2, 0, 1), 0),
+        (holds(3, 0, 3), 0),
+        (holds(1, 2, 2), 1),
+    ] {
+        assert_eq!(now.soaked(&from), wet, "{:?}", now.pack.items);
+    }
+}
+
+/// A maze passed for the Castle's level, and a hero went about towers that were not there.
+#[test]
+fn a_level_that_the_hero_came_to_in_its_middle_is_not_the_castle_s() {
+    for (x, may) in [(4, true), (10, true), (39, false), (40, false), (69, true), (76, true)] {
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{x},"y":10,"dn":0,"dl":25,"dep":25}}"#);
+        let land = format!("[0,19,{CELLS}]");
+        s.take(view(1, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+        let level = s.level().expect("the level it stands on");
+        assert_eq!(level.may_be_castle(), may, "column {x}");
+    }
+}
+
+/// Heroes laid down scrolls of charging for what their copies can make and read of any paper but what they read, and cursed paper is none.
+#[test]
+fn copies_make_what_shows_the_vibrating_square_of_any_sound_paper() {
+    let (fill, daze, gold) = (Kind::SCR_CHARGING, Kind::SCR_CONFUSE_MONSTER, Kind::SCR_GOLD_DETECTION);
+    let lays = |scrolls: &[(Kind, Bless)]| {
+        let mut s = State::default();
+        let all = ('a'..).zip(scrolls).map(|(l, (kind, bless))| Item {
+            letter: Some(l),
+            ..item(*kind, 1, *bless)
+        });
+        s.pack.items.extend(all);
+        s.lays_for_square()
+    };
+    let (sound, cursed) = (Bless::Uncursed, Bless::Cursed);
+    assert_eq!(lays(&[(daze, sound), (fill, sound)]), Some((1, vec!['b'])));
+    assert_eq!(lays(&[(daze, sound), (gold, sound)]), Some((0, vec![])));
+    // Both of one stack are never made.
+    assert_eq!(lays(&[(fill, sound)]), None);
+    let leap = Kind::SCR_TELEPORTATION;
+    assert_eq!(lays(&[(fill, sound), (leap, sound)]), Some((2, vec!['a', 'b'])));
+    assert_eq!(lays(&[(daze, sound), (fill, cursed)]), None);
+}
+
+#[test]
+fn a_relic_takes_one_scroll_that_frees_it() {
+    let mut s = State::default();
+    let [candles, bell, book] = nethack::legs::RELICS;
+    let relics = [(candles, Bless::Cursed), (bell, Bless::Uncursed), (book, Bless::Cursed)];
+    s.pack.items.extend(relics.map(|(kind, bless)| item(kind, 1, bless)));
+    s.pack.items.push(item(Kind::SCR_CHARGING, 5, Bless::Cursed));
+    assert_eq!(s.cursed_relics(), 2);
+}
+
+/// A hero that had read a map of each level Vlad's Tower may rise from went to none of them again, though one had left its stairs out.
+#[test]
+fn a_map_rules_a_level_out_till_none_of_them_had_what_it_looks_for() {
+    let mut s = State::default();
+    let place = Place::new(Branch::Doom, 9);
+    s.found.mapped.push(place);
+    let (here, next) = (s.dungeon.depth(place), s.dungeon.depth(Place::new(Branch::Doom, 10)));
+    let told = |s: &State, what| [s.ruled_out(what, here), s.ruled_out(what, next)];
+    assert_eq!(told(&s, "Vlad's Tower"), [true, false]);
+    s.found.missed.push("Vlad's Tower".to_owned());
+    assert_eq!(told(&s, "Vlad's Tower"), [false, false]);
+    assert_eq!(told(&s, "a portal"), [true, false]);
+}
+
+/// A scroll took a Knight from above the Sanctum to the Mines, and 79 of his lives began there.
+#[test]
+fn a_hero_in_the_mines_is_out_of_gehennom() {
+    let out = |branch: Branch, amulet: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 1);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max) = (12, 90, 90);
+        s.reached.extend([Goal::Bell, Goal::Valley]);
+        if amulet {
+            s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+        }
+        s.past_saving().is_some_and(|why| why.contains("thrown out"))
+    };
+    let mines = [out(Branch::Mines, false), out(Branch::Mines, true)];
+    assert_eq!((mines, out(Branch::Gehennom, false)), ([true, false], false));
+}
+
+/// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
+#[test]
+fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
+    let mail = Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::SILVER_DRAGON_SCALE_MAIL, 1, Bless::Uncursed)
+    };
+    let robbed = |ac: i32, left: Option<Item>, laid: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, 12);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max, s.hero.ac) = (12, 90, 90, ac);
+        s.pack.items = vec![mail.clone()];
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s.pack.items = vec![item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+        s.pack.items.extend(left);
+        if laid {
+            s.laid.push((s.spot(), mail.clone()));
+        }
+        s.past_saving().is_some_and(|why| why.contains("robbed of its armor"))
+    };
+    let rusty = Item {
+        eroded: 3,
+        spe: -3,
+        ..mail.clone()
+    };
+    assert!(robbed(3, None, false));
+    assert!(!robbed(3, None, true) && !robbed(3, Some(rusty), false));
+    assert!(!robbed(-10, None, false) && robbed(-9, None, false));
+}
+
+/// Lives that held the Amulet were ended for want of the ring, as the ritual had taken the Candelabrum from their packs.
+#[test]
+fn a_hero_past_vlad_is_not_sent_back_for_the_ring_of_its_other_bodies() {
+    let robbed = |goals: &[Goal], relics: &[Kind]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, 9);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max) = (14, 90, 90);
+        s.reached.extend([Goal::Bell, Goal::Wand, Goal::Valley]);
+        s.reached.extend(goals.iter().copied());
+        s.pack.items = vec![Item {
+            letter: Some('w'),
+            spe: 6,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        }];
+        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
+        s.pack.items.extend(relics);
+        let ring = item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed);
+        s.pack.items.push(ring);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s.pack.items.pop();
+        s.past_saving().is_some_and(|why| why.contains("robbed of the ring"))
+    };
+    let (bell, vlads) = (Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION);
+    assert!(robbed(&[], &[bell]));
+    assert!(!robbed(&[Goal::Candelabrum], &[bell, vlads]));
+    let last = [Goal::Candelabrum, Goal::Book, Goal::Invocation, Goal::Amulet];
+    assert!(!robbed(&last[..3], &[]) && !robbed(&last, &[Kind::AMULET_OF_YENDOR]));
+}
+
+/// The Castle's moat washed what heroes held to find the portals of the Planes by, and the ink that was left them went into other scrolls.
+#[test]
+fn a_hero_with_the_amulet_writes_for_the_planes_above_medusas_sea() {
+    let writes = |dl, held: &[(Kind, Bless)], dry| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, dl);
+        s.found.dry = dry;
+        let own = [
+            (Kind::AMULET_OF_YENDOR, Bless::Uncursed),
+            (Kind::MAGIC_MARKER, Bless::Uncursed),
+        ];
+        let all = own.iter().chain(held);
+        s.pack.items.extend(all.map(|(k, b)| item(*k, 1, *b)));
+        s.lights()
+    };
+    let (gold, daze) = (Kind::SCR_GOLD_DETECTION, Kind::SCR_CONFUSE_MONSTER);
+    assert_eq!(writes(25, &[], None), None, "the sea is before it");
+    assert_eq!(writes(20, &[], None), Some(gold));
+    assert_eq!(writes(20, &[], Some(8)), None, "too little ink");
+    assert_eq!(writes(20, &[(gold, Bless::Uncursed)], None), Some(daze));
+    assert_eq!(
+        writes(20, &[(gold, Bless::Cursed)], None),
+        None,
+        "nobody has to be confused for it"
+    );
 }
 
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
@@ -1556,6 +3692,83 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
         };
         let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
         assert_eq!(to == PointId(1), back, "with {left} left");
+    }
+}
+
+/// A hero who comes out of the Wizard's Tower with the Book and an empty wand seldom gets to the ritual. One with the Candelabrum and six charges has
+/// the Book again soon, but not one that is just as poor. With the square found too, nothing is left to walk to.
+#[test]
+fn a_hero_that_ran_dry_for_the_book_fetches_it_again() {
+    let stood = |level, charges, goals: &[Goal]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (90, 90, 14);
+        s.hero.turn = 20000 + i64::from(level);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached.extend([
+            Goal::Xl,
+            Goal::Bell,
+            Goal::Wand,
+            Goal::Castle,
+            Goal::Valley,
+            Goal::Candelabrum,
+        ]);
+        s.reached.extend(goals);
+        let (held, rite) = (
+            1 + goals.len().min(1),
+            [
+                Kind::BELL_OF_OPENING,
+                Kind::CANDELABRUM_OF_INVOCATION,
+                Kind::SPE_BOOK_OF_THE_DEAD,
+            ],
+        );
+        s.pack.items.extend(rite[..=held].iter().map(|k| Item {
+            spe: 3,
+            ..item(*k, 1, Bless::Uncursed)
+        }));
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let square = [Goal::Book, Goal::Square];
+    let cases = [
+        (6, 0, &square[..1], true),
+        (6, 1, &square[..1], true),
+        (3, 1, &square[..1], true),
+        (2, 0, &square[..1], false),
+        (0, 0, &square[..1], false),
+        (6, 2, &square[..1], false),
+        (6, 0, &square[..], false),
+    ];
+    for (had, left, goals, back) in cases {
+        let (before, after) = (stood(9, had, &[]), stood(12, left, goals));
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut lost = game(after.clone(), 1, 1);
+        lost.ended = Some(Duration::from_secs(20));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), lost)]),
+            points: BTreeMap::from([(PointId(1), point(&before)), (PointId(2), point(&after))]),
+        };
+        let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
+        assert_eq!(to == PointId(1), back, "from {had} charges to {left}, with {goals:?}");
     }
 }
 
@@ -1923,82 +4136,6 @@ proptest! {
     }
 }
 
-/// With a cursed sword in one hand and a cursed shield on the other a hero swings no pick-axe and opens no bag. A Barbarian swung hers at one boulder
-/// for four minutes, and her potions, her scrolls and what lifts a curse were in the bag.
-#[test]
-fn a_hero_with_both_hands_stuck_goes_back() {
-    let stuck = |sword: Bless, shield: Bless| {
-        let mut s = State::default();
-        s.hero.place = Place::new(Branch::Doom, 4);
-        (s.hero.hp, s.hero.hp_max) = (200, 200);
-        s.reached.insert(Goal::Gear);
-        s.hero.deeds.insert(Deed::Invoked);
-        let bag = Item {
-            contents: vec![item(Kind::SCR_REMOVE_CURSE, 5, Bless::Blessed)],
-            ..item(Kind::BAG_OF_HOLDING, 1, Bless::Blessed)
-        };
-        let pick = Item {
-            letter: Some('m'),
-            ..item(Kind::PICK_AXE, 1, Bless::Cursed)
-        };
-        let sword = Item {
-            worn: Worn::WIELDED,
-            ..item(Kind::SILVER_SABER, 1, sword)
-        };
-        let shield = Item {
-            worn: Worn(1),
-            ..item(Kind::SHIELD_OF_REFLECTION, 1, shield)
-        };
-        s.pack.items = vec![bag, pick, sword, shield];
-        let back = s.past_saving().is_some_and(|why| why.contains("hands"));
-        (s.pick().is_some(), back)
-    };
-    let (bound, free) = (Bless::Cursed, Bless::Blessed);
-    assert_eq!(stuck(free, bound), (true, false));
-    assert_eq!(stuck(bound, free), (false, false));
-    assert_eq!(stuck(bound, bound), (false, true));
-}
-
-/// A Rogue whose scrolls had turned blank in the water of his Quest looked for the way out of the Plane of Earth for three minutes.
-#[test]
-fn a_hero_whose_scrolls_are_blank_goes_back() {
-    let washed = |blank: u32, reads: u32, relics: &[Kind]| {
-        let mut s = State::default();
-        s.hero.place = Place::new(Branch::Quest, 5);
-        (s.hero.hp, s.hero.hp_max) = (200, 200);
-        s.reached.insert(Goal::Gear);
-        let candles = item(Kind::WAX_CANDLE, 7, Bless::Blessed);
-        let blank = item(Kind::SCR_BLANK_PAPER, blank, Bless::Uncursed);
-        let leaves = item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed);
-        let reads = (reads > 0).then(|| item(Kind::SCR_GOLD_DETECTION, reads, Bless::Uncursed));
-        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
-        s.pack.items = [candles, blank, leaves]
-            .into_iter()
-            .chain(reads)
-            .chain(relics)
-            .collect();
-        s.past_saving().is_some_and(|why| why.contains("blanked"))
-    };
-    assert!(washed(9, 0, &[]));
-    assert!(!washed(2, 0, &[]) && !washed(9, 3, &[]) && !washed(9, 0, &[Kind::AMULET_OF_YENDOR]));
-}
-
-/// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
-#[test]
-fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {
-    let mut s = State::default();
-    let candles = Item {
-        spe: 7,
-        ..item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed)
-    };
-    s.pack.items = vec![candles, item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
-    assert!(s.unready().is_none());
-    s.pack.items[1].bless = Bless::Cursed;
-    assert_eq!(s.unready().map(|w| w.kind), Some(Kind::SCR_REMOVE_CURSE));
-    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed));
-    assert!(s.unready().is_none());
-}
-
 /// Only words tell where a sword went. A Priest's was pulled to her feet by a whip, and she fought on above it with bare hands; a nymph
 /// who had a Rogue's fell to a ray, and he walked over it. Another's boots went the same way.
 #[test]
@@ -2088,14 +4225,18 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
     };
     let mut s = State::default();
     s.take(view(5, &format!(r#"{said},"inv":[{},{}]"#, named(1), bag(""))));
-    s.take(view(6, r#""less":[1]"#));
+    // Something else has its letter now, which would tell it from the others.
+    let dagger = Kind::DAGGER.0;
+    let other =
+        |n: u32| format!(r#"{{"n":{n}0,"let":"{n}","name":"a dagger","cls":")","kind":{dagger},"look":{dagger}}}"#);
+    s.take(view(6, &format!(r#""less":[1],"inv":[{}]"#, other(1))));
     // Both come back in one row, and the first is taken for what the thief had.
     s.take(view(7, &format!(r#""inv":[{},{}]"#, named(2), named(3))));
     assert_eq!(real(&s), [2]);
     s.take(view(8, &format!(r#""less":[2],"inv":[{}]"#, bag(&named(2)))));
     assert_eq!(real(&s), [3]);
     // One that comes back alone may be of plastic too: then the thief still has the real one.
-    s.take(view(9, r#""less":[3]"#));
+    s.take(view(9, &format!(r#""less":[3],"inv":[{}]"#, other(3))));
     s.take(view(10, &format!(r#""inv":[{}]"#, named(4))));
     assert_eq!(real(&s), [4]);
     s.take(view(
@@ -2103,6 +4244,18 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
         &format!(r#""less":[4],"inv":[{}]"#, bag(&[named(2), named(4)].join(","))),
     ));
     assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    // With its letter free the real one comes back under that, and what comes under another is of plastic.
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(view(5, &format!(r#"{said},"inv":[{}]"#, named(1))));
+    s.take(view(6, r#""less":[1]"#));
+    s.take(view(7, &format!(r#""inv":[{}]"#, named(2))));
+    assert!(real(&s).is_empty() && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+    let back = named(3).replace(r#""let":"3""#, r#""let":"1""#);
+    s.take(view(8, &format!(r#""inv":[{back}]"#)));
+    assert_eq!(real(&s), [1]);
 }
 
 /// Heroes carried gloves, shields and cloaks to the Castle beside bare hands, for nobody had told them what those were.
@@ -2145,6 +4298,27 @@ fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
     assert!(barred(&ANY));
 }
 
+/// Copies of a Priest made a blessed scroll of remove curse 1,781 times for his cursed Candelabrum, and might not read it for his one cursed leap.
+#[test]
+fn a_blessed_scroll_frees_a_relic_whatever_leap_it_spoils() {
+    let barred = |candelabrum: Bless| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items = vec![
+            Item {
+                letter: Some('a'),
+                ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
+            },
+            item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+            item(Kind::CANDELABRUM_OF_INVOCATION, 1, candelabrum),
+        ];
+        nethack::guard::refuse(&s, &Request::keys("ra")).is_some()
+    };
+    assert_eq!((barred(Bless::Uncursed), barred(Bless::Cursed)), (true, false));
+}
+
 /// The choice of the save reads the table, and a hero that had made a leap of its paper looked poorer to it than one that had not.
 #[test]
 fn a_leap_counts_for_more_than_the_paper_it_took() {
@@ -2161,6 +4335,403 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
     assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
+}
+
+/// A zap makes the cloak that keeps magic off out of a magic one, and next to never out of a plain one (`zap.c` `poly_obj`).
+#[test]
+fn a_magic_cloak_is_zapped_until_it_has_the_one_that_keeps_magic_off() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let mut zaps = |kind: Kind, bless: Bless| {
+        s.pack.items = vec![Item {
+            worn: Worn::ARMOR,
+            ..item(kind, 1, bless)
+        }];
+        s.coat().is_some()
+    };
+    assert!(zaps(Kind::CLOAK_OF_PROTECTION, Bless::Uncursed));
+    assert!(!zaps(Kind::CLOAK_OF_PROTECTION, Bless::Cursed), "it does not come off");
+    assert!(!zaps(Kind::OILSKIN_CLOAK, Bless::Uncursed));
+    assert!(!zaps(Kind::CLOAK_OF_MAGIC_RESISTANCE, Bless::Uncursed));
+}
+
+/// A sheet is worth a kill in many copies on the Quest and at the Castle while there is armor for it, and none is once it is in the Valley.
+#[test]
+fn a_hero_looks_for_as_many_sheets_as_its_armor_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    assert!(!s.wants_sheets(), "nothing to enchant");
+    s.pack.items = vec![
+        Item {
+            spe: 2,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        },
+        item(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed),
+    ];
+    assert!(s.wants_sheets());
+    s.pack.items[1].count = 3;
+    assert!(!s.wants_sheets(), "one for each point");
+    s.pack.items[1].count = 2;
+    s.reached.insert(Goal::Valley);
+    assert!(!s.wants_sheets());
+}
+
+/// The liches wear light armor down till it is gone, and nothing that is proof (`do_wear.c` `destroy_arm`).
+#[test]
+fn light_armor_that_can_be_worn_down_is_made_proof() {
+    let on = |kind: Kind, name: &str| Item {
+        name: name.to_owned(),
+        worn: Worn::ARMOR,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    s.hero.form = Some(Form::Lich);
+    let rusty = || on(Kind::HELMET, "a thoroughly rusty +3 helmet (being worn)");
+    s.pack.items = vec![
+        rusty(),
+        on(
+            Kind::GAUNTLETS_OF_POWER,
+            "a rustproof +0 pair of gauntlets of power (being worn)",
+        ),
+        on(Kind::SPEED_BOOTS, "a fireproof +2 pair of speed boots (being worn)"),
+        on(Kind::SHIELD_OF_REFLECTION, "a +0 shield of reflection (being worn)"),
+        // It falls off whole for the next xorn.
+        on(Kind::CLOAK_OF_PROTECTION, "a +0 cloak of protection (being worn)"),
+        // In the pack no spell takes it.
+        Item {
+            worn: Worn(0),
+            ..rusty()
+        },
+    ];
+    assert_eq!((s.frail(), s.tempers()), (2, true));
+    // Points come first: the pieces under +3 take five of six.
+    s.pack.items.push(item(Kind::SCR_ENCHANT_ARMOR, 6, Bless::Uncursed));
+    assert_eq!((s.low_pieces(), s.spare_scrolls()), (5, 1));
+    s.pack.items.pop();
+    // A scroll that confuses does nothing to a man in his own body.
+    s.hero.form = None;
+    assert!(!s.tempers());
+    s.hero.form = Some(Form::Lich);
+    // What he carries stops the spell whole.
+    s.pack.items.push(Item {
+        artifact: Some(Artifact::Quest),
+        name: "a credit card named the Platinum Yendorian Express Card".to_owned(),
+        ..item(Kind::CREDIT_CARD, 1, Bless::Uncursed)
+    });
+    assert_eq!((s.frail(), s.tempers()), (0, false));
+    // But not the rust that is there already, which the scroll takes off.
+    s.pack.items.push(Item {
+        eroded: 3,
+        ..on(
+            Kind::IRON_SHOES,
+            "a thoroughly rusty +3 pair of iron shoes (being worn)",
+        )
+    });
+    assert_eq!((s.frail(), s.tempers()), (1, true));
+}
+
+/// An Archeologist walked back into his Quest, became a worm there, and looked for his speed boots where he had set out.
+#[test]
+fn armor_that_falls_off_on_a_walk_lies_where_that_ends() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let (stood, came) = (Place::new(Branch::Doom, 12), Place::new(Branch::Quest, 1));
+    let (from, to) = (Square::new(52, 17), Square::new(30, 8));
+    s.view.status = Some(Status::default());
+    s.view.messages = vec![
+        "You activated a magic portal!".to_owned(),
+        "You turn into a purple worm!".to_owned(),
+    ];
+    (s.hero.place, s.hero.at) = (came, to);
+    let had = [(7, "+3 pair of speed boots".to_owned())];
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((came, to)));
+    assert!(s.sheds(&had, (stood, from), true));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((stood, from)));
+    s.view.messages.push("You materialize on a different level!".to_owned());
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.map(|(p, at, _)| (p, at)), Some((stood, from)));
+}
+
+/// On the altar of the Sanctum stands a devil as the level is made, and whoever teleports to a square that is taken lands anywhere.
+#[test]
+fn a_jump_into_the_temple_goes_beside_the_altar() {
+    let altar = Square::new(20, 9);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let taken = Square::new(21, 9);
+    s.view.monsters = vec![Monster {
+        species: Species::named("high cleric"),
+        name: "high priest of Moloch".to_owned(),
+        glyph: '@',
+        at: taken,
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    let to: Vec<Square> = (0..7).map(|n| nethack::legs::sanctum::landing(&s, altar, n)).collect();
+    assert!(to.iter().all(|q| q.beside(altar) && *q != taken), "{to:?}");
+    let mut each = to.clone();
+    each.dedup();
+    assert_eq!(each.len(), 7, "copies part by it");
+}
+
+/// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
+#[test]
+fn no_iron_strikes_a_pudding() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.at = Square::new(20, 8);
+    let there = Square::new(21, 8);
+    let foe = |name: &str| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'P',
+        at: there,
+        mood: Mood::Hostile,
+        still: false,
+    };
+    let held = |kind: Kind, bless: Bless| Item {
+        letter: Some('a'),
+        worn: Worn::WIELDED,
+        ..item(kind, 1, bless)
+    };
+    for (name, kind, bless, bares, leaves) in [
+        ("black pudding", Kind::PICK_AXE, Bless::Uncursed, true, true),
+        ("brown pudding", Kind::KATANA, Bless::Uncursed, true, true),
+        // It cannot lay that down.
+        ("black pudding", Kind::PICK_AXE, Bless::Cursed, false, true),
+        ("black pudding", Kind::SILVER_SABER, Bless::Uncursed, false, false),
+        ("black pudding", Kind::QUARTERSTAFF, Bless::Uncursed, false, false),
+        ("green slime", Kind::PICK_AXE, Bless::Uncursed, false, false),
+    ] {
+        s.view.monsters = vec![foe(name)];
+        s.pack.items = vec![held(kind, bless)];
+        assert_eq!(
+            (s.bares_hand(Dir::L), s.leaves_pudding(there)),
+            (bares, leaves),
+            "{name}"
+        );
+        assert!(!s.bares_hand(Dir::H));
+    }
+    // With a weapon that is not of iron it takes that. With its own hands alone it walks away, but not in a body that has claws.
+    s.view.monsters = vec![foe("black pudding")];
+    let saber = Item {
+        letter: Some('b'),
+        ..item(Kind::SILVER_SABER, 1, Bless::Uncursed)
+    };
+    s.hero.role = Role::Samurai;
+    s.pack.items = vec![held(Kind::KATANA, Bless::Uncursed), saber];
+    assert_eq!(s.weapon().map(|i| i.kind), Some(Kind::KATANA));
+    assert_eq!(s.weapon_now().map(|i| i.kind), Some(Kind::SILVER_SABER));
+    s.pack.items.clear();
+    assert!(s.leaves_pudding(there));
+    s.hero.form = Some(Form::Vampire);
+    assert!(!s.leaves_pudding(there));
+}
+
+/// A Valkyrie of 280 HP and AC -35 stood on one square for 176 s, a turn or two for each set of copies, among what took two HP a turn from her.
+#[test]
+fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 5);
+    s.hero.at = Square::new(20, 8);
+    let sword = Item {
+        letter: Some('a'),
+        worn: Worn::WIELDED,
+        artifact: Some(Artifact::Excalibur),
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let foe = |name: &str, x: u8| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'X',
+        at: Square::new(x, 8),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    for (who, x, hp, ac, armed, walks) in [
+        ("silver dragon", 21, 280, -35, true, true),
+        // Not down where so many turns of its blows are too much, nor with bare skin.
+        ("silver dragon", 21, 150, -35, true, false),
+        ("silver dragon", 21, 280, 5, true, false),
+        ("silver dragon", 25, 150, -35, true, true),
+        ("Orcus", 21, 280, -35, true, true),
+        ("Orcus", 21, 180, -35, true, false),
+        ("cockatrice", 21, 280, -35, true, true),
+        ("cockatrice", 21, 280, -35, false, false),
+        ("master mind flayer", 22, 280, -35, true, false),
+        ("master mind flayer", 24, 280, -35, true, true),
+        ("Asmodeus", 22, 280, -35, true, false),
+        ("black dragon", 27, 280, -35, true, false),
+    ] {
+        (s.hero.hp, s.hero.hp_max, s.hero.ac) = (hp, 289, ac);
+        s.pack.items = vec![amulet.clone()];
+        s.pack.items.extend(armed.then(|| sword.clone()));
+        s.view.monsters = vec![foe(who, x)];
+        assert_eq!(s.strolls(), walks, "{who} at {x}, {hp} HP, AC {ac}");
+    }
+    // With a potion that makes it whole it goes on further down, and drinks on the way.
+    s.view.monsters = vec![foe("silver dragon", 21)];
+    s.pack.items.push(sword);
+    s.hero.hp = 110;
+    assert!(!s.strolls());
+    s.pack.items.push(Item {
+        letter: Some('p'),
+        ..item(Kind::POT_FULL_HEALING, 1, Bless::Blessed)
+    });
+    assert!(s.strolls());
+    s.view.monsters.clear();
+    assert!(s.strolls());
+    // Medusa's gaze is death to it, but with its eyes covered.
+    let fold = item(Kind::BLINDFOLD, 1, Bless::Uncursed);
+    s.pack.items.push(Item {
+        letter: Some('f'),
+        ..fold
+    });
+    assert!(!s.faces_medusa() && s.fold() == Some('f'));
+    s.hero.conditions = Conditions::BLIND;
+    assert!(s.faces_medusa() && s.strolls());
+    s.pack.items.remove(0);
+    assert!(!s.strolls());
+}
+
+/// A Samurai with the Amulet had thirteen scrolls of teleportation cursed at one stroke, and never read the blessed scroll that frees them.
+#[test]
+fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let hops = |n: u32| item(Kind::SCR_TELEPORTATION, n, Bless::Cursed);
+    let free = |bless: Bless| Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, bless)
+    };
+    let on = |kind: Kind| Item {
+        worn: Worn::LEFT_RING,
+        ..item(kind, 1, Bless::Cursed)
+    };
+    let gain = item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed);
+    let gold = item(Kind::SCR_GOLD_DETECTION, 1, Bless::Cursed);
+    for (what, held, reads) in [
+        ("many", vec![hops(13), free(Bless::Blessed)], true),
+        ("one", vec![hops(1), free(Bless::Blessed)], false),
+        (
+            "a scroll that frees what is worn alone",
+            vec![hops(13), free(Bless::Uncursed)],
+            false,
+        ),
+        ("a ring", vec![on(Kind::RIN_FREE_ACTION), free(Bless::Blessed)], true),
+        (
+            "a ring that a curse does no harm",
+            vec![on(Kind::RIN_POLYMORPH_CONTROL), free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what lifts by its curse",
+            vec![hops(13), gain, free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what shows a portal by its curse",
+            vec![hops(13), gold, free(Bless::Blessed)],
+            false,
+        ),
+    ] {
+        s.pack.items = held;
+        assert_eq!(s.freer(), None, "{what}, with no Amulet");
+        s.pack.items.push(amulet.clone());
+        assert_eq!(s.freer(), reads.then_some('r'), "{what}");
+    }
+}
+
+/// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
+#[test]
+fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
+    let mut s = State::default();
+    s.hero.place = Place::new(Branch::Gehennom, 15);
+    s.view.status = Some(Status::default());
+    let on = |worn: Worn| Item {
+        letter: Some('p'),
+        worn,
+        ..item(Kind::RIN_CONFLICT, 1, Bless::Uncursed)
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    s.pack.items = vec![on(Worn::RIGHT_RING)];
+    assert_eq!(s.ends_conflict(), None, "without the Amulet");
+    s.pack.items.push(amulet);
+    assert_eq!(s.ends_conflict(), Some('p'));
+    s.hero.form = Some(Form::Worm);
+    assert_eq!(s.ends_conflict(), None, "no limbs");
+    s.hero.form = None;
+    // A cursed weapon holds the ring of its own hand.
+    let blade = Item {
+        worn: Worn::WIELDED,
+        name: "a cursed katana (weapon in right hand)".to_owned(),
+        ..item(Kind::KATANA, 1, Bless::Cursed)
+    };
+    s.pack.items.push(blade);
+    assert_eq!(s.ends_conflict(), None);
+    s.pack.items[0] = on(Worn::LEFT_RING);
+    assert_eq!(s.ends_conflict(), Some('p'));
+    s.pack.items[0].bless = Bless::Cursed;
+    assert_eq!(s.ends_conflict(), None);
+}
+
+/// A ring of silver falls off whoever becomes a vampire, and does not go on again (`artifact.c` `retouch_object`). It goes on a lich.
+#[test]
+fn a_vampire_says_nothing_with_a_ring_of_silver() {
+    let ring = |kind: Kind, look: &str| Item {
+        look: look.to_owned(),
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let (control, change) = (Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    for (look, form, chooses) in [
+        ("silver", Some(Form::Vampire), false),
+        ("silver", Some(Form::Lich), true),
+        ("silver", None, true),
+        ("jade", Some(Form::Vampire), true),
+    ] {
+        s.pack.items = vec![ring(control, look)];
+        s.hero.form = form;
+        assert_eq!((s.chooses(), s.has_say()), (chooses, true), "{look} {form:?}");
+    }
+    s.hero.form = Some(Form::Vampire);
+    s.pack.items = vec![ring(control, "jade"), ring(change, "silver")];
+    assert!(s.chooses() && !s.morphs());
+    s.hero.form = None;
+    assert!(s.morphs());
+    // So it is no vampire with either of them, and nobody eats his own kind for that.
+    assert_eq!(s.takes_for(Form::Vampire), Form::Flayer);
+    assert_eq!(s.takes_for(Form::Xorn), Form::Xorn);
+    s.hero.place = Place::new(Branch::Quest, 3);
+    assert_eq!(s.takes_for(Form::Vampire), Form::Lich);
+    s.pack.items = vec![ring(control, "jade"), ring(change, "ivory")];
+    assert_eq!(s.takes_for(Form::Vampire), Form::Vampire);
 }
 
 #[test]
@@ -2192,5 +4763,931 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
         assert_eq!(s.chooses(), chooses, "{weapon} in {held}, {ring:?} {bless:?}");
         s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
         assert!(s.chooses());
+    }
+}
+
+/// A drain under the 17th level takes back the teleport control that it gave a Wizard (`attrib.c` `adjabil`).
+#[test]
+fn a_drained_wizard_no_longer_says_where_a_leap_goes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(says(1, "You feel controlled!"));
+    assert!(s.has(Prop::TeleportControl));
+    s.take(says(2, "Goodbye level 17.  You feel uncontrolled!"));
+    assert!(!s.has(Prop::TeleportControl));
+}
+
+/// What the game has not told the kind of weighs what its look says, and keeps a pack out of a gap that goes over 600 by it.
+#[test]
+fn an_unknown_tool_or_piece_of_armor_weighs_what_it_looks_like() {
+    let seen = |class, look: &str| Item {
+        look: look.to_owned(),
+        ..item(Kind::unknown(class), 1, Bless::Uncursed)
+    };
+    let weighs = |class, look| seen(class, look).weight();
+    assert_eq!(weighs(Class::Tool, "harp"), 30);
+    assert_eq!(weighs(Class::Tool, "horn"), 18);
+    assert_eq!(weighs(Class::Tool, "bag"), 15);
+    assert_eq!(weighs(Class::Armor, "wooden shield"), 30);
+    // One of the four pairs weighs 30, and any look may be its own.
+    for look in ["old gloves", "padded gloves", "riding gloves", "fencing gloves"] {
+        assert_eq!(weighs(Class::Armor, look), 10, "{look}");
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.pack
+        .items
+        .push(item(Kind::named("plate mail").expect("a kind"), 1, Bless::Uncursed));
+    s.pack
+        .items
+        .push(item(Kind::named("leather armor").expect("a kind"), 1, Bless::Uncursed));
+    assert!(s.way(&[]).slim);
+    s.pack.items.push(seen(Class::Tool, "horn"));
+    assert!(!s.way(&[]).slim);
+}
+
+/// A hero sold his wands to a keeper who was not there: they lay on the floor behind him.
+#[test]
+fn a_hero_knows_a_shop_without_a_keeper_by_what_the_game_says() {
+    let says = |text: &str| {
+        let mut s = State::default();
+        s.view.messages = vec![text.to_owned()];
+        s.keeperless()
+    };
+    assert!(says("There appears to be no shopkeeper here to receive your payment."));
+    assert!(!says("You do not owe Asidonhopo anything."));
+}
+
+/// A Monk tried to go up 24 times where a monster had put him beside the stairs, as nothing told him that there are none.
+#[test]
+fn stairs_that_the_game_denies_are_struck_off() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let (at, real) = (Square::new(30, 10), Square::new(31, 10));
+    let mut s = State::default();
+    let ways = [at, real].map(|q| format!(r#"{{"i":{},"up":1}}"#, q.cell()));
+    let land = [at, real].map(|q| format!("[{},{FLOOR}]", q.cell()));
+    let seen = format!(
+        r#""whole":1,"hero":{hero},"land":[{}],"ways":[{}]"#,
+        land.join(","),
+        ways.join(",")
+    );
+    s.take(view(5, &seen));
+    let ups = |s: &State| s.level().map(|l| l.ups()).unwrap_or_default();
+    let here = (s.hero.place, at);
+    s.view.messages = vec!["You climb up the stairs.".to_owned()];
+    assert!(!s.finds_none(here) && ups(&s).len() == 2);
+    s.view.messages = vec!["You can't go up here.".to_owned()];
+    // It was put elsewhere since.
+    assert!(!s.finds_none((s.hero.place, real)) && ups(&s).len() == 2);
+    assert!(s.finds_none(here));
+    assert_eq!(ups(&s), [real]);
+}
+
+/// A Priest walked for 100 seconds among the dead of his third Quest level, up to forty steps from the stairs, with four scrolls of teleportation in
+/// his pack. He keeps those that his leaps to the ritual take, and four charges of the wand for the climb, but where no way leads on.
+#[test]
+fn a_hero_teleports_out_of_a_crowd_on_the_hard_levels_of_its_quest() {
+    let (wand, scroll) = (Kind::WAN_TELEPORTATION, Kind::SCR_TELEPORTATION);
+    for (level, role, foes, shut, means, control, keys) in [
+        (3, Role::Priest, 3, false, (wand, 5), false, Some("zp.")),
+        (3, Role::Priest, 3, false, (wand, 4), false, None),
+        (3, Role::Priest, 3, false, (wand, 1), true, Some("zp.")),
+        (3, Role::Priest, 0, false, (wand, 5), false, None),
+        (3, Role::Priest, 0, true, (wand, 1), false, Some("zp.")),
+        (3, Role::Priest, 3, false, (scroll, 4), false, Some("rp")),
+        (3, Role::Priest, 3, false, (scroll, 3), false, None),
+        (3, Role::Priest, 0, true, (scroll, 4), false, Some("rp")),
+        // Others are plain. Nobody teleports on the first, and on the last neither a Rogue nor a Samurai.
+        (4, Role::Priest, 3, false, (wand, 5), false, None),
+        (1, Role::Priest, 3, true, (wand, 5), false, None),
+        (6, Role::Priest, 0, true, (wand, 5), false, Some("zp.")),
+        (6, Role::Rogue, 0, true, (wand, 5), false, None),
+    ] {
+        let stairs = Square::new(40, 8);
+        let land: Vec<_> = (10..=40u8)
+            .filter(|x| !shut || *x != 30)
+            .map(|x| format!("[{},{FLOOR}]", Square::new(x, 8).cell()))
+            .collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let seen = format!(
+            r#""whole":1,"hero":{{"x":12,"y":8,"dn":3,"dl":{level},"dep":17}},"land":[{}],"ways":[{{"i":{},"up":{}}}]"#,
+            land.join(","),
+            stairs.cell(),
+            u8::from(level == 6)
+        );
+        s.hero.role = role;
+        s.take(view(5, &seen));
+        if role == Role::Rogue {
+            // A level gets its name once the rows of an answer are in.
+            s.read(Answer {
+                outcome: Outcome::Done,
+                view: View::default(),
+                rows: Vec::new(),
+            });
+        }
+        s.reached.extend([Goal::Xl, Goal::Wand]);
+        s.legs.quest.admitted = true;
+        if level == 6 {
+            s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+        }
+        s.view.monsters = (0..foes)
+            .map(|n| Monster {
+                species: Species::named("ghoul"),
+                name: "ghoul".to_owned(),
+                glyph: 'Z',
+                at: Square::new(13 + n, 8),
+                mood: Mood::Hostile,
+                still: false,
+            })
+            .collect();
+        let (kind, n) = means;
+        let count = if kind == scroll { n } else { 1 };
+        s.pack.items.push(Item {
+            letter: Some('p'),
+            spe: i16::try_from(n).expect("a few"),
+            ..item(kind, count, Bless::Uncursed)
+        });
+        if control {
+            s.hero.own.insert(Prop::TeleportControl);
+        }
+        let case = format!("level {level} {role:?} {foes} foes, shut {shut}, {kind:?} {n}, control {control}");
+        assert_eq!(s.blinks().as_deref(), keys, "{case}");
+    }
+}
+
+/// Till the ritual a cursed relic comes before a potion that wants a curse, and gets the only scroll there is.
+#[test]
+fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
+    for (bell, scrolls, spares) in [
+        (Bless::Cursed, 1, false),
+        (Bless::Cursed, 2, true),
+        (Bless::Uncursed, 1, true),
+        (Bless::Uncursed, 0, false),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, bell));
+        if scrolls > 0 {
+            s.pack
+                .items
+                .push(item(Kind::SCR_REMOVE_CURSE, scrolls, Bless::Uncursed));
+        }
+        assert_eq!(s.spares_cure(), spares, "{bell:?} {scrolls}");
+    }
+}
+
+/// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
+/// before it does anything else, and is saved elsewhere.
+#[test]
+fn an_arch_lich_in_a_wall_of_water_is_under_water() {
+    let at = Square::new(25, 13);
+    let lich_among = |walls: fn(Square) -> bool| {
+        let land: Vec<String> = (0..CELLS)
+            .map(|c| format!("[{c},{},1]", if walls(Square::of_cell(c)) { 48 } else { 19 }))
+            .collect();
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":12,"dep":38}}"#, at.x, at.y);
+        s.take(view(
+            1,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s.hero.form = Some(Form::Lich);
+        (s.hero.hp, s.hero.hp_max) = (110, 110);
+        s
+    };
+    let mut alone = lich_among(|q| q == Square::new(25, 13));
+    assert!(alone.submerged());
+    alone.hero.form = None;
+    assert!(!alone.submerged());
+    let mut maze = lich_among(|q| q.x == 25);
+    maze.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(maze.submerged());
+    // A xorn with the Amulet goes through on purpose.
+    maze.hero.form = Some(Form::Xorn);
+    assert!(!maze.submerged());
+}
+
+/// A harp or a flute that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
+#[test]
+fn an_instrument_that_only_sounds_is_known_for_a_plain_one() {
+    for (kind, name, magic, plain) in [
+        (
+            Kind::MAGIC_HARP,
+            "a harp",
+            "Your harp produces very attractive music.",
+            "Your harp produces a lilting melody.",
+        ),
+        (
+            Kind::MAGIC_FLUTE,
+            "a flute",
+            "The flute produces soft music.",
+            "The flute toots.",
+        ),
+        (
+            Kind::MAGIC_FLUTE,
+            "a flute",
+            "The flute produces soft music.",
+            "The flute trills.",
+        ),
+    ] {
+        let one = Item {
+            id: 7,
+            name: name.to_owned(),
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        let mut s = State::default();
+        s.pack.items.push(one);
+        s.take(says(1, magic));
+        assert!(s.found.toneless.is_empty(), "{magic}");
+        s.take(says(2, plain));
+        assert!(s.found.toneless.contains(&7), "{plain}");
+    }
+}
+
+/// What nobody named tells itself by the words of who fumbles, and comes off again.
+#[test]
+fn a_hero_that_stumbles_knows_its_gloves() {
+    let worn = |id, look: &str| {
+        let mut i = item(Kind::unknown(Class::Armor), 1, Bless::Uncursed);
+        (i.id, i.letter, i.look, i.worn) = (id, Some((b'a' + id as u8) as char), look.to_owned(), Worn(1));
+        i
+    };
+    let wears = |donned| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items = vec![worn(1, "snow boots"), worn(2, "riding gloves"), worn(3, "hard shoes")];
+        s.found.donned = Some(donned);
+        s
+    };
+    let kinds = |s: &State| s.pack.items.iter().map(|i| i.kind).collect::<Vec<_>>();
+    let unknown = Kind::unknown(Class::Armor);
+    for said in [
+        "You trip over your own feet.  You make a lot of noise!",
+        "You stumble.",
+        "You fumble and drop your pick-axe.",
+    ] {
+        let mut s = wears(2);
+        s.take(says(5, "You miss wildly and stumble forwards."));
+        assert!(s.hampered().is_none());
+        s.take(says(6, said));
+        assert_eq!(kinds(&s), [unknown, Kind::GAUNTLETS_OF_FUMBLING, unknown], "{said}");
+        assert_eq!(s.hampered(), Some('c'));
+        s.take(says(7, said));
+        assert_eq!(kinds(&s)[0], unknown, "while it has them on");
+    }
+    let mut s = wears(1);
+    s.take(says(6, "You flounder."));
+    assert_eq!(kinds(&s), [Kind::FUMBLE_BOOTS, unknown, unknown]);
+    // Whoever crosses ice slips in the same words.
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..wears(2)
+    };
+    let ice = Square::new(20, 5).cell();
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{{"x":5,"y":5,"dn":0,"dl":8,"dep":8}},"land":[[{ice},39,1]]"#),
+    ));
+    s.take(says(6, "You stumble."));
+    assert!(s.hampered().is_none());
+}
+
+/// A part of a level that is solid rock shows no floor to whoever stands in it.
+#[test]
+fn a_hero_looks_at_each_part_of_a_level_before_it_comes_to_one_again() {
+    let mut s = State {
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let hero = r#"{"x":10,"y":5,"dn":0,"dl":20,"dep":20}"#;
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[]"#)));
+    let parts = |s: &State| {
+        let combed = s.found.combed.as_ref().map_or(&[][..], |(_, mids)| mids);
+        past::unseen(s.level().expect("a level"), combed)
+    };
+    let all = parts(&s);
+    let mut looked = Vec::new();
+    for _ in 0..all.len() {
+        s.hero.at = parts(&s)[0];
+        looked.push(s.hero.at);
+        past::combs(&mut s);
+    }
+    assert_eq!(looked, all);
+    assert_eq!(parts(&s), all, "they all come round again");
+}
+
+/// A cursed pick-axe stuck to a Valkyrie's hand, her sword in the pack.
+#[test]
+fn a_hero_frees_its_hand_of_a_cursed_pick_by_a_scroll_that_it_can_spare() {
+    let thing = |id: u32, kind, count, bless| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        ..item(kind, count, bless)
+    };
+    let holds = |cures: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.role = Role::Valkyrie;
+        s.view.status = Some(Status::default());
+        let mut pick = thing(0, Kind::PICK_AXE, 1, Bless::Cursed);
+        pick.worn = Worn::WIELDED;
+        s.pack.items = vec![pick, thing(1, Kind::LONG_SWORD, 1, Bless::Uncursed)];
+        if cures > 0 {
+            s.pack
+                .items
+                .push(thing(2, Kind::SCR_REMOVE_CURSE, cures, Bless::Uncursed));
+        }
+        s
+    };
+    assert_eq!(holds(2).unclasps_pick(), Some('c'));
+    assert_eq!(holds(1).unclasps_pick(), None, "the ritual may ask for it");
+    let mut s = holds(1);
+    s.pack
+        .items
+        .push(thing(3, Kind::SCR_ENCHANT_WEAPON, 1, Bless::Uncursed));
+    assert_eq!(s.unclasps_pick(), Some('d'));
+    s.pack.items.remove(1);
+    assert_eq!(s.unclasps_pick(), None, "with nothing better to fight with");
+    let mut s = holds(2);
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!(s.unclasps_pick(), None, "it lets go of that by itself");
+}
+
+/// Copies of a fight came out of it well, with a shopkeeper after them, and the hero went on as one.
+#[test]
+fn a_copy_that_angers_a_shopkeeper_counts_for_less() {
+    let with = |mood| {
+        let mut s = State::default();
+        s.hero.at = Square::new(20, 5);
+        s.view.monsters.push(Monster {
+            species: Some(Species::SHOPKEEPER),
+            name: "shopkeeper".to_owned(),
+            glyph: '@',
+            at: Square::new(21, 5),
+            mood,
+            still: false,
+        });
+        s
+    };
+    let (calm, angry) = (with(Mood::Peaceful), with(Mood::Hostile));
+    assert!(angry.wronged(&calm) > 0);
+    assert_eq!((calm.wronged(&calm), angry.wronged(&angry)), (0, 0));
+}
+
+/// In a room full of webs the game asks before a step at each of them, caught in one or not.
+#[test]
+fn a_hero_in_a_web_pulls_at_no_other_trap() {
+    /// The mark of a web.
+    const WEB: i32 = 66;
+    let at = Square::new(30, 10);
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":1,"dep":1}"#;
+    let caught = |webs: &[Square]| {
+        let land = at.around().map(|(_, q)| q).chain([at]);
+        let land = land.map(|q| format!("[{},{}]", q.cell(), if webs.contains(&q) { WEB } else { 19 }));
+        let land: Vec<String> = land.collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    let aslant = |d: &Dir| d.diagonal();
+    let corners: Vec<Square> = at.around().filter(|(d, _)| d.diagonal()).map(|(_, q)| q).collect();
+    assert!(caught(&[]).pulls().as_ref().is_some_and(aslant), "out of a bear trap");
+    assert_eq!(caught(&corners).pulls(), None, "a bear trap among webs");
+    let mut webs = corners;
+    webs.push(at);
+    let way = caught(&webs).pulls();
+    assert!(way.is_some_and(|d| !d.diagonal()), "{way:?}");
+    webs.extend(at.around().map(|(_, q)| q));
+    assert_eq!(caught(&webs).pulls(), None);
+}
+
+/// A Knight in the Mines had nothing to dig with, and a mattock lay before him.
+#[test]
+fn a_hero_with_no_pick_axe_digs_with_a_mattock() {
+    let thing = |id: u32, kind, worn| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        worn,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let shield = Kind::named("small shield").expect("a kind");
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Knight;
+    s.pack.items = vec![
+        Item {
+            artifact: Some(Artifact::Excalibur),
+            ..thing(0, Kind::LONG_SWORD, Worn::WIELDED)
+        },
+        thing(1, shield, Worn(8)),
+    ];
+    assert!(s.wants_name("a dwarvish mattock"));
+    assert!(!s.two_handed() && s.pick().is_none());
+    // The shield comes off for it first.
+    s.pack.items.push(thing(2, Kind::DWARVISH_MATTOCK, Worn(0)));
+    assert!(s.two_handed() && s.pick().is_none() && !s.wants_name("a dwarvish mattock"));
+    s.pack.items[1].worn = Worn(0);
+    assert_eq!(s.pick(), Some('c'));
+    assert!(s.digs());
+    // In a fight it has its sword in hand again.
+    assert_eq!(s.weapon().map(|i| i.id), Some(0));
+    s.pack.items[2].bless = Bless::Cursed;
+    assert_eq!(s.pick(), None);
+    s.pack.items[2].bless = Bless::Uncursed;
+    s.pack.items.push(thing(3, Kind::PICK_AXE, Worn(0)));
+    assert!(
+        s.pick() == Some('d') && !s.two_handed(),
+        "with a pick-axe it wants none"
+    );
+}
+
+/// A Wizard in cursed gauntlets of fumbling wrote maps that lay at his feet unread.
+#[test]
+fn what_slips_from_a_hand_is_known_by_its_name() {
+    let said = "Oops!  The scroll of magic mapping slips out of your grasp!";
+    assert_eq!(ink::slipped(said), Some("scroll of magic mapping"));
+    assert_eq!(ink::slipped("The Rogue slips out of your grasp!"), None);
+}
+
+/// A Monk's own body in the rock of a lair became an arch-lich by his ring, which goes nowhere there.
+#[test]
+fn a_hero_in_the_rock_becomes_what_goes_through_it() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let hero = r#"{"x":47,"y":6,"dn":1,"dl":10,"dep":37}"#;
+    let floor = Square::new(50, 6);
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, floor.cell()),
+    ));
+    let on = |kind| Item {
+        worn: Worn::LEFT_RING,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![
+        on(Kind::RIN_POLYMORPH),
+        on(Kind::RIN_POLYMORPH_CONTROL),
+        item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed),
+    ];
+    s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+    let becomes = |s: &State| format!("{:?}", s.becomes().expect("an answer"));
+    assert!(s.walled() && becomes(&s).contains("xorn"), "{}", becomes(&s));
+    s.hero.form = Some(Form::Lich);
+    assert!(becomes(&s).contains("xorn"));
+    s.hero.at = floor;
+    assert!(!s.walled() && becomes(&s).contains("arch-lich"));
+}
+
+/// A Priest zapped his nemesis into a lich, who fled with the Bell, and each of 14 lives began from a save made after that.
+#[test]
+fn a_line_goes_back_to_before_its_nemesis_became_another() {
+    let on = |turn, changed: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.role, s.hero.turn) = (Role::Priest, turn);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, 20);
+        s.hero.place = Place::new(Branch::Quest, 5);
+        s.legs.quest.admitted = true;
+        s.reached.insert(Goal::Wand);
+        if changed {
+            s.legs.holders.push(Holder {
+                relic: Kind::BELL_OF_OPENING,
+                species: Species::LICH,
+                at: s.spot(),
+                stolen: false,
+                dead: false,
+            });
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    assert!(!on(1, false).may_miss_bell() && on(1, true).may_miss_bell());
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let points = BTreeMap::from([
+        (PointId(1), point(on(100, false))),
+        (PointId(2), point(on(200, true))),
+        (PointId(3), point(on(300, true))),
+    ]);
+    let ends = |n: u32| {
+        let mut games = BTreeMap::from([(GameId(1), game(on(300, true), 1, 0))]);
+        for i in 0..n {
+            let mut line = game(on(400, true), 1, 2);
+            line.origin = Origin::Restored {
+                point: PointId(3 - i % 2),
+                after: None,
+            };
+            line.stage = Stage::Ended;
+            line.end = Some(End::Restore("the relic it hunts is lost".to_owned()));
+            games.insert(GameId(2 + i), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games,
+            points: points.clone(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
+    };
+    assert_ne!(ends(1), PointId(1));
+    assert_eq!(ends(2), PointId(1));
+}
+
+/// The potion that lifts a level counts for one, and a Valkyrie whose last one froze was sent back for it three times.
+#[test]
+fn no_line_goes_back_for_a_potion_that_it_lost() {
+    let on = |level, lifts: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.dungeon = {
+            let mut dungeon = Dungeon::new("r".into());
+            dungeon.deepest(Place::new(Branch::Gehennom, 20));
+            Arc::new(dungeon)
+        };
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if lifts > 0 {
+            s.pack.items.push(item(Kind::POT_GAIN_LEVEL, lifts, Bless::Cursed));
+        }
+        s
+    };
+    let line = on(19, 0);
+    assert!(ground::regrets(&on(19, 1), &line), "on the same level");
+    assert!(ground::regrets(&on(19, 0), &line));
+    let above = on(18, 0);
+    assert_eq!(ground::regrets(&above, &line), above.depth() >= line.depth());
+}
+
+/// A Barbarian laid his pick-axe down for the climb and took it up again 16 times on one level.
+#[test]
+fn no_pick_axe_is_taken_up_that_is_laid_down_again_at_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 7);
+    s.pack.items.push(Item {
+        worn: Worn::LEFT_RING,
+        ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+    });
+    s.pack.items.push(item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed));
+    let mail = Kind::named("plate mail").expect("a kind");
+    s.pack.items.push(item(mail, 1, Bless::Uncursed));
+    assert!(s.chooses() && s.too_heavy_with(0));
+    assert!(s.wants_name("a pick-axe"), "on its way down it digs");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!s.wants_name("a pick-axe"));
+    s.pack.items.retain(|i| i.kind != mail);
+    assert!(s.wants_name("a pick-axe"), "light enough with it");
+}
+
+/// A Ranger dug at one wall of the Wizard's Tower for 249 s with a mattock, and nothing kept in mind that the game had called it too hard.
+#[test]
+fn a_wall_too_hard_for_a_mattock_is_not_dug_at_again() {
+    for kind in [Kind::PICK_AXE, Kind::DWARVISH_MATTOCK] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ..State::default()
+        };
+        let (at, wall) = (Square::new(20, 10), Square::new(21, 10));
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":9,"dep":35}"#;
+        let land = format!("[{},{FLOOR}],[{},1]", at.cell(), wall.cell());
+        s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+        s.pack.items.push(Item {
+            letter: Some('a'),
+            ..item(kind, 1, Bless::Uncursed)
+        });
+        let hard = |s: &State| s.level().expect("a level").undiggable(wall);
+        assert!(!hard(&s));
+        s.does(&Request::keys(r"aal\e").json());
+        s.take(says(6, "You continue digging.  This wall is too hard to dig into."));
+        assert!(hard(&s), "{kind}");
+    }
+}
+
+/// Heroes drank themselves out of Orcus' town with him and his zombies beside them, who came along, and died on the level above.
+#[test]
+fn who_stands_beside_it_comes_along_and_is_stepped_away_from() {
+    let at = Square::new(20, 10);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let land: Vec<String> = (17..24)
+        .flat_map(|x| (8..13).map(move |y| format!("[{},{FLOOR}]", Square::new(x, y).cell())))
+        .collect();
+    let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    let beside = |name: &str, still| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: '&',
+        at: Square::new(21, 10),
+        mood: Mood::Hostile,
+        still,
+    };
+    assert!(!s.trailed());
+    for (name, still, comes) in [
+        ("Orcus", false, true),
+        ("Orcus", true, false),
+        ("cockatrice", false, false),
+    ] {
+        s.view.monsters = vec![beside(name, still)];
+        assert_eq!(s.trailed(), comes, "{name}, still {still}");
+    }
+    s.view.monsters = vec![beside("human zombie", false)];
+    let to: BTreeSet<Square> = (0..8).filter_map(|n| at.step(s.sidles(n)?, 1)).collect();
+    assert!(to.len() > 1 && to.iter().all(|q| q.x == 19), "{to:?}");
+}
+
+/// A Rogue and a Valkyrie went on as copies that had lost their speed boots on the Quest, at the price of any other piece of armor.
+#[test]
+fn speed_boots_that_are_gone_cost_a_copy_dear() {
+    let shod = |on: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Quest, 1);
+        if on {
+            let boots = item(Kind::SPEED_BOOTS, 1, Bless::Uncursed);
+            s.pack.items.push(Item {
+                worn: Worn(0x20),
+                ..boots
+            });
+        }
+        s
+    };
+    let (had, mut lost) = (shod(true), shod(false));
+    assert!(lost.barefoot(&had) && !had.barefoot(&had) && !lost.barefoot(&lost));
+    assert!(lost.wants_name("a pair of speed boots") && !had.wants_name("a pair of speed boots"));
+    // A worm's feet threw them off, and they lie there.
+    lost.found.shed = Some((lost.hero.place, lost.hero.at, vec!["+2 pair of speed boots".to_owned()]));
+    assert!(!lost.barefoot(&had));
+}
+
+/// A Caveman's dragon got away over five levels of the Quest, and each of 12 lives went on from a save with an empty wand. The last from before he met it
+/// held seven charges.
+#[test]
+fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
+    let role = Role::Caveman;
+    let on = |turn, met: bool, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.role, s.hero.turn) = (role, turn);
+        (s.hero.hp, s.hero.hp_max) = (80, 80);
+        // It grew and dressed on the hunt, and by that its later saves are the better ones.
+        (s.hero.ac, s.hero.xl) = if met { (-20, 24) } else { (10, 20) };
+        s.hero.place = Place::new(Branch::Quest, 5);
+        s.legs.quest.admitted = true;
+        s.reached.insert(Goal::Wand);
+        // With a leap in the pack it does not count as one that has run dry.
+        s.pack.items = vec![
+            Item {
+                spe: charges,
+                ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+            },
+            item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+        ];
+        if met {
+            s.sighted.push(Sighting {
+                species: role.info().nemesis,
+                turn,
+                at: s.spot(),
+                peaceful: false,
+            });
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    assert!(!on(1, false, 7).hunts_bell() && on(1, true, 0).hunts_bell());
+    // One who fell roams no more, and the Bell lies where he did.
+    let mut slain = on(1, true, 0);
+    slain.kills.push(Kill {
+        species: role.info().nemesis,
+        turn: 1,
+        at: slain.spot(),
+    });
+    assert!(!slain.hunts_bell() && slain.may_miss_bell());
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let from = |before: i16, n: u32, end: End| {
+        let points = BTreeMap::from([
+            (PointId(1), point(on(100, false, before))),
+            (PointId(2), point(on(200, true, 1))),
+            (PointId(3), point(on(300, true, 1))),
+            // Each life leaves one that nobody has begun from.
+            (PointId(4), point(on(400, true, 1))),
+        ]);
+        let mut games = BTreeMap::from([(GameId(1), game(on(300, true, 1), 1, 0))]);
+        for i in 0..n {
+            let mut line = game(on(400, true, 1), 1, 2);
+            line.origin = Origin::Restored {
+                point: PointId(3 - i % 2),
+                after: None,
+            };
+            line.stage = Stage::Ended;
+            line.end = Some(end.clone());
+            games.insert(GameId(2 + i), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games,
+            points,
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
+    };
+    let lost = || End::Restore("the relic it hunts is lost".to_owned());
+    let died = || End::Died("killed by a dragon".to_owned());
+    assert_ne!(from(7, 2, died()), PointId(1));
+    assert_eq!(from(7, 4, died()), PointId(1));
+    assert_eq!(from(7, 2, lost()), PointId(1));
+    assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
+}
+
+/// The Book is a book to the game, and no copy that the Wizard had robbed of it counted as worse for that.
+#[test]
+fn a_copy_that_lost_the_book_has_come_to_harm() {
+    let mut before = State::default();
+    before.pack.items = vec![item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    let mut after = before.clone();
+    assert_eq!(harms_between(&before, &after), []);
+    after.pack.items.clear();
+    let lost = Harm::Lost(Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(harms_between(&before, &after), [lost]);
+    // Once it was read it is only heavy.
+    after.hero.deeds.insert(Deed::Invoked);
+    assert_eq!(harms_between(&before, &after), []);
+}
+
+/// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
+#[test]
+fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {
+    let mut s = State::default();
+    let candles = Item {
+        spe: 7,
+        ..item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![candles, item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    assert!(s.unready().is_none());
+    s.pack.items[1].bless = Bless::Cursed;
+    assert_eq!(s.unready().map(|w| w.kind), Some(Kind::SCR_REMOVE_CURSE));
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed));
+    assert!(s.unready().is_none());
+}
+
+/// A cursed scroll of remove curse says what a sound one does, and then that it is gone. A hero took all it had for free of its curses then.
+#[test]
+fn a_cursed_scroll_lifts_no_curse() {
+    for (said, freed) in [
+        (r#"[9,"You feel like someone is helping you."]"#, true),
+        (
+            r#"[9,"You feel like someone is helping you."],[9,"The scroll disintegrates."]"#,
+            false,
+        ),
+    ] {
+        let mut s = State::default();
+        let scroll = Item {
+            letter: Some('a'),
+            ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
+        };
+        let ring = Item {
+            id: 2,
+            ..item(Kind::RIN_CONFLICT, 1, Bless::Cursed)
+        };
+        s.pack.items = vec![scroll, ring];
+        s.does(&Request::keys("ra").json());
+        s.take(view(9, &format!(r#""said":[{said}]"#)));
+        let sound = s.pack.items.iter().all(|i| !i.cursed());
+        assert_eq!(sound, freed);
+    }
+}
+
+/// A Rogue whose scrolls had turned blank in the water of his Quest looked for the way out of the Plane of Earth for three minutes.
+#[test]
+fn a_hero_whose_scrolls_are_blank_goes_back() {
+    let washed = |blank: u32, reads: u32, relics: &[Kind]| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Quest, 5);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        let candles = item(Kind::WAX_CANDLE, 7, Bless::Blessed);
+        let blank = item(Kind::SCR_BLANK_PAPER, blank, Bless::Uncursed);
+        let leaves = item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed);
+        let reads = (reads > 0).then(|| item(Kind::SCR_GOLD_DETECTION, reads, Bless::Uncursed));
+        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
+        s.pack.items = [candles, blank, leaves]
+            .into_iter()
+            .chain(reads)
+            .chain(relics)
+            .collect();
+        s.past_saving().is_some_and(|why| why.contains("blanked"))
+    };
+    assert!(washed(9, 0, &[]));
+    assert!(!washed(2, 0, &[]) && !washed(9, 3, &[]) && !washed(9, 0, &[Kind::AMULET_OF_YENDOR]));
+}
+
+/// With a cursed sword in one hand and a cursed shield on the other a hero swings no pick-axe and opens no bag. A Barbarian swung hers at one boulder
+/// for four minutes, and her potions, her scrolls and what lifts a curse were in the bag.
+#[test]
+fn a_hero_with_both_hands_stuck_goes_back() {
+    let stuck = |sword: Bless, shield: Bless| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Doom, 4);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        s.hero.deeds.insert(Deed::Invoked);
+        let bag = Item {
+            contents: vec![item(Kind::SCR_REMOVE_CURSE, 5, Bless::Blessed)],
+            ..item(Kind::BAG_OF_HOLDING, 1, Bless::Blessed)
+        };
+        let pick = Item {
+            letter: Some('m'),
+            ..item(Kind::PICK_AXE, 1, Bless::Cursed)
+        };
+        let sword = Item {
+            worn: Worn::WIELDED,
+            ..item(Kind::SILVER_SABER, 1, sword)
+        };
+        let shield = Item {
+            worn: Worn(1),
+            ..item(Kind::SHIELD_OF_REFLECTION, 1, shield)
+        };
+        s.pack.items = vec![bag, pick, sword, shield];
+        let back = s.past_saving().is_some_and(|why| why.contains("hands"));
+        (s.pick().is_some(), back)
+    };
+    let (bound, free) = (Bless::Cursed, Bless::Blessed);
+    assert_eq!(stuck(free, bound), (true, false));
+    assert_eq!(stuck(bound, free), (false, false));
+    assert_eq!(stuck(bound, bound), (false, true));
+}
+
+/// A run crosses no portal, or it would have ended on another plane. Of a way that bends nobody knows what it crossed.
+#[test]
+fn the_squares_that_a_run_crossed_hold_no_portal() {
+    let from = Square::new(20, 10);
+    let on = |to: (u8, u8)| crossed(from, Square::new(to.0, to.1));
+    assert_eq!(on((23, 10)), [Square::new(21, 10), Square::new(22, 10)]);
+    assert_eq!(on((17, 7)), [Square::new(19, 9), Square::new(18, 8)]);
+    assert_eq!(on((20, 12)), [Square::new(20, 11)]);
+    for none in [(20, 10), (21, 11), (23, 11), (33, 10)] {
+        assert_eq!(on(none), []);
     }
 }

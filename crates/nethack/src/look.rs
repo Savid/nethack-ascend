@@ -13,6 +13,7 @@ use crate::fight::fight;
 use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::kit::Wish;
 use crate::legs::invoke::hop;
+use crate::legs::planes;
 use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
@@ -51,8 +52,14 @@ where
     if !found(&g.state) {
         map_told(g).await;
     }
-    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
-        return Ok(());
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy {
+        if trek::explore(g, &found).await? {
+            return Ok(());
+        }
+        // Nobody finds stairs by a walk that something lies on, and the bare map of what it saw shows them at no time.
+        if g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed {
+            past::bare(g).await?;
+        }
     }
     for _ in 0..SETS {
         if found(&g.state) {
@@ -170,7 +177,10 @@ pub async fn map_told(g: &mut Game) -> bool {
         mapped(g);
         return true;
     }
-    let told = finds && matches!(scribe::trace(g).await, Ok(true));
+    // It takes a sheet, a pen and some turns. With a foe beside it on Earth 60 or more of the 64 copies died in 222 sets of 279, a quarter of one hero's
+    // time there, and two came back with a map.
+    let beset = finds && g.state.in_branch(Branch::Planes) && g.state.pressed(1);
+    let told = finds && !beset && matches!(scribe::trace(g).await, Ok(true));
     if told {
         mapped(g);
     }
@@ -239,19 +249,33 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             obtain(g, Wish::plain(Kind::POT_CONFUSION)).await?;
         }
         // Hers is not spent for want of a copy: two lines read their last on the Plane of Air, and stood on Fire's.
-        let mut marks = None;
+        let (mut marks, mut died) = (None, false);
         for _ in 0..if g.copy { 0 } else { READINGS } {
             if g.machine().room("a scroll read") == 0 {
                 g.clock.sleep(SOON).await;
                 continue;
             }
-            let set = g.copies(READERS, "a scroll read", |_, c| {
+            let set = g.copies(READERS, "a scroll read", move |_, c| {
                 Box::pin(async move {
                     c.copy = true;
-                    find_traps(c).await
+                    let read = find_traps(c).await;
+                    // What a copy saw counts, whatever became of it: among foes each died as it cleared its head again.
+                    let saw = if c.state.ruleset.finds_gear {
+                        seen(&c.state, kind)
+                    } else {
+                        Vec::new()
+                    };
+                    match (saw, read) {
+                        (seen, read) if seen.is_empty() => read.map(|marks| (marks, false)),
+                        (seen, Ok(_) | Err(Halt::Over(_))) => Ok((seen, true)),
+                        (_, Err(halt)) => Err(halt),
+                    }
                 })
             });
-            let read = set.best(first);
+            let read = set.best(|t| {
+                died |= t.died();
+                first(t)
+            });
             marks = read.await.and_then(|t| t.out.ok());
             g.hear();
             if marks.is_some() {
@@ -259,7 +283,18 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             }
         }
         let marks = match marks {
-            Some(marks) => marks,
+            Some((marks, sure)) => {
+                // No trap but the portal lies on Earth, Air or Water (`earth.lua`, `air.lua`, `water.lua`).
+                if let ([mark], true, TrapKind::MagicPortal, true) =
+                    (&marks[..], sure, kind, g.state.in_branch(Branch::Planes))
+                {
+                    let place = g.state.hero.place;
+                    Arc::make_mut(&mut g.state.dungeon).portal(place, *mark);
+                }
+                marks
+            }
+            // The hero does not do what killed each of them: a Valkyrie read beside the Wizard and an Elvenking in 142 lives, and died of it in all.
+            None if died && g.state.ruleset.finds_gear => return Err(Stop::NoWay(what.to_owned()).into()),
             None => find_traps(g).await?,
         };
         if at(&g.state).is_none() {
@@ -278,6 +313,69 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
         }
     }
     at(&g.state).ok_or_else(|| Stop::NoWay(what.to_owned()).into())
+}
+
+impl State {
+    /// The scrolls of gold detection of its open pack that may be cursed: a name says so only once the hero has seen it, and any other counts as uncursed
+    /// till then. Some lay so, and the Wizard curses a few things of a pack and names none (`sit.c` `rndcurse`). By the bytes of 113 games on the Plane
+    /// of Earth nine heroes held one that was cursed, and none knew. Five of them had nothing to confuse themselves with and never read it, one of
+    /// those for 164 s on that plane.
+    fn doubtful(&self) -> Vec<char> {
+        let told = |i: &Item| i.cursed() || ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+        let gold = |i: &&Item| i.kind == Kind::SCR_GOLD_DETECTION && !told(i);
+        self.pack.items.iter().filter(gold).filter_map(|i| i.letter).collect()
+    }
+
+    /// Whether its copies are to read such a scroll for the portal of its plane, unconfused: on Earth and on Air, once on each. On Fire a cursed one
+    /// marks forty traps, and on Water each copy reads its own.
+    pub fn doubts_scroll(&self) -> bool {
+        let here = [planes::EARTH, planes::AIR].contains(&self.depth());
+        let tried = self.found.doubted == Some(self.hero.place);
+        here && !tried && self.ruleset.finds_gear && self.dazes() == 0 && !self.doubtful().is_empty()
+    }
+}
+
+/// Has copies read each scroll that may be cursed. One that is marks the portal, the one trap of its plane, and is known for cursed from then on.
+/// Says whether one did.
+pub async fn doubted(g: &mut Game) -> bool {
+    let place = g.state.hero.place;
+    g.state.found.doubted = Some(place);
+    let scrolls = g.state.doubtful();
+    let n = scrolls.len().max(READERS);
+    let gold = g.state.shown('$');
+    let set = g.copies(n, "a scroll read", move |i, c| {
+        let (scroll, gold) = (scrolls[i % scrolls.len()], gold.clone());
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("r{scroll}")).await?;
+            let mut marks = c.state.shown('$');
+            marks.retain(|m| !gold.contains(m));
+            match (greedy(&c.state), &marks[..]) {
+                (true, [mark]) => Ok((scroll, *mark)),
+                _ => Err(Stop::NoWay("a mark".to_owned()).into()),
+            }
+        })
+    });
+    let read = set.best(first).await.and_then(|t| t.out.ok());
+    if let Some((scroll, mark)) = read {
+        Arc::make_mut(&mut g.state.dungeon).portal(place, mark);
+        g.state.pack.learn(|i| {
+            if i.letter == Some(scroll) {
+                i.bless = Bless::Cursed;
+            }
+        });
+    }
+    tracing::info!(n, portal = ?read, text = %g.state.progress().summary, "a scroll that may be cursed");
+    read.is_some()
+}
+
+/// The trap of that kind on its level, or what a cursed scroll of gold detection marked there as one of some kind.
+fn seen(s: &State, kind: TrapKind) -> Vec<Square> {
+    if let Some(trap) = s.level().and_then(|l| l.trap_of(kind)) {
+        return vec![trap.at];
+    }
+    let marked = s.found.marked.iter().filter(|(at, _)| *at == s.hero.place);
+    marked.flat_map(|(_, all)| all.iter().copied()).collect()
 }
 
 /// Whether the hero holds what [`trap`] reads.
@@ -311,8 +409,18 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
             x > 0 && y > 0 && x != y && s.dist(up) > OFF
         })
     };
-    let may = move |l: &Level, s: &Square| MAY.holds(*s) && l.traps_may(*s) && clear(l.up(), s);
     let place = g.state.hero.place;
+    // Gold lies over what a cursed scroll of gold detection marked, and hides what ground that is.
+    let up = g.state.level().and_then(Level::up);
+    let marked = g.state.found.marked.iter().filter(|(at, _)| *at == place);
+    let marked = marked
+        .flat_map(|(_, marks)| marks)
+        .filter(|s| MAY.holds(**s) && clear(up, s));
+    let marked: Arc<[Square]> = marked.copied().collect();
+    let may = move |l: &Level, s: &Square| match &marked[..] {
+        [] => MAY.holds(*s) && l.traps_may(*s) && clear(l.up(), s),
+        marked => marked.contains(s),
+    };
     // What earlier copies stood on.
     let mut trodden = match g.state.found.trodden.take() {
         Some((at, trodden)) if at == place => trodden,
@@ -337,12 +445,12 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     let each = shares.len().max(1);
     shares = shares.into_iter().cycle().take(walkers).collect();
     // Rock is no wall to a xorn, and the copies' charges are not the hero's.
-    let digs = g.state.chooses() && g.state.shifter().is_some() && g.state.hero.form.is_none_or(Form::hands);
+    let digs = g.state.chooses() && g.state.alters() && g.state.hero.form.is_none_or(Form::hands);
     let stood = Arc::new(Mutex::new(Vec::new()));
     let told = stood.clone();
     let set = g.copies(shares.len(), "a walk over the level", move |i, c| {
         let mut left = shares[i].clone();
-        let told = told.clone();
+        let (told, may) = (told.clone(), may.clone());
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -423,6 +531,16 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
 /// How often copies go to look for a level. A set takes two seconds, and a look over one level after another half a minute each: two
 /// hunts for Vlad that went on to that after three sets took 133 and 145 s.
 pub const SEEKS: usize = 8;
+
+impl State {
+    /// Whether a level has not `what` it looks for, as a map of it was read: heroes went back up to levels that they had one of. Once none of the levels
+    /// had it a map proves nothing, as something may lie on what it did not show: a Samurai had read one of all five that Vlad's Tower may rise from, and
+    /// went to none of them again for 9,000 turns.
+    pub fn ruled_out(&self, what: &str, depth: i16) -> bool {
+        let missed = self.found.missed.iter().any(|m| m == what);
+        !missed && self.found.mapped.iter().any(|p| self.dungeon.depth(*p) == depth)
+    }
+}
 
 /// Jumps to the one of some levels, by their depths, that holds what is to be `found`, and goes to where it shows. A level is
 /// made as the hero first comes to it, so every copy gets another one there. The game lands as the copy that found it did, which
@@ -541,8 +659,7 @@ where
     let mut gone = g.state.found.vain.get(what).cloned().unwrap_or_default();
     while (sets >= SEEKS || finds) && !found(&g.state) && (finds || !g.past(began, WHILE)) {
         let here = g.state.depth();
-        // What is not on a map that was read is not there: heroes went back up to levels that they had one of.
-        let read = |s: &State, d: i16| s.found.mapped.iter().any(|p| s.dungeon.depth(*p) == d);
+        let read = |s: &State, d: i16| s.ruled_out(what, d);
         let left = depths(&g.state)
             .into_iter()
             .filter(|d| !gone.contains(d) && !read(&g.state, *d));
@@ -582,8 +699,11 @@ where
     if found(&g.state) {
         return Ok(());
     }
-    // Once all are looked over in vain they are looked over again.
+    // Once all are looked over in vain they are looked over again, and on foot.
     g.state.found.vain.remove(what);
+    if finds && !g.state.found.missed.iter().any(|m| m == what) {
+        g.state.found.missed.push(what.to_owned());
+    }
     Err(Stop::NoWay(what.to_owned()).into())
 }
 
@@ -834,11 +954,18 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
     // There no more is known than what is in sight, and the one trap is the portal: the mark is gone with the map. By the player's view
     // all copies of a race read their scrolls there and saw no portal.
     let fades = g.state.level().is_some_and(Level::fades);
-    if cursed || g.state.hero.cursed_turn.is_some() || fades {
+    if cursed || g.state.hero.cursed_turn.is_some() || fades || g.state.ruleset.finds_gear {
         g.keys(format!("{drink}r{scroll}")).await?;
+        let greedy = greedy(&g.state);
+        let (new, traps) = (g.state.shown('$').len(), g.state.shown('^').len());
+        tracing::info!(cursed, greedy, gold = gold.len(), new, traps, said = ?g.state.view.prompt, "read a scroll of gold detection");
         marks = if fades { g.state.shown('^') } else { Vec::new() };
         if marks.is_empty() {
             marks = g.state.shown('$');
+            if greedy && g.state.ruleset.finds_gear {
+                let new = marks.iter().copied().filter(|m| !gold.contains(m));
+                g.state.found.marked = Some((g.state.hero.place, new.collect()));
+            }
         }
         g.keys(format!(r"\e\e{clear}")).await?;
         if let ([at], true) = (&marks[..], fades) {
@@ -855,6 +982,19 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
         marks.extend(level.traps.iter().map(|t| t.at));
     }
     Ok(marks)
+}
+
+/// Whether the game says that a scroll of gold detection was cursed, and marked traps with gold (`detect.c` `display_trap_map`). One that shows gold
+/// itself says "very greedy, and sense gold".
+pub fn greedy(s: &State) -> bool {
+    told(s, "very greedy") && !told(s, "sense gold")
+}
+
+/// Whether the game says so, in a message or before the question for a place on the map that a scroll of detection ends with: copies heard no scroll
+/// of gold detection for what it was where gold lay on the level, and made one after another.
+pub fn told(s: &State, what: &str) -> bool {
+    let mut said = s.view.messages.iter().chain(&s.view.prompt);
+    said.any(|m| m.contains(what))
 }
 
 /// The letter of one in the open pack, or taken out of the bag.
@@ -908,7 +1048,7 @@ impl State {
 
     /// A square to search from, drawn by how likely a turn there is to find a hidden way: every wall may hide a door, the more so
     /// the more unseen ground lies behind it, and a corridor that ends goes on. A turn finds what is beside it 1 time in 7.
-    fn hides(&self, searched: &[u8], draw: &mut impl FnMut(usize) -> usize) -> Option<Square> {
+    pub(crate) fn hides(&self, searched: &[u8], draw: &mut impl FnMut(usize) -> usize) -> Option<Square> {
         const END: f64 = 6.0;
         let level = self.level()?;
         let ways = Reach::new(level, self.hero.at, &self.way(&[]));
@@ -925,9 +1065,11 @@ impl State {
                         let (dx, dy) = (x - i16::from(from.x), y - i16::from(from.y));
                         let behind = (1..=9i16).flat_map(|n| (-3..=3i16).map(move |w| (n, w)));
                         let blank = |(n, w): &(i16, i16)| unseen(x + dx * n + dy * w, y + dy * n + dx * w);
-                        // The map of a level that is the same in every game shows ground that no way leads to yet.
+                        // The map of a level that is the same in every game shows ground that no way leads to yet, stairs too. A
+                        // Wizard searched every wall about those of his third Quest level for 8,000 turns, but the one beside them.
                         let apart = Square::on_map(x + dx, y + dy);
-                        let apart = apart.is_some_and(|q| level.terrain(q) == Terrain::Floor && !open(q));
+                        let ground = |q| matches!(level.terrain(q), Terrain::Floor | Terrain::Stairs);
+                        let apart = apart.is_some_and(|q| ground(q) && !open(q));
                         if apart && self.ruleset.finds_gear {
                             1.0
                         } else if unseen(x + dx, y + dy) {

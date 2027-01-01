@@ -211,6 +211,14 @@ impl State {
                 let gone = |i: &&Item| inv.iter().all(|new| new.n != i.id);
                 lost.extend(self.pack.all().filter(gone).cloned());
             }
+            // The Amulet comes back under the letter that it had, unless something else has that by now.
+            for i in &mut lost {
+                let held = self.pack.items.iter().any(|p| p.letter == i.letter && p.id != i.id);
+                let taken = held || inv.iter().any(|t| t.letter == i.letter && !i.same(t));
+                if !self.ruleset.finds_gear || i.kind != Kind::AMULET_OF_YENDOR || taken {
+                    i.letter = None;
+                }
+            }
             for thing in &mut inv {
                 self.knows_again(thing, &mut lost);
             }
@@ -326,7 +334,11 @@ impl State {
         if let Some(old) = self.shown.again.get(&thing.n) {
             thing.n = *old;
         } else if self.pack.all().all(|i| i.id != thing.n) {
-            let is = |i: &&Item| i.same(thing) && i.count == thing.quan && i.artifact.is_some() == thing.art.is_some();
+            // A plastic one that a double of the Wizard left was taken for the Amulet, and carried up to stairs that led out of the dungeon with it.
+            let letter = |i: &Item| i.letter.is_none() || i.letter == thing.letter;
+            let is = |i: &&Item| {
+                i.same(thing) && i.count == thing.quan && i.artifact.is_some() == thing.art.is_some() && letter(i)
+            };
             // Some of a stack she put down, where the rest broke or was too heavy.
             let laid = |i: &Item| self.laid.iter().any(|(_, l)| l.id == i.id);
             let part = |i: &&Item| i.same(thing) && i.count > thing.quan && laid(i);
@@ -412,6 +424,9 @@ impl State {
         self.shown.depth = row.hero.as_ref().and_then(|h| h.dep).unwrap_or(self.shown.depth);
         let dungeon = Arc::make_mut(&mut self.dungeon);
         dungeon.comes(to, self.shown.depth, id);
+        if self.ruleset.finds_gear {
+            dungeon.walks(place);
+        }
         dungeon.shows(place, g, row.finds());
         if from.place != place {
             dungeon.came(from, to);

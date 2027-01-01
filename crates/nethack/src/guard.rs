@@ -14,7 +14,7 @@ use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
 use crate::legs::stock::asked;
-use crate::map::{Level, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push;
@@ -61,6 +61,7 @@ pub enum Refusal {
     DeathProof(Dir),
     EmptyWand(String),
     BreaksWand(String),
+    StrayWand,
     UncursesJumps,
     JumpsUncontrolled,
     RelicEarly(String),
@@ -142,7 +143,7 @@ pub fn refuse(s: &State, request: &Request) -> Option<Refusal> {
 /// Whether a copy that plays `request` fishes: tries for a wish, by a fountain, a throne, a smoky potion or the words of one, or
 /// comes `to` a level that its game has not made yet, where each copy finds another. No ruleset without
 /// [`wish_fishing`](crate::ruleset::Ruleset::wish_fishing) lets one, whatever leg it plays: [`Game::step`](crate::play::Game)
-/// asks this of all that a copy sends, before and after.
+/// asks this of all that a copy sends, before and after. From the ritual on copies may be the first on a level ([`leads`]).
 pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     #[derive(Deserialize)]
     struct Typed {
@@ -154,7 +155,7 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     if asked(s) {
         return true;
     }
-    let new = to != s.hero.place && s.dungeon.level(to).is_none();
+    let new = to != s.hero.place && s.dungeon.level(to).is_none() && !leads(s, to.branch);
     let typed = serde_json::from_str::<Typed>(request)
         .ok()
         .filter(|t| !t.keys.is_empty());
@@ -162,10 +163,11 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
-    let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    let castle = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    let grants = |l: char| castle(l) || s.pack.letter(l).is_some_and(|i| s.stray(i));
     // Its last wish comes 1 time in 121 and turns the wand to dust. As it pays out once, copies may zap for that one, and for no other: the
     // game alone zaps while it has a charge.
-    let lasts = |l: char| grants(l) && s.found.bridge.dry;
+    let lasts = |l: char| castle(l) && s.found.bridge.dry;
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
@@ -193,6 +195,12 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)
+}
+
+/// Whether copies may be the first on a level of that branch, and the game go on as the best of them: from the ritual on, in Gehennom and on the
+/// Planes. In the Dungeon, where shops and a magic lamp may be, the hero stays the first.
+pub fn leads(s: &State, to: Branch) -> bool {
+    s.ruleset.finds_gear && s.invoked() && matches!(to, Branch::Gehennom | Branch::Planes)
 }
 
 /// Whether a step that ended the game had taken the hero off its level first, where nothing it showed says so. To drop a copy for that
@@ -331,9 +339,10 @@ fn climbs(s: &State) -> Option<Refusal> {
 }
 
 /// Whether the hero is too hurt to land among what it has not seen. Down is also the way off a square that is killing it, but
-/// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost.
+/// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost. One that finds its gear has no potions to
+/// drink there first. Heroes stood on the stairs down from the Wizard's level with foes about them, and fought till they were dead.
 pub fn hurt_down(s: &State) -> bool {
-    let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
+    let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked() && !s.ruleset.finds_gear;
     // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
     let isle = s.level().is_some_and(|l| l.isles());
     // Nor has it in Gehennom while something strikes it that it may not see: a Knight stood there with a wand to dig with.
@@ -460,8 +469,11 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
     match i.kind {
         // The blast burns the open pack and the armor worn, whatever the hero resists.
         K::SCR_FIRE if !slimed => Some(Refusal::FireBurnsPack),
-        // Blessed, it reaches the whole open pack, and an uncursed scroll of teleportation leaves no level.
-        K::SCR_REMOVE_CURSE if i.bless == Bless::Blessed && !s.invoked() => {
+        // Blessed, it reaches the whole open pack, and an uncursed scroll of teleportation leaves no level. But there is no ritual with a cursed relic:
+        // for one such leap a Priest's copies made the scroll that freed his Candelabrum 1,781 times in five minutes, and none might read it.
+        K::SCR_REMOVE_CURSE
+            if i.bless == Bless::Blessed && !s.invoked() && !(s.ruleset.finds_gear && s.cursed_relics() > 0) =>
+        {
             let jumps = s.pack.items.iter().any(|p| p.is(K::SCR_TELEPORTATION, Bless::Cursed));
             jumps.then_some(Refusal::UncursesJumps)
         }
@@ -494,6 +506,7 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let last = |kind: K, keep: u32| s.pack.charges(kind) <= keep && !s.hero.below(20);
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
+        (K::WAN_WISHING, _) if s.ruleset.finds_gear && s.stray(i) => Some(Refusal::StrayWand),
         (K::WAN_WISHING, _) => None,
         // One that nobody has named is known by its chest: a Wizard was refused the zaps that wrest its last wish 864 times.
         _ if i.kind.is_unknown() && s.granter().is_some_and(|w| w.id == i.id) => None,
@@ -606,6 +619,8 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         {
             Some(Refusal::LiftOff(over))
         }
+        // But no foot kicks a door from the air, and no hand pushes a boulder.
+        _ if lifts && s.ruleset.finds_gear && shut_beside(s) => None,
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
         k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
@@ -613,6 +628,14 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),
         _ => None,
     }
+}
+
+/// Whether a locked door or a boulder is beside it.
+fn shut_beside(s: &State) -> bool {
+    let boulders = s.boulders();
+    let shut = |l: &Level, q: Square| l.terrain(q) == Terrain::Door(Door::Locked) || boulders.contains(&q);
+    s.level()
+        .is_some_and(|l| s.hero.at.around().any(|(d, q)| !d.diagonal() && shut(l, q)))
 }
 
 /// What the line leaves with and never sets down.
@@ -692,7 +715,10 @@ fn answers(s: &State, text: &str) -> Option<Refusal> {
     let prompt = s.view.prompt.as_deref().unwrap_or_default();
     if prompt.contains("To what level") {
         let level = text.trim_end().parse::<i16>().ok()?;
-        return (s.in_gehennom() && level > s.depth() && hurt_down(s)).then_some(Refusal::DownHurt);
+        // A leap past all the mazes to the vibrating square is worth more than its HP: 63 of a Rogue's 64 copies were asked where to, 39 times, and
+        // were kept from it.
+        let last = s.ruleset.finds_gear && s.pack.relics().book && !s.pack.relics().amulet;
+        return (s.in_gehennom() && level > s.depth() && !last && hurt_down(s)).then_some(Refusal::DownHurt);
     }
     if !text.starts_with('y') {
         return None;
@@ -763,6 +789,7 @@ impl fmt::Display for Refusal {
             RelicEarly(i) => write!(f, "{i} is used only on the vibrating square"),
             BagExplodes(i) => write!(f, "putting {i} in a bag of holding blows it up with everything in it"),
             Keeps(i) => write!(f, "the line keeps {i}"),
+            StrayWand => f.write_str("no wish comes of a wand of wishing that is not the Castle's"),
             HardFloor => f.write_str("this level's floor cannot be dug through: take its stairs"),
             ElberethInGehennom => f.write_str("Elbereth scares nothing in Gehennom"),
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),

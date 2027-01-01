@@ -9,15 +9,16 @@ use futures::{FutureExt, StreamExt};
 
 use crate::conduct::{Conduct, body};
 use crate::copies::Tried;
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
+use crate::legs::RELICS;
 use crate::legs::book::by_water;
 use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
-use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
+use crate::legs::stock::{self, Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
@@ -154,6 +155,23 @@ impl State {
         matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
     }
 
+    /// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
+    pub fn submerged(&self) -> bool {
+        let dry = !self.way(&[]).wet;
+        let deep = match self.underfoot() {
+            Terrain::Water | Terrain::Raised => dry && !self.hero.floats(),
+            // Nobody who stands about a wall of water is seen from in there (`vision.c` `vision_recalc`). A Tourist as an arch-lich stood in one two squares
+            // from the vibrating square for 361 s, with three foes that he had no name for beside him, and a Samurai with the Amulet for 165 s in a maze of
+            // them, three steps from the stairs up.
+            Terrain::WaterWall => {
+                let through = self.burrows() && (self.pack.relics().amulet || self.invoked());
+                self.in_gehennom() && !through && self.level().is_some_and(|l| dry || !l.watery())
+            }
+            _ => false,
+        };
+        self.ruleset.finds_gear && deep && self.breathless()
+    }
+
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
@@ -230,7 +248,8 @@ impl State {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
+            None if i.kind.digs() => !i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down(),
+            None => self.mattock().is_some_and(|m| m.id == i.id) && self.pack.armor(Slot::Shield).is_none(),
         }
     }
 
@@ -295,6 +314,16 @@ impl State {
         let level = self.level().into_iter();
         let all = level.flat_map(|l| l.stairs.iter().filter(move |w| l.leads_on(w)));
         all.filter(|w| w.up == up).copied().collect()
+    }
+
+    /// Takes in that there are no stairs where it just tried them, if the game says so. Says whether it does.
+    pub fn finds_none(&mut self, (place, at): (Place, Square)) -> bool {
+        let says = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+        let none = (self.hero.place, self.hero.at) == (place, at) && self.view.messages.iter().any(says);
+        if none {
+            Arc::make_mut(&mut self.dungeon).no_stairs(place, at);
+        }
+        none
     }
 
     pub(crate) fn drawn(&self, glyph: char) -> Vec<Square> {
@@ -403,7 +432,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         if caught
             && !pit
-            && let Some(dir) = aslant(&g.state)
+            && let Some(dir) = g.state.pulls()
         {
             g.keys(dir.key()).await?;
             continue;
@@ -659,6 +688,12 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let (mut cures, mut bodies) = (4, 3);
     for _ in 0..12 {
+        // To ask for nothing is to decline it (`zap.c` `makewish`). An Escape comes to a thing that nobody chose.
+        if g.state.declines() {
+            tracing::info!(id = ?g.state.zapped(), text = %g.state.progress().summary, "a wish it does not make: the wand is not the Castle's");
+            g.answer(stock::ASKS, r"nothing\r").await?;
+            continue;
+        }
         // A potion drunk for what it is may let a djinni out too.
         if asked(&g.state)
             && let Some(wish) = g.state.next_wish()
@@ -837,7 +872,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             Some(_) if g.state.disarmed().is_some_and(|q| g.state.monster_at(q).is_none()) && regain(g).await? => {}
             Some(dir) => {
                 // A pick dug with stays in the hand.
-                let free = g.state.pack.wielded().is_none_or(|w| w.kind.digs());
+                let free = g.state.pack.wielded().is_none_or(|w| w.kind.digs()) && !g.state.by_pudding();
                 if let Some(Chore::Wield(l)) = g.state.arms().filter(|_| free) {
                     g.keys(format!("w{l}")).await?;
                     continue;
@@ -1344,6 +1379,8 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             k if fasts == Some(k) => 3,
             Kind::RIN_SEE_INVISIBLE | Kind::RIN_LEVITATION if hunts => 2,
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
+            // Alone, without the one that says into what, it kills.
+            Kind::RIN_POLYMORPH => -1,
             _ => 0,
         };
         worn.retain(|i| !i.cursed());
@@ -1447,7 +1484,8 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
     }
     let cursed = |i: &Item| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed);
     // With no wish to have scrolls by, it walks.
-    if g.state.ruleset.finds_gear && !(g.state.pack.all().any(cursed) && g.state.steers()) {
+    let unled = g.state.found.unled == Some(g.state.hero.place);
+    if g.state.ruleset.finds_gear && (unled || !(g.state.pack.all().any(cursed) && g.state.steers())) {
         return walk_to(g, depth).await;
     }
     if g.state.in_gehennom() && !g.state.pack.all().any(cursed) {
@@ -1470,6 +1508,15 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
         free_hands(g).await?;
     }
     fit_down(g).await?;
+    // No copy goes first to a level that nobody has seen. What one did up to there left the game at the question of the level, which the next
+    // keys answered with nothing: heroes read 13 scrolls so in the Valley, one after another.
+    if g.state.ruleset.finds_gear {
+        let (from, had) = (g.state.hero.place, g.state.pack.sum(cursed));
+        let went = leap(g, depth).await;
+        let vain = g.state.hero.place == from && g.state.pack.sum(cursed) < had;
+        g.state.found.unled = vain.then_some(from);
+        return went;
+    }
     const LANDINGS: usize = 6;
     let calm = |t: &Tried<()>| -10 * t.state.foes_in(4).count() as i64;
     g.rehearse((LANDINGS, LANDINGS), "jump", 0, calm, move |_, c| {
@@ -1714,11 +1761,33 @@ pub async fn pick_up(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
         g.keys(",").await?;
     }
     if g.state.view.menu().is_empty() {
-        return Ok(());
+        return lift(g, names).await;
     }
-    // The list's own search marks what it finds, on every page, and unmarks what was marked.
-    let marks: String = names.iter().map(|n| format!(r":{n}\r")).collect();
-    g.keys(format!(r"{marks}\r")).await
+    // The list's own search marks what it finds, on every page, and unmarks what was marked. A request holds 256 keys: the ten names of what fell off
+    // a Priest that became a cockatrice were more, and the copies in which the Wizard turned to stone on her were given up for it.
+    const MOST: usize = 200;
+    let mut marks = String::new();
+    for n in names {
+        if marks.len() + n.len() > MOST && !marks.is_empty() {
+            g.keys(std::mem::take(&mut marks)).await?;
+        }
+        marks += &format!(r":{n}\r");
+    }
+    g.keys(format!(r"{marks}\r")).await?;
+    lift(g, names).await
+}
+
+/// Takes up a relic of the ritual whatever it weighs: the game asks where it is much. What else is too much is laid down after it.
+async fn lift(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
+    let looks = RELICS.map(|r| r.info().look);
+    if g.state.ruleset.finds_gear && names.iter().any(|n| looks.contains(n)) {
+        for _ in RELICS {
+            if !g.answer("Continue?", "y").await? {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The way to a square of bare floor beside the hero's own, and not beside `from`.
@@ -1728,10 +1797,18 @@ fn clear_of(s: &State, from: Square) -> Option<Dir> {
     s.hero.at.around().find(free).map(|(d, _)| d)
 }
 
-/// The way to pull out of a trap: each pull aslant loosens a bear trap, and one in five of the others.
-fn aslant(s: &State) -> Option<Dir> {
-    let free = |(d, q): &(Dir, Square)| d.diagonal() && s.monster_at(*q).is_none();
-    s.hero.at.around().find(free).map(|(d, _)| d)
+impl State {
+    /// The way to pull out of a trap: each pull aslant loosens a bear trap, and one in five of the others, but any does in a web (`trap.c` `trapmove`).
+    /// Not toward a trap that it knows: the game asks first whether to step in there, and no turn goes by. A Healer in a room full of webs pulled so at
+    /// one after another for 164 s.
+    pub fn pulls(&self) -> Option<Dir> {
+        let level = self.level().filter(|_| self.ruleset.finds_gear);
+        let trap = |q: Square| level.and_then(|l| l.trap(q));
+        let web = trap(self.hero.at).is_some_and(|t| t.kind == TrapKind::Web);
+        let free =
+            |(d, q): &(Dir, Square)| (web || d.diagonal()) && self.monster_at(*q).is_none() && trap(*q).is_none();
+        self.hero.at.around().find(free).map(|(d, _)| d)
+    }
 }
 
 /// Walks to a square, afloat where only that leads there. Water and walls shut in the stairs to Vlad's Tower on one level, and
@@ -1800,7 +1877,7 @@ pub async fn float_to(g: &mut Game, to: Square) -> Result<(), Halt> {
         off_portal(g).await?;
         // What a trap holds does not rise.
         for _ in 0..60 {
-            let Some(dir) = aslant(&g.state).filter(|_| g.state.hero.is(Conditions::TRAPPED)) else {
+            let Some(dir) = g.state.pulls().filter(|_| g.state.hero.is(Conditions::TRAPPED)) else {
                 break;
             };
             g.keys(dir.key()).await?;
@@ -1966,6 +2043,7 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     let from = g.state.hero.place;
     if up {
         lighten(g).await?;
+        Box::pin(shape::unload(g)).await?;
     }
     cross(g, at, "the stairs").await?;
     // Afloat, the hero goes up stairs but not down.
@@ -1997,10 +2075,7 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     }
     // Something else had passed for them. A Wizard's map had two stairs up side by side on Dlvl 36, and she went up the one and back to the other, where
     // there are none, 173 times.
-    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
-    if g.state.on_level(from) && g.state.hero.at == at && g.state.view.messages.iter().any(none) {
-        Arc::make_mut(&mut g.state.dungeon).no_stairs(from, at);
-    }
+    g.state.finds_none((from, at));
     if g.state.on_level(from) {
         Err(Stop::Stuck("the stairs".to_owned()).into())
     } else {

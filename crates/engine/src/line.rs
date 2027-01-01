@@ -20,12 +20,15 @@ const TRYING: Duration = Duration::from_secs(30);
 /// How often, in seconds, the rules look over the line, and over the points kept.
 const LOOK: u64 = 2;
 const EVICT: u64 = 10;
-/// How long a game may stand still, with no turn passing, before the record tells what it waits for, and before the line goes on
-/// without it.
+/// How long a game may stand still, with no turn told of, before the record tells what it waits for, and how long it may then wait for one
+/// thing before the line goes on without it.
 const STILL: Duration = Duration::from_secs(20);
 const STUCK: Duration = Duration::from_secs(60);
 /// The same while it comes up or copies of it answer.
 const PATIENT: Duration = Duration::from_secs(180);
+/// How many sets of copies it may make for one turn, however slow its computer is. Twelve before the Sanctum took from 30 s to 190 s, and
+/// seven games were given up before that. Of 334 none told of a turn after more than 140.
+const SETS: u64 = 150;
 /// How long after the run began the line still waits for a point, rather than begin another dungeon.
 const START: Duration = Duration::from_secs(180);
 
@@ -96,17 +99,26 @@ impl<R: Rules> Run<R> {
                 .doing
                 .landed()
                 .is_some_and(|at| now.saturating_duration_since(at) < STILL);
+            let sets = unit.doing.sets().saturating_sub(unit.sets);
             let (waits, limit) = match () {
                 () if starts => ("its VM".to_owned(), PATIENT),
-                () => (unit.doing.to_string(), if landed { PATIENT } else { STUCK }),
+                () => (
+                    format!("{}, {sets} sets since its last turn", unit.doing),
+                    if landed { PATIENT } else { STUCK },
+                ),
             };
+            // Each set it asks for is a new thing to wait for, up to a number of them.
+            let waited = unit
+                .doing
+                .forked()
+                .map_or(long, |at| long.min(now.saturating_duration_since(at)));
             let name = unit.name.clone();
             if unit.told.replace(since) != Some(since) {
                 tracing::error!(unit = name, waits, "a game stands still");
                 let row = json!({"call": unit.in_call, "why": "stood still", "waits": waits, "turn": unit.turn});
                 self.record(game, "stuck", &row);
             }
-            if long > limit {
+            if waited > limit || long > PATIENT && sets > SETS {
                 tracing::error!(
                     unit = name,
                     waits,

@@ -2,27 +2,28 @@
 //! drawbridge. It lets the bridge down by its tune, found as in Mastermind, or by a wand of opening, or breaks it with a wand of
 //! striking and wades the one square of moat it hung over. Then it goes through the throne room to the towers' halls.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use super::live::{LOWEST, linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, delve, flee, ink, jump, loot, shape, shots, trek};
+use super::{brawl, delve, flee, ink, jump, loot, shape, shots, tower, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Dir, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::stock;
 use crate::map::route::{Reach, Way, route};
-use crate::map::{Door, Level, Terrain};
+use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Item, State, Worn};
-use crate::text::Conditions;
+use crate::state::{Form, Item, Pack, State, Worn};
+use crate::text::{Conditions, Load};
 
 /// What it did about the drawbridge.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -43,6 +44,27 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
+    /// Its letter in the pack.
+    #[serde(default)]
+    pub letter: Option<char>,
+    /// What other wands lay with it, of which one may be the Castle's in its place.
+    #[serde(default)]
+    pub others: Vec<u32>,
+    /// The wands that it came to the level with.
+    #[serde(default)]
+    pub brought: Vec<u32>,
+    /// Those that came to it there otherwise, of which it has zapped each once.
+    #[serde(default)]
+    pub guessed: Vec<u32>,
+    /// Whether this copy has worked at its chest, which it found shut or full.
+    #[serde(skip)]
+    pub pried: bool,
+    /// Its chest was found open and empty, and nothing else in that tower holds the wand.
+    #[serde(default)]
+    pub robbed: bool,
+    /// It has gone back for that wand once, with one in its pack that was none.
+    #[serde(default)]
+    pub missed: bool,
     /// It has no charge left, so the one wish still in it is the last, which is wrested.
     #[serde(default)]
     pub dry: bool,
@@ -59,6 +81,8 @@ const SPAN: (i16, i16) = (5, 8);
 /// Where the hero plays its tune: beside the bridge, and out of the line of all that shoots and zaps through the gate. From straight
 /// before it a soldier's wand of striking broke the bridge in every third game.
 const BANK: (i16, i16) = (4, 7);
+/// Where it lays down what weighs on it: on the bank, off the way from the bridge to where it plays, and out of the reach of what swims.
+const CACHE: (i16, i16) = (0, 8);
 /// The turns it is at the Castle before it breaks the bridge after all.
 const PATIENCE: i64 = 6000;
 /// Spells it casts at the bridge before it gives that up: in an iron helmet and iron shoes most of a Wizard's fail.
@@ -75,6 +99,8 @@ const GOALS: [(i16, i16); 9] = [
     (52, 8),
     (55, 8),
 ];
+/// The doors from the throne room to the ways to the towers.
+const LOCKED: [(i16, i16); 2] = [(32, 4), (32, 12)];
 /// How many of them are towers.
 const TOWERS: usize = 4;
 
@@ -95,6 +121,11 @@ impl Bridge {
     fn grinds(&self) -> bool {
         self.tune.is_some() && !self.gone && self.quiet < QUIET
     }
+
+    /// Whether none of the towers has the chest, by what was seen: it broke, or somebody was wrong.
+    pub fn nowhere(&self) -> bool {
+        (0..TOWERS).all(|t| self.empty.contains(&t))
+    }
 }
 
 impl Castle {
@@ -102,6 +133,22 @@ impl Castle {
         let dx = if self.turned { SPAN.0 - x } else { x - SPAN.0 };
         let (x, y) = (i16::from(self.span.x) + dx, i16::from(self.span.y) + y - SPAN.1);
         Square::on_map(x, y).unwrap_or(self.span)
+    }
+
+    /// The part of the Castle that a square lies in, for the log.
+    fn part(self, q: Square) -> &'static str {
+        let dx = i16::from(q.x) - i16::from(self.span.x);
+        let x = SPAN.0 + if self.turned { -dx } else { dx };
+        let y = i16::from(q.y) - i16::from(self.span.y) + SPAN.1;
+        match (x, y) {
+            (..=4, 5..=11) => "bank",
+            (2..=6 | 56..=60, 1..=3 | 13..=15) => "tower",
+            (_, 3 | 13) => "corridor",
+            (5..=14, _) => "hall",
+            (15..=26, _) => "way",
+            (27..=38, _) => "throne",
+            _ => "beyond",
+        }
     }
 
     /// Whether a square is within its walls. The two towers by the bridge stand out past its gate, on the bank's side of that.
@@ -112,16 +159,58 @@ impl Castle {
         x >= 6 || x >= 1 && (matches!(y, 1..=4 | 12..=15))
     }
 
+    /// Whether a square lies on one of the two strips of floor between the moat and the edge of the level, which no way leads off.
+    fn cuts_off(self, q: Square) -> bool {
+        let dx = i16::from(q.x) - i16::from(self.span.x);
+        let x = SPAN.0 + if self.turned { -dx } else { dx };
+        let y = i16::from(q.y) - i16::from(self.span.y) + SPAN.1;
+        (9..=53).contains(&x) && matches!(y, 0 | 16)
+    }
+
     fn inward(self) -> Dir {
         if self.turned { Dir::H } else { Dir::L }
     }
 }
 
 impl State {
-    /// The wand of wishing, known by its name or by the chest it lay in.
+    /// The wand of wishing out of the Castle's chest, and no other.
     pub fn granter(&self) -> Option<&Item> {
-        let is = |i: &Item| i.kind == Kind::WAN_WISHING || self.found.bridge.wand == Some(i.id);
-        self.pack.find(is)
+        self.pack.find(|i| self.found.bridge.wand == Some(i.id))
+    }
+
+    /// Knows the Castle's wand again by its letter where that has another number from one call to the next. A Wizard had taken hers while blind, and it was
+    /// a new thing once she saw it: she stormed the tower for 230 s with it in her pack.
+    pub fn keeps_wand(&mut self, before: &State) {
+        let Some(id) = self.found.bridge.wand else { return };
+        let old = self.pack.items.iter().find(|i| i.id == id);
+        let may = |i: &&Item| i.kind.class() == Class::Wand && (i.kind == Kind::WAN_WISHING || i.kind.is_unknown());
+        let new = |i: &&Item| before.pack.items.iter().all(|b| b.id != i.id);
+        let same = |i: &&Item| i.letter.is_some() && i.letter == self.found.bridge.letter;
+        let now = old.or_else(|| self.pack.items.iter().find(|i| same(i) && may(i) && new(i)));
+        let now = now.map(|i| (i.id, i.letter));
+        // One that is gone is not whatever has its letter later.
+        self.found.bridge.letter = now.and_then(|n| n.1);
+        self.found.bridge.wand = now.map_or(Some(id), |n| Some(n.0));
+    }
+
+    /// Whether what it took for the Castle's wand is known to be another. A Barbarian zapped one of secret door detection empty for his wishes, and asked
+    /// for it 12,189 times more.
+    pub fn mistakes(&self) -> bool {
+        self.granter()
+            .is_some_and(|i| !i.kind.is_unknown() && i.kind != Kind::WAN_WISHING)
+    }
+
+    /// Whether a thing is a wand of wishing that is not the Castle's. One monster in some 15,000 leaves one in Gehennom as it dies (`mon.c`), and of the
+    /// copies of a stretch the one it fell to was played on: a Monk had two wishes of it. Nobody uses such a wand.
+    pub fn stray(&self, i: &Item) -> bool {
+        i.kind == Kind::WAN_WISHING && self.found.bridge.wand != Some(i.id)
+    }
+
+    /// Whether a wish it is asked for comes of a zap of any wand but the Castle's, which it may not have known for what it was.
+    pub fn declines(&self) -> bool {
+        self.ruleset.finds_gear
+            && stock::asked(self)
+            && self.zapped().is_some_and(|id| self.found.bridge.wand != Some(id))
     }
 
     fn castle(&self) -> Option<Castle> {
@@ -142,10 +231,32 @@ impl State {
         self.castle().is_some()
     }
 
+    /// The points of armor that it has on more than `from`, but where they weigh it down, less those that the best it holds for each part lost. Rust
+    /// takes most of what it loses before the Valley here, and nine in ten of the copies that were played cost none.
+    pub fn refits(&self, from: &State) -> i64 {
+        let clad = if self.hero.load <= from.hero.load {
+            self.clad() - from.clad()
+        } else {
+            0
+        };
+        clad.max(0) + (self.wardrobe() - from.wardrobe()).min(0)
+    }
+
+    /// Whether it climbed out of the moat on the wrong side. An arch-lich walks there under water, and three of 102 heroes stood there, one of them for
+    /// 320 seconds: the wand's towers are as far from everywhere on it.
+    pub fn behind_moat(&self) -> bool {
+        self.castle().is_some_and(|c| c.cuts_off(self.hero.at)) && !self.hero.floats() && !self.burrows()
+    }
+
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.
     pub fn sieges(&self) -> bool {
         let begun = |c| self.inside(c) || self.found.bridge.tune.is_some();
         self.granter().is_none() && self.castle().is_some_and(begun)
+    }
+
+    /// Whether it stands within the Castle's walls.
+    pub fn within_castle(&self) -> bool {
+        self.castle().is_some_and(|c| self.inside(c))
     }
 
     fn inside(&self, c: Castle) -> bool {
@@ -248,7 +359,15 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     if g.state.reached.contains(&Goal::Wand) {
         return Ok(false);
     }
+    if g.state.found.bridge.from.is_none() {
+        let wands = g.state.pack.items.iter().filter(|i| i.kind.class() == Class::Wand);
+        g.state.found.bridge.brought = wands.map(|i| i.id).collect();
+    }
     g.state.found.bridge.from.get_or_insert(castle.span.x);
+    // The last save on the bank is worth more, and has its paper dry.
+    if g.state.behind_moat() {
+        return Err(Stop::Fight.into());
+    }
     // Whoever is here and can open it begins: the bridge kills for the hero, while the mazes above killed one that went back to grow.
     if g.state.gate(castle) == Gate::Up && !g.state.opens() {
         return Ok(false);
@@ -259,6 +378,10 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     let here = g.state.been(g.state.hero.place).turns;
     if g.state.gate(castle) == Gate::Up && g.state.breaks() && here < PATIENCE {
         return Ok(false);
+    }
+    // One of the wands it does not know may be of speed monster, or hide it from the court.
+    if shape::veil(g).await? {
+        return Ok(true);
     }
     enter(g, castle).await.map(|()| true)
 }
@@ -363,6 +486,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     if g.state.in_branch(Branch::Ludios) {
         return take_portal(g).await;
     }
+    Box::pin(shape::mature(g, true)).await?;
     if leap(g, depth).await? {
         return Ok(());
     }
@@ -379,7 +503,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
         ink::purge(g).await?;
     }
     let from = g.state.hero.place;
-    let mut shut = 0;
+    let (mut shut, mut dressed) = (0, false);
     for _ in 0..60 {
         let door = castle.at((DOORS[shut % DOORS.len()], 8));
         if g.state.hero.place != from {
@@ -409,12 +533,24 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
                 };
             }
             Gate::Up => open(g, castle).await?,
-            _ => trek::fall(g, door).await?,
+            _ => {
+                // The first step onto a door that it does not know of takes it down.
+                if !dressed && g.state.inside(castle) && !g.state.pressed(2) {
+                    dressed = true;
+                    loot::reads_up(g).await?;
+                    loot::clothe(g).await?;
+                }
+                trek::fall(g, door).await?;
+            }
         }
         if g.state.hero.at == door {
-            // The dead of the Valley give it no time to take its armor off.
-            if g.state.chooses() {
-                shape::turn(g, Form::Xorn).await?;
+            // The dead of the Valley give it no time to put its armor on.
+            loot::clothe(g).await?;
+            if g.state.hero.place != from || g.state.hero.at != door {
+                continue;
+            }
+            if g.state.chooses() && g.state.hero.form.is_none() {
+                shape::turn(g, Form::Lich).await?;
             }
             // One that it knows of is stepped over till it is asked for.
             g.keys(">").await?;
@@ -438,13 +574,14 @@ async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if tried || g.copy || !(long || spare) {
         return Ok(false);
     }
-    let empty = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let empty = s.takes_charge(Kind::WAN_POLYMORPH, 0);
     if let Some(wand) = empty.filter(|_| charges == 0 && s.chooses() && s.charges()) {
         shape::charge(g, wand).await?;
     }
     if !g.state.leaps(BELOW) {
         return Ok(false);
     }
+    Box::pin(loot::reads_up(g)).await?;
     let went = jump::leap(g, BELOW).await?;
     tracing::info!(went, long, charges, secs = (now - since).as_secs(), text = %g.state.progress().summary, "a leap to the Valley");
     g.state.found.falls = Some((here, since, !went));
@@ -500,13 +637,22 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             }
         }
         Opener::Horn(letter) => {
-            let bridge = &g.state.found.bridge;
-            let notes = bridge.tune.or_else(|| guess(&bridge.played));
-            let notes = notes.ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+            // Dazed it plays no notes, and deaf it hears no answer to them.
+            let dazed = Conditions(Conditions::ASTRAY.0 | Conditions::HALLUCINATING.0);
+            let tune = g.state.found.bridge.tune;
+            if g.state.hero.is(dazed) || tune.is_none() && g.state.hero.is(Conditions::DEAF) {
+                return g.play(Request::search(4)).await;
+            }
+            let Some(notes) = tune.or_else(|| guess(&g.state.found.bridge.played)) else {
+                // One of the answers was none: it begins again.
+                g.state.found.bridge.played.clear();
+                return Ok(());
+            };
             let said = play(g, letter, notes).await?;
             if moved(&said) {
                 g.state.found.bridge.tune = Some(notes);
-            } else {
+            } else if tune.is_none() && said.contains("strange sound") {
+                // No gear and no tumbler is an answer too, but only to notes that were played (`music.c` `do_play_instrument`).
                 let heard = (notes, count(&said, "gear"), count(&said, "tumbler"));
                 g.state.found.bridge.played.push(heard);
             }
@@ -553,6 +699,14 @@ const BOUT: i64 = 3;
 /// The steps of a copy with the wand in its pack, on its way out: a real hero took it with a captain beside it, and died there before it could
 /// wish.
 const HELD: usize = 12;
+/// What a point of armor that a copy found on the bank and put on is worth, or one that rust took, where one killed is worth 25.
+const ARMOR: i64 = 40;
+/// What a scroll that its bodies and leaps hang on counts that the moat washed blank: whoever stands beside the bridge stands beside the water, and a
+/// blow of something huge knocks it in, with all that it carries.
+const WASHED: i64 = 50;
+/// What it counts where a copy came to what kills in some turns whatever its HP, as slime does: a Samurai went on eight times as one that a green slime
+/// had touched, with all of his HP.
+pub const DOOMED: i64 = 1000;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
@@ -565,8 +719,11 @@ struct Moment {
     steps: usize,
     /// Whether its next step leads to the Valley, where no copy goes first.
     fell: bool,
+    /// Whether the copy died after it.
+    died: bool,
     bridge: Bridge,
     ate: i64,
+    hasted: i64,
     left: BTreeSet<u16>,
 }
 
@@ -581,6 +738,16 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
     }
     if !g.state.pressed(2) && loot::feed(g).await? {
+        return Ok(());
+    }
+    // None of the copies that run ever dresses.
+    let shut_out = !g.state.inside(castle) && g.state.gate(castle) == Gate::Up;
+    if shut_out && loot::dress(g).await? {
+        return Ok(());
+    }
+    // Not before it knows the tune, which lets it out again. Those behind the gate, who are always near, keep it from nothing.
+    let sets_out = shut_out && g.state.found.bridge.tune.is_some() && !g.state.reached.contains(&Goal::Wand);
+    if sets_out && !g.state.met(4) && loot::lay_down(g, castle.at(CACHE)).await? {
         return Ok(());
     }
     let before = g.state.clone();
@@ -607,8 +774,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         let (from, tower) = (from.clone(), towers[i % towers.len()]);
         Box::pin(async move {
             c.copy = true;
-            // Every letter more in the dust is time for who comes.
-            shifted(c, i % 4 + 4 * (i / 32)).await?;
+            c.state.found.bridge.pried = false;
+            // Each has dice of its own, for a turn in ten letters. With the same for every fourth copy each tower had one game of a set of 32, played
+            // three times over: all but one of 40 heroes had the wand by a copy that runs.
+            shifted(c, i).await?;
             const HOWS: [How; 8] = [
                 How::Go,
                 How::Run,
@@ -636,9 +805,20 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         })
     });
     // What one of them found counts for all, whatever became of it.
-    let (mut empty, mut broke) = (Vec::new(), Vec::new());
+    let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
+    let (mut won, mut ends) = (Vec::new(), BTreeMap::<_, [usize; 2]>::new());
+    let mut robbed = false;
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
+        tune = tune.or(t.state.found.bridge.tune);
+        robbed |= t.state.found.bridge.robbed;
+        let has = t.state.granter().is_some();
+        let above = !t.state.on_level(before.hero.place);
+        let part = if above { "above" } else { castle.part(t.state.hero.at) };
+        let died = !matches!(&t.out, Ok((_, Some(m))) if !m.died);
+        let end = ends.entry(part).or_default();
+        *end = [end[0] + 1, end[1] + usize::from(died)];
+        won.extend(t.out.as_ref().ok().filter(|_| has).map(|(tower, _)| *tower));
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
         }
@@ -655,10 +835,19 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
     };
     let best = set.within(LONGEST).best(judge).await;
+    // Where one of them took the wand the chest stands, whatever another saw: its way was thrown away for that.
+    empty.retain(|t| !won.contains(t));
     empty.sort_unstable();
     empty.dedup();
     tracing::debug!(?empty, "towers");
     g.state.found.bridge.empty.clone_from(&empty);
+    g.state.found.bridge.tune = tune;
+    // The next life takes it from a save in which it lies in there still.
+    if robbed && won.is_empty() {
+        g.state.found.bridge.robbed = true;
+        tracing::info!(text = %g.state.progress().summary, "the Castle's wand is gone from its chest");
+        return Ok(());
+    }
     let Some(best) = best else {
         g.state.found.bridge.vain.extend(broke);
         return stretch(g).await;
@@ -678,8 +867,13 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         return rush(g, castle, castle.at(GOALS[tower])).await;
     }
     if same {
-        g.state.found.bridge = Bridge { empty, ..m.bridge };
+        g.state.found.bridge = Bridge {
+            empty,
+            tune,
+            ..m.bridge
+        };
         g.state.found.ate = m.ate;
+        g.state.found.hasted = m.hasted;
         g.state.found.left = m.left;
     }
     g.state.found.bridge.vain.extend(broke);
@@ -697,7 +891,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     };
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
-    tracing::info!(killed, tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    tracing::info!(killed, tower, won = won.len(), ?ends, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
@@ -710,10 +904,15 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
         digs,
         ..s.way(&[])
     };
+    /// What a way over trap doors is longer by.
+    const OVER: u32 = 40;
     let reach = |to: Square| {
         let level = s.level();
         level
-            .and_then(|l| Reach::of(l, s.hero.at, to, &way))
+            .and_then(|l| {
+                let over = || Some(Reach::of(&open_floor(l)?, s.hero.at, to, &way)? + OVER);
+                Reach::of(l, s.hero.at, to, &way).or_else(over)
+            })
             .map_or(150, |c| i64::from(c.min(150)))
     };
     match s.gate(castle) {
@@ -721,6 +920,51 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
         Gate::Broken => 160 + reach(castle.at(BANK)),
         Gate::Up if s.found.bridge.tune.is_some() => 70 + reach(castle.at(BANK)),
         Gate::Up => 320 - 8 * s.found.bridge.played.len().min(12) as i64 + reach(castle.at(BANK)),
+    }
+}
+
+/// The level with no trap doors on it, if it has some.
+fn open_floor(level: &Level) -> Option<Level> {
+    let door = |t: &Trap| t.kind == TrapKind::TrapDoor;
+    let mut bare = level.traps.iter().any(door).then(|| level.clone())?;
+    bare.traps.retain(|t| !door(t));
+    Some(bare)
+}
+
+/// Steps over a trap door where all other ways to a tower are shut: one time in five a hero that knows of it does not fall (`trap.c` `dotrap`). They
+/// lie in a corridor one square wide behind the throne room, and a Rogue stood among them for 5,000 turns, till hunger had her. Says whether it did
+/// something. For copies alone.
+async fn vault(c: &mut Game, castle: Castle, to: Square) -> Result<bool, Halt> {
+    let s = &c.state;
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let Some(level) = s.level().filter(|_| s.inside(castle) && !s.hero.floats()) else {
+        return Ok(false);
+    };
+    let shut = || route(level, s.hero.at, to, &way).is_none();
+    let Some(path) = open_floor(level)
+        .filter(|_| shut())
+        .and_then(|l| route(&l, s.hero.at, to, &way))
+    else {
+        return Ok(false);
+    };
+    let falls = |q: Square| level.trap(q).is_some_and(|t| t.kind == TrapKind::TrapDoor);
+    let Some(n) = path.iter().position(|(_, q)| falls(*q)) else {
+        return Ok(false);
+    };
+    if n > 0 {
+        return walk(c, path[n - 1].1, "a trap door").await.map(|()| true);
+    }
+    let stepped = async {
+        c.keys(path[0].0.key()).await?;
+        c.answer("Really step", "y").await.map(|_| ())
+    };
+    match stepped.await {
+        // No copy goes to the Valley first.
+        Err(Halt::Refused(_)) => Err(Stop::Stuck("a trap door".to_owned()).into()),
+        done => done.map(|()| true),
     }
 }
 
@@ -850,10 +1094,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         moments.push(Moment {
             turn: s.hero.turn,
             hp,
-            worth: 2 * s.grown() + 25 * kills
+            worth: 2 * s.grown() + 25 * kills + ARMOR * s.refits(from)
                 - 4 * last_left
                 - hurt
                 - s.risk()
+                - s.robbed_of(from)
+                - WASHED * i64::from(s.soaked(from))
+                - DOOMED * i64::from(s.hero.is(Conditions::DEADLY) && !from.hero.is(Conditions::DEADLY))
                 - 12 * (10 - turns).max(0)
                 - turns / 20
                 - if s.starves() { 200 } else { 0 }
@@ -867,8 +1114,10 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 },
             steps: c.log().len(),
             fell,
+            died: false,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
+            hasted: s.found.hasted,
             left: s.found.left.clone(),
         });
         let there = s.found.bridge.empty.contains(&tower);
@@ -886,6 +1135,9 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     for m in moments.iter_mut().filter(|m| m.turn > last) {
         // One in good health may do better the next time.
         m.worth -= (1000 + 20 * (m.turn - last)) * (110 - m.hp) / 110;
+    }
+    for m in &mut moments {
+        m.died = died.is_some();
     }
     // Steps that take no turn get nowhere: a Priest stood there for ever, and the same copy won 250 times.
     let went = |m: &Moment| m.turn > from.hero.turn || m.fell;
@@ -1003,7 +1255,19 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
     if c.state.hero.at == to {
         return finish(c, tower, true).await;
     }
+    if tower < TOWERS && vault(c, castle, to).await? {
+        return Ok(());
+    }
     stride(c, to, "the wand's tower").await
+}
+
+impl Pack {
+    /// The letter of a wand whose zap opens a locked door. A wand of opening leaves it closed, and one of fire or cold comes back at the hero.
+    fn splitter(&self) -> Option<char> {
+        const ALL: [Kind; 3] = [Kind::WAN_STRIKING, Kind::WAN_DIGGING, Kind::WAN_OPENING];
+        let holds = |k: &Kind| self.find(|i| i.kind == *k && i.spe > 0)?.letter;
+        ALL.iter().find_map(holds)
+    }
 }
 
 /// Zaps a wand that sleeps or harms all in its line through the open gate, where two stand in that. Says whether it did.
@@ -1054,14 +1318,34 @@ async fn retreat(c: &mut Game, castle: Castle) -> Result<(), Halt> {
     }
 }
 
+/// Whether a zap for speed pays now: before it lets the bridge down, or within the walls with some way to go. The run is some sixty steps.
+fn hastens(s: &State, castle: Castle, to: Square) -> bool {
+    /// The charges that are for the way up with the Amulet: some five levels of it.
+    const KEPT: u32 = 4;
+    let sets_out = s.hero.at == castle.at(BANK) && s.found.bridge.tune.is_some();
+    let spare = s.pack.charges(Kind::WAN_SPEED_MONSTER) > KEPT;
+    spare && (sets_out || s.inside(castle) && s.hero.at.dist(to) > 9)
+}
+
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
 async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let to = castle.at(GOALS[tower]);
+    // A pick-axe is still in its hand from the last dig, and most classes have no skill at one.
+    let near = c.state.inside(castle) || c.state.hero.at.dist(castle.span) <= 4;
+    if near && c.state.foes_in(1).next().is_none() && flee::ready(c).await? {
+        return Ok(());
+    }
+    if hastens(&c.state, castle, to) && shape::quicken(c).await? {
+        return Ok(());
+    }
     if c.state.gate(castle) == Gate::Up {
         return open(c, castle).await;
     }
     if c.state.hero.at == to {
         return finish(c, tower, false).await;
+    }
+    if tower < TOWERS && vault(c, castle, to).await? {
+        return Ok(());
     }
     rush(c, castle, to).await
 }
@@ -1102,6 +1386,18 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
             || s.level()
                 .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Locked));
+        // The ways out of the throne room to the towers are locked, always (`castle.lua`). A kick opens one two times in five for most, and never
+        // under more than a burden, and most copies of a run died in that room. A wand's one zap opens it.
+        let closed = s
+            .level()
+            .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Closed));
+        let locked = barred || closed && LOCKED.iter().any(|d| castle.at(*d) == next);
+        let vain = s.view.messages.iter().any(|m| m.contains("othing happens"));
+        let burst = if locked && !vain && !s.hero.polymorphed {
+            s.pack.splitter()
+        } else {
+            None
+        };
         // Beyond the throne room's hidden door lie the trap doors, which is no way to a tower.
         let falls = GOALS[TOWERS..].iter().any(|d| castle.at(*d) == to);
         let hidden = falls && s.level().is_some_and(|l| l.terrain(next) == Terrain::SecretDoor);
@@ -1110,6 +1406,8 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         } else if hidden {
             // Heroes ran against the wall there for minutes.
             c.play(Request::search(5)).await?;
+        } else if let Some(wand) = burst {
+            c.keys(format!("z{wand}{}", dir.key())).await?;
         } else if barred {
             // Each blow at the lock takes a turn.
             c.keys(format!(r"\x04{}", dir.key())).await?;
@@ -1178,85 +1476,200 @@ async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     }
 }
 
+/// What pries a lock open and does not bash it (`obj.h` `is_blade`).
+const SHARP: [&str; 9] = [
+    "sword", "katana", "tsurugi", "axe", "saber", "scimitar", "dagger", "knife", "athame",
+];
+
+/// Whether a kick may open the chest that a look underfoot tells of: it is not known to be open, and lies there alone. A kick goes to what lies on top
+/// (`dokick.c` `kick_object`), and the wand that lay there flew to the far wall of the tower: a Valkyrie stood on its open chest for 553 s.
+fn kicks_open(here: &str) -> bool {
+    let shut = |l: &str| l.contains("chest") && !["empty", "broken", "unlocked"].iter().any(|w| l.contains(w));
+    !here.contains("hings that are here") && !here.contains("objects here") && here.lines().any(shut)
+}
+
+/// Whether a look or a word tells that the chest underfoot is empty.
+fn emptied(s: &State) -> bool {
+    let lists = |l: &str| l.contains("empty") && l.contains("chest");
+    s.view.here.as_deref().is_some_and(|h| h.lines().any(lists)) || s.view.messages.iter().any(|m| lists(m))
+}
+
+/// Goes to what else lies in the tower of the chest at `from`, for a wand among it. Says whether it stands over one, or `None` where it could not see to
+/// all of that.
+async fn sweep(g: &mut Game, from: Square) -> Result<Option<bool>, Halt> {
+    let Some(castle) = g.state.castle().filter(|_| !g.state.hero.is(Conditions::BLIND)) else {
+        return Ok(None);
+    };
+    let s = &g.state;
+    let within = |q: &Square| {
+        let floor = s.level().is_some_and(|l| l.terrain(*q) == Terrain::Floor);
+        *q != from && q.x.abs_diff(from.x) <= 4 && q.y.abs_diff(from.y) <= 1 && floor
+    };
+    let lying = s.found.things.keys().map(|cell| Square::of_cell(usize::from(*cell)));
+    let mut all: Vec<Square> = lying.filter(within).collect();
+    all.sort_by_key(|q| q.dist(from));
+    // Who stands about may stand on it.
+    let mut whole = s.foes_in(4).next().is_none();
+    for q in all {
+        match rush(g, castle, q).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            went => went?,
+        }
+        if g.state.hero.at != q {
+            whole = false;
+            continue;
+        }
+        g.keys(":").await?;
+        if g.state.here(" wand") {
+            return Ok(Some(true));
+        }
+    }
+    Ok(whole.then_some(false))
+}
+
+/// Takes up the wands underfoot, or tips the chest there over, and answers what that asks. Says whether the chest gave up what it held.
+async fn takes(g: &mut Game, lies: bool) -> Result<bool, Halt> {
+    if lies {
+        make_room(g).await?;
+    }
+    let mut tipped = false;
+    // Tipped over it gives up what it holds to one whose hands are not free too.
+    g.keys(if lies { "," } else { r"#tip\r" }).await?;
+    for _ in 0..8 {
+        let asked = g.state.view.prompt.clone().unwrap_or_default();
+        let menu: Vec<(char, String)> = g
+            .state
+            .view
+            .menu()
+            .into_iter()
+            .map(|(k, n)| (k, n.to_owned()))
+            .collect();
+        let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
+        let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
+        let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
+        let keys = match out {
+            // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
+            Some((k, _)) => k.to_string(),
+            None if !wand.is_empty() => format!(r"{wand}\r"),
+            _ if !menu.is_empty() => r"A\r".to_owned(),
+            _ if asked.contains("tip it") => "y".to_owned(),
+            _ if asked.is_empty() => break,
+            _ => r"\e".to_owned(),
+        };
+        tipped |= out.is_some();
+        g.keys(keys).await?;
+    }
+    Ok(tipped)
+}
+
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
 /// but there is no other in there.
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let held = |s: &State| -> Vec<u32> { s.pack.items.iter().map(|i| i.id).collect() };
     let mut had = held(&g.state);
-    let (mut tipped, mut cleared, mut stray) = (false, false, None);
+    let (mut tipped, mut cleared, mut strays, mut kicked, mut zapped) = (false, false, Vec::new(), false, false);
     let place = g.state.hero.at;
-    for n in 0..5 {
+    for n in 0..6 {
         if fights {
             flee::stand(g).await?;
         }
         if g.state.hero.at != place {
             return Ok(());
         }
-        // Of many things the game names none till it is asked.
+        // Of many things the game names none till it is asked. Blind, it feels for them for a turn, and may see again by the answer.
+        let blind = g.state.hero.is(Conditions::BLIND);
         g.keys(":").await?;
         let (shown, shut) = (g.state.here(" wand"), g.state.here("chest") && !tipped);
         // Beside a chest that is shut lies what a soldier fell with: a Samurai zapped a sergeant's wand 316 times for her wish.
-        let strays = shown && shut;
-        let lies = shown && !(strays && cleared);
+        let dropped = shown && shut;
+        let lies = shown && !(dropped && cleared);
         if !lies && !g.state.here("chest") {
             // What a lock is bashed in with breaks one chest in three to bits, and the wand with one of three of those.
             if n > 0 {
                 return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
             }
             // One that had taken the wand looked again, and the Barbarian whose copy it was gave up the last tower for empty.
-            if !g.state.hero.is(Conditions::BLIND) && g.state.granter().is_none() {
+            // Nor does one tell anything that the game did not answer, as in a monster's belly: heroes had all four towers for empty, and began
+            // to go round them anew 22 times.
+            let told = g.state.view.here.is_some() && !g.state.view.engulfed;
+            tracing::info!(tower, told, here = ?g.state.view.here, said = ?g.state.view.messages, engulfed = g.state.view.engulfed, "no chest in a tower");
+            let blind = blind || g.state.hero.is(Conditions::BLIND);
+            // What it feels nothing at is empty all the same: a blind Monk and a Priest went back to such towers for 10 and 16 s.
+            let felt = g
+                .state
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("You feel no objects here"));
+            if told && (!blind || felt) && g.state.granter().is_none() {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());
         }
-        if lies {
-            make_room(g).await?;
-        }
-        // Tipped over it gives up what it holds to one whose hands are not free too.
-        g.keys(if lies { "," } else { r"#tip\r" }).await?;
-        for _ in 0..8 {
-            let asked = g.state.view.prompt.clone().unwrap_or_default();
-            let menu: Vec<(char, String)> = g
-                .state
-                .view
-                .menu()
-                .into_iter()
-                .map(|(k, n)| (k, n.to_owned()))
-                .collect();
-            let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
-            let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
-            let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
-            let keys = match out {
-                // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
-                Some((k, _)) => k.to_string(),
-                None if !wand.is_empty() => format!(r"{wand}\r"),
-                _ if !menu.is_empty() => r"A\r".to_owned(),
-                _ if asked.contains("tip it") => "y".to_owned(),
-                _ if asked.is_empty() => break,
-                _ => r"\e".to_owned(),
-            };
-            tipped |= out.is_some();
-            g.keys(keys).await?;
-        }
-        let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
-        let mut wand = g.state.pack.items.iter().find(new).map(|i| i.id);
-        if strays && lies {
-            (cleared, stray, had) = (true, wand, held(&g.state));
+        let here = g.state.view.here.clone().unwrap_or_default();
+        tipped |= takes(g, lies).await?;
+        // Nobody knows a wand of wishing by its look, and one that it knows for another kind is none.
+        let may = |i: &Item| i.kind == Kind::WAN_WISHING || i.kind.is_unknown();
+        let new = |i: &&Item| i.kind.class() == Class::Wand && may(i) && !had.contains(&i.id);
+        let mut wands: Vec<u32> = g.state.pack.items.iter().filter(new).map(|i| i.id).collect();
+        if dropped && lies {
+            (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
         }
-        // It was driven off with the wand out of the chest and on the floor.
-        if g.state.view.messages.iter().any(|m| m.contains("chest is empty")) {
-            wand = wand.or(stray);
+        // It was driven off with the wand out of the chest, on the floor there or some squares on.
+        if !lies && wands.is_empty() && emptied(&g.state) {
+            let found = sweep(g, place).await?;
+            if found == Some(true) {
+                takes(g, true).await?;
+                wands = g.state.pack.items.iter().filter(new).map(|i| i.id).collect();
+            }
+            tracing::info!(copy = g.copy, ?found, ?wands, ?strays, at = ?g.state.hero.at, said = ?g.state.view.messages, "its chest is empty");
+            let bridge = &mut g.state.found.bridge;
+            // Of what lay beside the chest it has tried each once.
+            if !bridge.missed {
+                wands.append(&mut strays);
+            }
+            if wands.is_empty() {
+                bridge.robbed = found == Some(false) && !bridge.pried;
+                return Ok(());
+            }
         }
-        if wand.is_some() {
-            g.state.found.bridge.wand = wand;
+        g.state.found.bridge.pried = true;
+        if let Some((wand, others)) = wands.split_first() {
+            let letter = g.state.pack.items.iter().find(|i| i.id == *wand).and_then(|i| i.letter);
+            let bridge = &mut g.state.found.bridge;
+            bridge.letter = letter;
+            (bridge.wand, bridge.others) = (Some(*wand), [others, &strays[..]].concat());
             return Ok(());
         }
         if lies {
             continue;
         }
+        // A wand opens it and harms nothing in there, and so does a blade (`lock.c`).
+        let opens = |i: &Item| i.kind == Kind::WAN_OPENING && i.spe > 0;
+        if let Some(l) = g.state.pack.find(opens).and_then(|i| i.letter).filter(|_| !zapped) {
+            zapped = true;
+            g.keys(format!("z{l}>")).await?;
+            continue;
+        }
+        // Whoever strikes it breaks off the forcing before that has begun (`allmain.c` `stop_occupation`), and a pick-axe forces one lock in seventeen
+        // turns at best. Nothing breaks off a kick, and one in five opens it: a Ranger stood on the chest for 35 turns with two soldiers beside her,
+        // in six sets of copies, and none of them had it open. But each kick breaks a wand of glass or crystal in there two times in three (`dokick.c`
+        // `container_impact_dmg`), and what is blunt smashes one chest in three: it kicks after a try with a blade, if it has one.
+        let role = g.state.hero.role;
+        let arm = |i: &Item| i.kind.class() == Class::Weapon && blade(role, i.kind) > 0;
+        let edged = |i: &Item| arm(i) && !i.kind.digs() && SHARP.iter().any(|w| i.kind.info().name.contains(w));
+        let pries = n == 0 && g.state.pack.all().any(|i| edged(i) && !i.cursed());
+        kicked = !kicked
+            && !pries
+            && kicks_open(&here)
+            && g.state.hero.load <= Load::Burdened
+            && tower::kick(g, place).await?;
+        if kicked {
+            continue;
+        }
         // A lock gives way to a weapon alone, or to a pick-axe: a Monk stood on the chest for a hundred turns with bare hands.
-        let fit = |i: &Item| i.kind.class() == Class::Weapon && blade(g.state.hero.role, i.kind) > 0 || i.kind.digs();
+        let fit = |i: &Item| edged(i) || !pries && (arm(i) || i.kind.digs());
         if !g.state.pack.wielded().is_some_and(fit)
             && let Some(l) = g.state.pack.find(|i| fit(i) && !i.cursed()).and_then(|i| i.letter)
         {
@@ -1286,9 +1699,30 @@ mod tests {
             let c = Castle { span, turned };
             assert!(GOALS[..TOWERS].iter().all(|t| c.holds(c.at(*t))), "{c:?}");
             assert!(c.holds(c.at((6, 8))), "its gate");
+            assert!(
+                c.cuts_off(c.at((30, 0))) && c.cuts_off(c.at((30, 16))),
+                "behind the moat"
+            );
+            assert!(!c.cuts_off(c.at((30, 3))) && !c.cuts_off(c.at(BANK)), "{c:?}");
             for bank in [(4, 8), (1, 8), (0, 6), (4, 10), (-1, 2)] {
                 assert!(!c.holds(c.at(bank)), "{bank:?} of {c:?}");
             }
+        }
+    }
+
+    /// A kick at the open chest sent the wand that lay on it to the tower's far wall.
+    #[test]
+    fn a_chest_is_kicked_only_while_it_is_shut_and_alone() {
+        for here in ["You see here a chest.", "You see here a locked chest."] {
+            assert!(kicks_open(here), "{here}");
+        }
+        for here in [
+            "Things that are here:\na balsa wand\na chest",
+            "You see here an empty broken chest.",
+            "You see here an unlocked chest.",
+            "You see here a balsa wand.",
+        ] {
+            assert!(!kicks_open(here), "{here}");
         }
     }
 
