@@ -3551,6 +3551,13 @@ fn no_copy_walls_up_a_corridor_of_the_castle() {
     };
     read(&mut s, 5, &land.join(","));
     assert_eq!(s.dungeon.special("castle"), Some(s.hero.place));
+    // With the wand it goes up from there, and Medusa, whom it never saw, may be by the next stairs.
+    let mut back = s.clone();
+    back.reached.insert(Goal::Wand);
+    for (level, beneath) in [(26, true), (23, false)] {
+        back.hero.place = Place::new(Branch::Doom, level);
+        assert_eq!(back.strands(), beneath, "{level}");
+    }
     let there = |s: &State| s.level().expect("the Castle").terrain(shut);
     assert_eq!(there(&s), Terrain::Floor, "by the map");
     let mut copy = s.clone();

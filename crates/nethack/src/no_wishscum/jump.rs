@@ -49,10 +49,12 @@ impl Item {
 
 impl State {
     /// Whether Medusa's level lies between it and the Bell. One that has had the wand strands on that level itself: a Monk whose jump
-    /// ended there stood on it for the rest of the game.
+    /// ended there stood on it for the rest of the game. And it strands below her where it never saw her isles: a Caveman who went up from the
+    /// Castle on foot walked into her gaze 1,112 times in a row, with three cursed scrolls of teleportation in his pack.
     pub fn strands(&self) -> bool {
-        let isle = || self.reached.contains(&Goal::Wand) && self.level().is_some_and(|l| l.isles());
-        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
+        let isle = || self.level().is_some_and(|l| l.isles()) || climb::beneath_medusa(self);
+        let back = || self.reached.contains(&Goal::Wand) && isle();
+        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || back())
     }
 
     /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
