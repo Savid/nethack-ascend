@@ -3121,13 +3121,17 @@ fn lava_parts_an_arch_lich_from_the_stairs_up() {
     assert!(!parted(floor, Form::Lich), "on foot as well");
     assert!(!parted(rock, Form::Lich), "nor do wings get there");
     // With nothing to change or lift it the last potion is the way up.
+    let one = |kind| {
+        let mut one = item(kind, 1, Bless::Uncursed);
+        one.letter = Some('a');
+        one
+    };
     let wand = |spe| {
-        let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+        let mut wand = one(Kind::WAN_POLYMORPH);
         wand.spe = spe;
         wand
     };
     let marooned = |held: &[Item]| climb::marooned(&stands(lava, Form::Lich, held));
-    let one = |kind| item(kind, 1, Bless::Uncursed);
     assert!(marooned(&[]) && marooned(&[wand(0)]));
     assert!(!marooned(&[wand(1)]), "a charge");
     assert!(!marooned(&[wand(0), one(Kind::SCR_CHARGING)]), "a scroll for one");
