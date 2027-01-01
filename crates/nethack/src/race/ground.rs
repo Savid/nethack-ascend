@@ -19,7 +19,7 @@ use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{Course, STONED, WANDLESS};
+use crate::race::watch::{CUT_OFF, Course, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
@@ -195,8 +195,9 @@ fn lack(line: &Line<State>) -> Option<&str> {
 /// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
 /// that followed did.
 fn comes_again(end: &End) -> bool {
-    const ENDS: [&str; 6] = [
+    const ENDS: [&str; 7] = [
         WANDLESS,
+        CUT_OFF,
         "shut in for good",
         "shut in a shop over a debt",
         "no way down from its level",
