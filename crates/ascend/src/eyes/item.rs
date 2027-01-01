@@ -311,8 +311,11 @@ impl Thing {
             }
             let says = |what: &str| last.starts_with(what) || cut && !last.is_empty() && what.starts_with(last);
             let charge = |last: &str| last.split_once(':')?.1.parse::<i16>().ok().filter(|_| !cut);
+            // Of armor and an amulet the pack says nothing else there, out of a shop: a Barbarian's gauntlets of power were cut off behind the bracket, and his copies put them
+            // on again before every step.
+            let clothes = cut && last.is_empty() && matches!(class, Some(Class::Armor | Class::Amulet));
             match last {
-                _ if says("being") => worn = true,
+                _ if says("being") || clothes => worn = true,
                 _ if says("on left") => t.worn |= LEFT,
                 _ if says("on right") => t.worn |= RIGHT,
                 _ if says("weapon in") => t.worn |= 0x100,

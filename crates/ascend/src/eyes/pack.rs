@@ -529,6 +529,15 @@ mod tests {
                 assert_eq!((cut.worn, cut.kind), (whole.worn, whole.kind), "{}", cut.name);
             }
         }
+        let gloves = "an uncursed thoroughly rusty very corroded +0 pair of gauntlets of power";
+        let read_as = |line: String, class| Thing::read(None, &line, Some(class), false).worn;
+        assert_eq!(
+            read_as(format!("{gloves} ("), Class::Armor),
+            0x10,
+            "nothing is left but the bracket"
+        );
+        assert_eq!(read_as(gloves.to_owned(), Class::Armor), 0);
+        assert_eq!(read_as("a cursed pick-axe (".to_owned(), Class::Tool), 0);
         // A number that is cut off is none.
         assert_eq!(read("a wand of digging (0:12)").spe, Some(12));
         assert_eq!(read("a wand of digging (0:1").spe, None);
