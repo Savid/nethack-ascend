@@ -1293,7 +1293,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if let Some(body) = wears.filter(|_| at_stairs && !g.state.view.engulfed) {
         // An empty wand has one more in it, which most sets of copies find.
         for _ in 0..if body == Form::Xorn { WRESTS } else { 1 } {
-            if shape::wade(g, body).await? || shape::turn(g, body).await? {
+            if shape::turn(g, body).await? {
                 return Ok(true);
             }
             if g.state.strains().is_none() {

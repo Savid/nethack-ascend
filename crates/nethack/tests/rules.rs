@@ -6067,35 +6067,6 @@ fn a_hero_of_its_own_body_carries_its_suit_out_of_the_sanctum() {
     assert!(!carries(&NO_WISHSCUM_OWN, banded, false) && !carries(&NO_WISHSCUM, banded, true));
 }
 
-/// Juiblex swallows all that is not huge, and no armor but a green dragon's keeps his illness off: in its own body it comes up to him as a titan too.
-#[test]
-fn a_hero_of_its_own_body_is_too_large_for_the_swamp() {
-    let wades = |ruleset, level, charges, form| {
-        let mut s = changer(ruleset);
-        s.hero.place = Place::new(Branch::Gehennom, level);
-        s.hero.form = form;
-        s.pack.items[0].spe = charges;
-        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
-        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
-        climb::wades(&s)
-    };
-    for (ruleset, least) in [(&NO_WISHSCUM_OWN, 2), (&NO_WISHSCUM, 1)] {
-        assert!(wades(ruleset, 6, least, None) && wades(ruleset, 6, least, Some(Form::Lich)));
-        assert!(!wades(ruleset, 6, least - 1, None), "its own takes one again");
-        assert!(!wades(ruleset, 6, 2, Some(Form::Titan)) && !wades(ruleset, 12, 2, None));
-    }
-    // Behind the swamp it is itself again, for the last charge if need be, as it wears no suit till then.
-    let back = |level| {
-        let mut s = changer(&NO_WISHSCUM_OWN);
-        s.view.monsters.clear();
-        s.hero.place = Place::new(Branch::Gehennom, level);
-        s.hero.form = Some(Form::Titan);
-        s.pack.items[0].spe = 1;
-        s.reverts()
-    };
-    assert!(back(3) && !back(6) && !back(8));
-}
-
 /// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
 #[test]
 fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {
