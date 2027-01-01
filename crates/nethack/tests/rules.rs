@@ -2636,7 +2636,28 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     );
     let mut wished = stood(1000, true, 0, 0);
     wished.hero.wishes = 1;
-    assert_eq!(begins(old, wished), [true; 4], "a wish between them");
+    assert_eq!(begins(old.clone(), wished), [true; 4], "a wish between them");
+    // With an older one that has three bodies or more it begins from that, though it lacks the Book, and not from one with a single body.
+    let mut rich = stood(800, false, 3, 0);
+    rich.reached.remove(&Goal::Book);
+    rich.pack.items.retain(|i| i.kind != Kind::SPE_BOOK_OF_THE_DEAD);
+    let first = |saves: &[&State]| {
+        let last = saves.last().expect("a save");
+        let run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game((*last).clone(), 1, 1))]),
+            points: (1..).map(PointId).zip(saves.iter().map(|s| point(s))).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point.0
+    };
+    let bare = stood(1000, true, 0, 0);
+    assert_eq!(first(&[&rich, &old, &bare]), 1, "the rich one");
+    assert_eq!(first(&[&old, &bare]), 1, "the next best");
+    let able = stood(1100, true, 1, 1);
+    assert_eq!(first(&[&rich, &old, &bare, &able]), 4, "a body and a teleport");
 }
 
 /// A Monk began 17 lives in Orcus' town and right below it from saves without the potion that lifts one over it, 415 s, with three that had it ten levels

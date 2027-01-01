@@ -123,8 +123,9 @@ pub struct Record<'a> {
     /// The lives with each Amulet that began in Orcus' town or below it without a potion that lifts a hero over it, and ended there. By the turn that it
     /// was taken on.
     sunk: BTreeMap<Option<i64>, usize>,
-    /// Whether some game did the ritual.
+    /// Whether some game did the ritual, and whether a save from after one has no body left and nothing to teleport by.
     rited: bool,
+    dry: bool,
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
@@ -233,6 +234,11 @@ impl<'a> Record<'a> {
             fresh: 0,
             sunk: BTreeMap::new(),
             rited: run.games.values().any(|g| g.state.invoked()),
+            dry: run.points.values().any(|p| {
+                let s = &p.state;
+                let bare = s.bodies_held() == 0 && !s.jumps_below();
+                s.ruleset.finds_gear && lives(p) && s.invoked() && !s.pack.relics().amulet && bare
+            }),
             risen: run
                 .games
                 .values()
@@ -528,6 +534,28 @@ impl<'a> Record<'a> {
         poor && self.richer(p)
     }
 
+    /// Whether a point below the Castle without the Amulet has fewer than three bodies left, once the ritual left its hero with none and nothing to teleport
+    /// by, and an older one has more, whatever relics that lacks. An Archeologist did the ritual four times from saves with one body, had nothing left
+    /// each time and never the Amulet, in 236 s, and a save from 12 s before the first had two and three scrolls that make them. One after the ritual that
+    /// has a body and a teleport stays as good as any.
+    fn drained(&self, p: &State) -> bool {
+        let below = |s: &State| s.reached.contains(&Goal::Valley) && !s.pack.relics().amulet;
+        let ready = p.invoked() && p.bodies_held() > 0 && p.jumps_below();
+        let rich = |(id, point): (PointId, &Point<State>)| {
+            let q = &point.state;
+            q.bodies_held() >= SPARE
+                && below(q)
+                && !q.invoked()
+                && q.hero.turn < p.hero.turn
+                && q.hero.wishes >= p.hero.wishes
+                && self.spent.get(&id).is_none_or(|n| *n < SPENT)
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+                && !self.stuck(q)
+        };
+        self.dry && below(p) && !ready && p.bodies_held() < SPARE && self.ready().any(rich)
+    }
+
     /// Whether a point has lost a relic that an older one still holds, with every other that this one had by then. Whatever it reached without that one
     /// counts for nothing. In one round three heroes began lives from such points, and none had it back or did the ritual: a Barbarian 29, with 30
     /// points that held all three, as he had been beaten from those more often; a Monk 32; and a Knight, whose Bell was gone as she took up the Book, 44 in
@@ -810,6 +838,7 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
+                        || self.drained(p)
                         || self.robbed(p)
                         || self.wanting(p)
                         || self.sinks(p)
