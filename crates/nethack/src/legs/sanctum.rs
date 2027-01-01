@@ -718,7 +718,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         };
         let jumps = (s.found.crossed + s.found.strayed).saturating_sub(jumped);
         let end = format!(
-            "{end} jumps {} in {} {} as {:?}",
+            "{end} jumps {} in {} {} as {:?}{}",
             jumps.min(3),
             s.legs.sanctum.entered,
             if off < 5 {
@@ -728,7 +728,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             } else {
                 "far"
             },
-            s.hero.form
+            s.hero.form,
+            // One that was a worm in between is a lich again by then, and its mail is gone all the same.
+            if lifts && mail && mailed(s) { " in its mail" } else { "" }
         );
         *fates.entry(end).or_default() += 1;
         if t.died() || !lifts {
