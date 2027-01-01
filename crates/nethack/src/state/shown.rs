@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use super::hero::Skill;
-use super::{Alignment, Item, State, Wished};
+use super::{Alignment, Item, State, Use, Wished};
 use crate::data::role::{Gender, Race, Role};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
@@ -135,6 +135,12 @@ impl State {
             }
         }
         let moved = self.hero.place != from.place;
+        // A scroll of remove curse that is cursed itself says what others say, then falls to dust, and frees nothing (`read.c` `seffect_remove_curse`). A
+        // Knight took her Candelabrum for freed by one.
+        let void = |said: &Said| matches!(said, Said::Message(_, text) if text.contains("scroll disintegrates"));
+        if self.ruleset.finds_gear && row.said.iter().any(void) {
+            self.used.retain(|u| !matches!(u.how, Use::Lift { .. }));
+        }
         self.hears_again(&row, last, moved);
         if moved {
             self.shown.arrived = row.t;

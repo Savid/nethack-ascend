@@ -465,12 +465,26 @@ impl State {
         self.pack.relics().book && !self.invoked() && (self.hero.cursed_turn > self.found.proved || self.jinxed())
     }
 
+    /// Whether copies are to try its relics now: something cursed what it carries, and nothing tells yet what. Where they could not try each, they do so
+    /// again in a while, maybe in another body.
+    pub fn asks_relics(&self) -> bool {
+        const AGAIN: i64 = 20;
+        let due = |t: i64| self.hero.turn >= t + AGAIN || self.hero.cursed_turn > Some(t);
+        self.hexed() && !self.jinxed() && self.found.asked.is_none_or(due)
+    }
+
     /// Whether it has a scroll of remove curse for something else than the relics known to be cursed, without which there is no ritual. On the level of
     /// the vibrating square a Monk made one six times for his Bell, and read each confused for the curse that a potion of gain level needs: the
     /// ritual was at 304 s, and at 16 s for another from the same save.
     pub fn spares_cure(&self) -> bool {
         let scrolls = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
-        scrolls > if self.invoked() { 0 } else { self.cursed_relics() }
+        let untold = self.hero.cursed_turn.map_or(0, |_| self.found.untold.len() as u32);
+        scrolls
+            > if self.invoked() {
+                0
+            } else {
+                self.cursed_relics() + untold
+            }
     }
 
     /// How many relics are known to be cursed. A scroll of remove curse that is not blessed frees one, taken in hand.
@@ -817,9 +831,11 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if g.state.lacks_paper() && wash(g).await? {
         return Ok(true);
     }
-    if g.state.hexed() && !g.state.jinxed() && !g.copy {
-        g.state.found.proved = g.state.hero.cursed_turn;
-        invoke::tell(g).await?;
+    if g.state.asks_relics() && !g.copy {
+        g.state.found.asked = Some(g.state.hero.turn);
+        if invoke::tell(g).await? {
+            g.state.found.proved = g.state.hero.cursed_turn;
+        }
     }
     try_cures(g).await?;
     // At once: a Caveman set out with the scroll unread in four lines of six, and read it in none.

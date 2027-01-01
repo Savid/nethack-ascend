@@ -225,6 +225,11 @@ pub struct Notes {
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,
+    /// The turn that its copies last set out to try them, and the relics that none of them could.
+    #[serde(default)]
+    pub asked: Option<i64>,
+    #[serde(default)]
+    pub untold: Vec<Kind>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,

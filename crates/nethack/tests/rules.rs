@@ -5659,6 +5659,69 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
     }
 }
 
+/// It says what any other says, and then falls to dust. Of 116 that were read for a relic in 56 recorded games 41 were such.
+#[test]
+fn a_cursed_scroll_of_remove_curse_frees_nothing() {
+    for (then, bless) in [
+        (r#",[9,"The scroll disintegrates."]"#, Bless::Cursed),
+        ("", Bless::Uncursed),
+    ] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items = vec![
+            Item {
+                letter: Some('b'),
+                worn: Worn::WIELDED,
+                ..item(Kind::BELL_OF_OPENING, 1, Bless::Cursed)
+            },
+            Item {
+                id: 2,
+                letter: Some('s'),
+                ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed)
+            },
+        ];
+        s.does(r#"{"cmd":"send","keys":"rs"}"#);
+        s.take(view(
+            9,
+            &format!(r#""said":[[9,"You feel like someone is helping you."]{then}]"#),
+        ));
+        assert_eq!(s.pack.items[0].bless, bless, "{then}");
+    }
+}
+
+/// A vampire cannot hold the Bell, so that none of its copies can try it: of 35 such Bells 20 were cursed, and all were taken for
+/// clean.
+#[test]
+fn a_bell_that_no_copy_could_try_stays_in_doubt() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    for kind in [
+        Kind::CANDELABRUM_OF_INVOCATION,
+        Kind::BELL_OF_OPENING,
+        Kind::SPE_BOOK_OF_THE_DEAD,
+        Kind::SCR_REMOVE_CURSE,
+    ] {
+        s.pack.items.push(item(kind, 1, Bless::Uncursed));
+    }
+    (s.hero.turn, s.hero.cursed_turn) = (105, Some(100));
+    assert!(s.asks_relics());
+    assert!(s.takes_bound() && s.spares_cure());
+    s.hero.form = Some(Form::Vampire);
+    (s.found.asked, s.found.untold) = (Some(105), vec![Kind::BELL_OF_OPENING]);
+    assert!(s.hexed() && !s.asks_relics(), "at once again");
+    assert!(!s.takes_bound() && !s.spares_cure(), "the scroll is for the Bell");
+    s.hero.turn = 125;
+    assert!(s.asks_relics(), "in a while");
+    (s.hero.turn, s.hero.cursed_turn) = (110, Some(108));
+    assert!(s.asks_relics(), "after another curse");
+    s.found.proved = Some(108);
+    assert!(!s.asks_relics());
+}
+
 /// Eight that an air elemental can do nothing to stood about a Tourist on Air, and nothing to him: what his ring makes of him there breaks out of them.
 #[test]
 fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {

@@ -311,7 +311,10 @@ pub async fn spoils(c: &mut Game, relic: Kind) -> Result<bool, Halt> {
             if says(c, "can't handle") {
                 return Err(Stop::Lacks("hand that holds silver".to_owned()).into());
             }
-            it.spe > 0 && !says(c, "othing happens") && !says(c, "opens") && near(c) > foes
+            if it.spe <= 0 {
+                return Err(Stop::Lacks("charge in the Bell".to_owned()).into());
+            }
+            !says(c, "othing happens") && !says(c, "opens") && near(c) > foes
         }
         _ => {
             if !it.lit {
@@ -324,11 +327,12 @@ pub async fn spoils(c: &mut Game, relic: Kind) -> Result<bool, Halt> {
 
 /// Finds out which relics are cursed, by copies that use them away from the square: the candles of a cursed Candelabrum go out as they are lit,
 /// a cursed Book raises the dead (`spell.c` `deadbook`), and so does a cursed Bell with a charge, where another opens something or nothing
-/// (`apply.c` `use_bell`).
-pub async fn tell(g: &mut Game) -> Result<(), Halt> {
+/// (`apply.c` `use_bell`). Says whether they tried each: a vampire, or whoever a werebeast has bitten, cannot hold the Bell, and an empty one tells
+/// nothing. Of 35 Bells that no copy could try 20 were cursed, and were taken for clean.
+pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 12;
     if !RELICS.iter().all(|k| g.state.pack.holds(*k)) {
-        return Ok(());
+        return Ok(false);
     }
     let set = g.copies(COPIES, "the relics tried", |i, c| {
         Box::pin(async move {
@@ -350,13 +354,15 @@ pub async fn tell(g: &mut Game) -> Result<(), Halt> {
         .filter(|(_, n)| *n > 0)
         .map(|(k, _)| k)
         .collect();
+    let untold = RELICS.into_iter().zip(votes).filter(|(_, n)| *n == 0);
+    g.state.found.untold = untold.map(|(k, _)| k).collect();
     tracing::info!(?bound, ?votes, "the relics tried");
     g.state.pack.learn(|i| {
         if bound.contains(&i.kind) {
             i.bless = Bless::Cursed;
         }
     });
-    Ok(())
+    Ok(g.state.found.untold.is_empty())
 }
 
 impl State {
@@ -364,9 +370,16 @@ impl State {
     /// on the vibrating square alone (`artifact.c` `retouch_object`). A Tourist read one scroll after another for whatever else she had in hand, and
     /// stood on the square with a cursed Bell.
     pub fn takes_bound(&self) -> bool {
-        let bound = self.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
+        let bound = self.bound_relic();
         let silver = bound.is_some_and(|i| i.kind == Kind::BELL_OF_OPENING);
         !silver || !self.hero.shuns_silver() || square(self) == Some(self.hero.at)
+    }
+
+    /// The relic to free first: one known to be cursed, or one that no copy could try since something was.
+    pub fn bound_relic(&self) -> Option<&Item> {
+        let untold = |i: &Item| self.hero.cursed_turn.is_some() && self.found.untold.contains(&i.kind);
+        let known = self.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
+        known.or_else(|| self.pack.find(untold))
     }
 }
 
@@ -457,11 +470,8 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     };
     let read = scroll(&g.state).map(|i| i.id);
     let relic = |i: &Item| RELICS.contains(&i.kind);
-    let bound = g
-        .state
-        .pack
-        .find(|i| relic(i) && i.cursed())
-        .or_else(|| g.state.pack.find(relic));
+    let bound = g.state.bound_relic().or_else(|| g.state.pack.find(relic));
+    let freed = bound.map(|i| i.kind);
     if let Some(r) = bound.and_then(|i| i.letter).filter(|_| !blessed) {
         g.keys(format!("w{r}")).await?;
     }
@@ -474,8 +484,11 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.cures.push(of);
         g.state.hears_cures(&[of]);
     }
-    // Nothing tells which of them it was: with one scroll for all of them it goes on.
-    if !blessed && !spoiled {
+    if !spoiled {
+        g.state.found.untold.retain(|k| !blessed && Some(*k) != freed);
+    }
+    // Nothing tells which of them it was: with one scroll for all of them it goes on, but for one that no copy could try.
+    if !blessed && !spoiled && g.state.found.untold.is_empty() {
         g.state.hero.cursed_turn = None;
     }
     Ok(true)
