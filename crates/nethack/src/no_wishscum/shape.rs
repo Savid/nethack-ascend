@@ -2235,15 +2235,9 @@ async fn change(g: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     Ok(if ill { !h.is(ILL) } else { h.form.is_some_and(fits) })
 }
 
-/// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as
-/// something that lays eggs, under a pack it could not move. Says whether it was asked.
-pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
-    const ASKS: &str = "Become what kind of monster";
-    let s = &g.state;
-    if !s.ruleset.finds_gear || !s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
-        return Ok(false);
-    }
-    let form = match s.hero.form {
+/// What it says to be where the game asks that and nobody had a body in mind.
+pub fn asked_for(s: &State) -> Form {
+    match s.hero.form {
         // The genetic engineers that come to a hero on the Planes ask too.
         _ if s.in_branch(Branch::Planes) => s.suited(),
         // One bite of a worm is the high priest's end.
@@ -2251,6 +2245,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
             Form::Worm
         }
         Some(Form::Xorn) => Form::Xorn,
+        // Over water its wings are all that bears it: vampires halfway over Medusa's sea became xorns, fell in, and lost cloak, scrolls and half of their HP.
+        Some(form) if climb::soars(s) || s.hero.floats() && drowns(s.underfoot()) => form,
         // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
         // So did a Valkyrie for 163 s on the one square of floor in the rock of Baalzebub's lair.
         _ if s.pack.relics().amulet && (s.walled() || s.pocketed()) => Form::Xorn,
@@ -2260,7 +2256,18 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         // It has the most HP, they come back, and it has hands. An elemental has 40, and a Barbarian came to Orcus as one with three charges
         // that she could not zap.
         _ => Form::Lich,
-    };
+    }
+}
+
+/// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as
+/// something that lays eggs, under a pack it could not move. Says whether it was asked.
+pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
+    const ASKS: &str = "Become what kind of monster";
+    let s = &g.state;
+    if !s.ruleset.finds_gear || !s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
+        return Ok(false);
+    }
+    let form = asked_for(s);
     // It has to be something.
     let mut bodies = [form].into_iter().chain(Form::ALL);
     let body = bodies.find_map(|f| g.state.hero.body(f)).unwrap_or_default();

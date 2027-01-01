@@ -22,7 +22,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{ink, past};
+use nethack::no_wishscum::{ink, past, shape};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::watch::{Bare, Course};
@@ -3237,7 +3237,16 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     ));
     assert_eq!(s.boulders(), [up]);
     assert!(form(&mut s, Form::Xorn, 62) && !climb::open(&s, Some(Form::Vampire)));
-    assert!(form(&mut s, Form::Vampire, 20) && !form(&mut s, Form::Vampire, 8));
+    s.hero.conditions = Conditions::FLYING;
+    assert!(form(&mut s, Form::Vampire, 14) && !form(&mut s, Form::Vampire, 8));
+    // The ring may ask for the next body halfway over: wings are all that bears it there.
+    form(&mut s, Form::Vampire, 58);
+    assert_eq!(shape::asked_for(&s), Form::Vampire);
+    s.hero.conditions = Conditions::default();
+    form(&mut s, Form::Xorn, 58);
+    assert_eq!(shape::asked_for(&s), Form::Xorn);
+    (s.hero.form, s.hero.at) = (None, Square::new(62, 11));
+    assert_eq!(shape::asked_for(&s), Form::Xorn);
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!failed(&mut s, 71), "on the way down");
     form(&mut s, Form::Xorn, 71);
