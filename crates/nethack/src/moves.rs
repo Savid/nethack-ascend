@@ -632,8 +632,7 @@ pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square
     let h = &g.state.hero;
     // The reader stops short of whoever comes near: a Ranger with the Bell took the rock about her for firm, and stood in it for good.
     let held = (h.place, h.at, h.turn) == (place, at, turn) && !g.state.pressed(3);
-    let rock = |t: Terrain| t != Terrain::Floor && t != Terrain::WaterWall && !drowns(t);
-    let rock = g.state.level().is_some_and(|l| rock(l.terrain(next)));
+    let rock = g.state.level().is_some_and(|l| l.terrain(next).firms());
     if held && rock && g.state.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
         return true;
