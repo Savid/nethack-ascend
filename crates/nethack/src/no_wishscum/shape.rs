@@ -1251,7 +1251,7 @@ impl State {
 
 /// Has copies read that scroll, wait for a body among the genetic engineers and go on up in it, and does so itself where the best of them came further or
 /// to more than those that only went on. One touch in five makes a new man of it (`polyself.c`), and a hero whose own HP are few dies of the next claw: in
-/// plain NetHack five that only stood there were dead in 3 to 33 turns. Says whether it did.
+/// plain NetHack four heroes that only stood there died within 40 turns in 12 tries of 14. Says whether it did.
 pub async fn breed(g: &mut Game, body: Form) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The turns that one waits for a body, and those that it goes on for.
