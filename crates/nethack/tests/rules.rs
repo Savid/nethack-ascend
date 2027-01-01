@@ -5239,6 +5239,19 @@ fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
     assert!(own.reverts(), "beside the stairs");
 }
 
+/// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
+#[test]
+fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {
+    let asks = |prompt: &str| {
+        let mut s = State::default();
+        s.view.prompt = Some(prompt.to_owned());
+        s.asks_level()
+    };
+    assert!(asks("To what level do you want to teleport?"));
+    assert!(!asks("Where do you want to be teleported?"));
+    assert!(!State::default().asks_level());
+}
+
 /// From the ritual to the Amulet it goes in whatever body brings it there, as the others do, and before and after that in its own.
 #[test]
 fn a_hero_of_its_own_body_goes_to_the_amulet_in_any() {
