@@ -32,6 +32,9 @@ pub struct Dungeon {
     /// What things that look alike are, as the hero has learned it, by their class and look: "Potion smoky".
     #[serde(default)]
     pub looks: BTreeMap<String, Kind>,
+    /// Those of them that the game itself named, or that a wish brought.
+    #[serde(default)]
+    sure: BTreeSet<String>,
 }
 
 /// The squares seen of the Wizard's Tower that take more than its outer walls, which are 82.
@@ -163,6 +166,36 @@ impl Dungeon {
         all.filter(|p| self.met.iter().all(|m| m.place != *p)).collect()
     }
 
+    /// Takes in which kind the game itself says a look is. Nothing else looks so, and no guess at either stands beside it.
+    pub fn looks_so(&mut self, look: String, kind: Kind) {
+        if self.sure.contains(&look) && self.looks.get(&look) == Some(&kind) {
+            return;
+        }
+        self.looks.retain(|_, k| *k != kind);
+        self.looks.insert(look.clone(), kind);
+        self.sure.insert(look);
+        let looks = &self.looks;
+        self.sure.retain(|l| looks.contains_key(l));
+    }
+
+    /// Takes in guesses at what looks are, and forgets those that can't be: in one game each kind looks one way (`o_init.c` `shuffle`). Of two looks for
+    /// one kind the one that the game named is right, and where it named neither nobody knows which. Says of which kinds there were two.
+    pub fn guesses(&mut self, guessed: Vec<(String, Kind)>) -> BTreeSet<Kind> {
+        let new = guessed.into_iter().filter(|(l, _)| !self.sure.contains(l));
+        self.looks.extend(new);
+        let twice = self.twice();
+        let sure = &self.sure;
+        self.looks.retain(|l, k| !twice.contains(k) || sure.contains(l));
+        twice
+    }
+
+    /// The kinds that several looks are taken for.
+    pub fn twice(&self) -> BTreeSet<Kind> {
+        let mut once = BTreeSet::new();
+        let again = self.looks.values().filter(|k| k.shuffled() && !once.insert(**k));
+        again.copied().collect()
+    }
+
     /// Takes in what a copy of the game saw, and says whether it met or could name a level that this game could not. The rooms of
     /// one this game never stood on may come out otherwise for it.
     pub fn hear(&mut self, told: &Dungeon) -> bool {
@@ -170,7 +203,11 @@ impl Dungeon {
             return false;
         }
         for (look, kind) in &told.looks {
-            self.looks.entry(look.clone()).or_insert(*kind);
+            if told.sure.contains(look) {
+                self.looks_so(look.clone(), *kind);
+            } else {
+                self.looks.entry(look.clone()).or_insert(*kind);
+            }
         }
         for (place, depth) in told.met.iter().map(|m| (m.place, told.depth(m.place))) {
             self.enter(place, depth);

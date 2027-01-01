@@ -3565,14 +3565,19 @@ async fn warped(c: &mut Game, (place, at): (Place, Square)) -> Result<bool, Halt
         "You feel disoriented for a moment",
         "You feel very disoriented",
     ];
-    let told = |m: &String| TELLS.iter().any(|t| m.contains(t));
-    let asks = |p: &str| p.contains("To what level") || p.contains(jump::WHERE);
+    // An arch-lich and a tengu teleport by themselves one turn in 85 (`allmain.c`), with the same words. They go to no other level so.
+    let strays = matches!(c.state.hero.form, Some(Form::Lich | Form::Tengu));
+    let told = |m: &String| match strays {
+        true => m.contains("materialize on") || m.contains("very disoriented"),
+        false => TELLS.iter().any(|t| m.contains(t)),
+    };
+    let asks = |p: &str| p.contains("To what level") || !strays && p.contains(jump::WHERE);
     let view = &c.state.view;
     if view.messages.iter().any(told) || view.prompt.as_deref().is_some_and(asks) || c.state.hero.place != place {
         return Ok(true);
     }
     settle(c).await?;
-    Ok(c.state.view.prompt.is_none() && !c.state.view.engulfed && c.state.hero.at.dist(at) > 2)
+    Ok(!strays && c.state.view.prompt.is_none() && !c.state.view.engulfed && c.state.hero.at.dist(at) > 2)
 }
 
 /// A copy's use of one, to see whether it is of that kind.

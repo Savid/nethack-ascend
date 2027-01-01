@@ -513,6 +513,7 @@ impl State {
         let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
         let had: Vec<Item> = self.robbed.iter().chain(laid).cloned().collect();
         let fishes = self.ruleset.wish_fishing;
+        let asked = self.wished.as_ref().filter(|w| w.now()).and_then(Wished::kind);
         let new = self
             .pack
             .next(items, &had, &mut self.wished, &self.dungeon.looks, fishes);
@@ -522,6 +523,12 @@ impl State {
         let wore = |i: &Item| old.items.iter().any(|o| o.id == i.id && o.on());
         let dons = |i: &Item| i.on() && matches!(i.slot(), Some(Slot::Gloves | Slot::Boots)) && !wore(i);
         self.found.donned = self.pack.find(dons).map(|i| i.id).or(self.found.donned);
+        let came = |i: &&Item| old.all().all(|o| o.id != i.id || o.count < i.count) && !i.look.is_empty();
+        if let Some(kind) = asked.filter(|k| k.shuffled() && self.wished.is_none())
+            && let Some(wish) = self.pack.all().filter(came).find(|i| i.kind == kind)
+        {
+            Arc::make_mut(&mut self.dungeon).looks_so(wish.known_by(), kind);
+        }
         self.learn_looks();
         self.passes_wicks(&old);
         let gone = |i: &Item| self.pack.all().all(|n| n.id != i.id);
@@ -558,8 +565,25 @@ impl State {
         let new = |i: &&Item| self.dungeon.looks.get(&i.known_by()) != Some(&i.kind);
         let learned = self.pack.all().filter(known).filter(new);
         let learned: Vec<_> = learned.map(|i| (i.known_by(), i.kind)).collect();
-        if !learned.is_empty() {
-            Arc::make_mut(&mut self.dungeon).looks.extend(learned);
+        if learned.is_empty() && self.dungeon.twice().is_empty() {
+            return;
+        }
+        let twice = Arc::make_mut(&mut self.dungeon).guesses(learned);
+        if twice.is_empty() {
+            return;
+        }
+        // A Tourist took his scroll of remove curse for a map, as he had named another look so, and zapped paper for such a one 169 times.
+        let looks = &self.dungeon.looks;
+        let forgets = |i: &mut Item| {
+            if twice.contains(&i.kind) && !i.look.is_empty() && !looks.contains_key(&i.known_by()) {
+                i.kind = Kind::unknown(i.kind.class());
+            }
+        };
+        let held = self.pack.items.iter_mut().chain(&mut self.robbed);
+        let away = self.laid.iter_mut().chain(&mut self.dropped).map(|(_, i)| i);
+        for i in held.chain(away).chain(self.taken.iter_mut().map(|(_, i)| i)) {
+            forgets(i);
+            i.contents.iter_mut().for_each(forgets);
         }
     }
 

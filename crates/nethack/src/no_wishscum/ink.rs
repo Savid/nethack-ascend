@@ -272,7 +272,9 @@ pub async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>
     if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
     }
-    let came = |i: &&Item| i.kind != Kind::SCR_BLANK_PAPER && !had.contains(&(i.id, i.count));
+    // Fire takes some of a stack meanwhile, and that is no new one: a Tourist's scrolls of remove curse went for the map that a copy wrote beside a fire ant.
+    let more = |i: &Item| had.iter().all(|(id, n)| *id != i.id || i.count > *n);
+    let came = |i: &&Item| i.kind != Kind::SCR_BLANK_PAPER && more(i);
     let new = |i: &&Item| i.kind.class() == kind.class() && came(i);
     // Hands that fumble let it fall where the hero stands (`invent.c` `hold_another_object`): a Wizard's copies wrote him 60 maps a set, and read none.
     if let Some(name) = c.state.view.messages.iter().find_map(|m| slipped(m).map(str::to_owned))

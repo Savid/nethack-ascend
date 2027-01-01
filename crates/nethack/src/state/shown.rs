@@ -189,6 +189,15 @@ impl State {
                 Arc::make_mut(&mut self.dungeon).altar(place, altar, side);
             }
         }
+        // Before the pack, whose own guesses don't stand against it.
+        for (look, known) in row.disc.into_iter().flatten() {
+            if let (Known::Kind(kind), Ok(look)) = (known, u16::try_from(look))
+                && kind.shuffled()
+            {
+                let look = super::pack::look_of(kind.class(), Kind(look).info().look);
+                Arc::make_mut(&mut self.dungeon).looks_so(look, kind);
+            }
+        }
         if row.whole != 0 || !row.inv.is_empty() || !row.less.is_empty() {
             let old = |n: u32| self.shown.again.get(&n).copied().unwrap_or(n);
             let less: Vec<u32> = row.less.iter().map(|n| old(*n)).collect();
@@ -240,16 +249,6 @@ impl State {
                 w.came = row.said.iter().filter_map(letter).collect();
             }
             self.repack(items);
-        }
-        if let Some(disc) = row.disc {
-            let looks = &mut Arc::make_mut(&mut self.dungeon).looks;
-            for (look, known) in disc {
-                if let (Known::Kind(kind), Ok(look)) = (known, u16::try_from(look))
-                    && kind.shuffled()
-                {
-                    looks.insert(super::pack::look_of(kind.class(), Kind(look).info().look), kind);
-                }
-            }
         }
         for (skill, level, most, may) in row.skills.into_iter().flatten() {
             self.hero.skills.retain(|s| s.skill != skill);
