@@ -3,7 +3,7 @@
 
 use super::castle::DOOMED;
 use super::live::shifted;
-use super::{brawl, ink, loot, past};
+use super::{brawl, ink, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};

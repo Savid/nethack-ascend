@@ -5030,6 +5030,25 @@ fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
     }
 }
 
+/// Eight that an air elemental can do nothing to stood about a Tourist on Air, and nothing to him: what his ring makes of him there breaks out of them.
+#[test]
+fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
+    let on = |dl: i16, dep: i16, hemmed: bool| {
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ruleset: &NO_WISHSCUM,
+            hemmed,
+            ..State::default()
+        };
+        let hero = format!(r#""whole":1,"hero":{{"x":42,"y":6,"dn":7,"dl":{dl},"dep":{dep}}}"#);
+        s.take(view(5, &hero));
+        s.suited()
+    };
+    assert_eq!(on(4, -2, true), Form::Dragon);
+    assert_eq!(on(4, -2, false), Form::Air);
+    assert_eq!(on(3, -3, true), Form::Air, "on Fire");
+}
+
 /// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
 /// before it does anything else, and is saved elsewhere.
 #[test]
