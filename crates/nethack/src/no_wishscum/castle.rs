@@ -1485,7 +1485,7 @@ const SHARP: [&str; 9] = [
 /// (`dokick.c` `kick_object`), and the wand that lay there flew to the far wall of the tower: a Valkyrie stood on its open chest for 553 s.
 fn kicks_open(here: &str) -> bool {
     let shut = |l: &str| l.contains("chest") && !["empty", "broken", "unlocked"].iter().any(|w| l.contains(w));
-    !here.contains("hings that are here") && !here.contains("objects here") && here.lines().any(shut)
+    !piled(here) && here.lines().any(shut)
 }
 
 /// Whether a look or a word tells that the chest underfoot is empty. Of two a word may mean either, so the look has to tell it of each: a Samurai stood
@@ -1514,9 +1514,9 @@ pub(super) fn tips_over(menu: &[(char, String)]) -> Option<String> {
     Some(next.map_or(r"\e".to_owned(), |(k, _)| k.to_string()))
 }
 
-/// Whether the look underfoot tells of more than one thing. Of very many it may not name all.
+/// Whether the look underfoot tells of more than one thing: of those it has the names alone, without the list's head.
 fn piled(here: &str) -> bool {
-    here.contains("hings that are here") || here.contains("bjects here")
+    !here.is_empty() && !["You see here", "You feel here"].iter().any(|w| here.contains(w))
 }
 
 /// The keys that choose every wand in the list of what to pick up, and `more` of the lines in sight. Of a pile the list has several pages and shows one:
@@ -1656,8 +1656,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
         }
-        // What the chest gave up may lie in a pile whose look does not tell of it: a Tourist stood on his wand for 290 s, with 23 things on its square. The
-        // list of what to pick up has them all, and takes no turn where no wand is chosen.
+        // What the chest gave up may lie in a pile whose look does not tell of it. The list of what to pick up has all, and takes no turn where no wand is
+        // chosen.
         if !lies && wands.is_empty() && emptied(&g.state) && piled(&here) {
             g.keys(",").await?;
             if !g.state.view.menu().is_empty() {
@@ -1775,7 +1775,7 @@ mod tests {
             assert!(kicks_open(here), "{here}");
         }
         for here in [
-            "Things that are here:\na balsa wand\na chest",
+            "a balsa wand; a chest",
             "You see here an empty broken chest.",
             "You see here an unlocked chest.",
             "You see here a balsa wand.",
@@ -1804,22 +1804,18 @@ mod tests {
         s.view.messages = vec!["The chest is empty.".to_owned()];
         for (here, empty) in [
             ("You see here an unlocked chest.", true),
-            ("Things that are here:; an empty unlocked chest; a broken chest", false),
-            (
-                "Things that are here:; an empty unlocked chest; an empty broken chest",
-                true,
-            ),
+            ("an empty unlocked chest; a broken chest", false),
+            ("an empty unlocked chest; an empty broken chest", true),
         ] {
             s.view.here = Some(here.to_owned());
             assert_eq!(emptied(&s), empty, "{here}");
         }
     }
 
-    /// Of 23 things on the chest's square the first page of the list had no wand.
+    /// A Tourist stood on his wand for 290 s: of 23 things on its square the first page of the list had none.
     #[test]
     fn a_wand_in_a_pile_is_picked_up_from_any_page() {
-        assert!(piled("Things that are here:; an empty unlocked chest; a crossbow"));
-        assert!(piled("There are many objects here."));
+        assert!(piled("a crossbow; an empty unlocked chest"));
         assert!(!piled("You see here an empty unlocked chest."));
         assert_eq!(picks("cd"), r"cd:wand\r\r");
     }
