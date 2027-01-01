@@ -407,13 +407,18 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
+    if above && jump::tells(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
     if above && on && shown && s.strides() {
         let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(60);
         // A vampire has some 55 HP. A Samurai went down as one 90 times, her charge kept for the worm, and never came to the temple: that one is
         // to be wrested from the empty wand beside him.
-        let slight = s.hero.form.is_none() || s.hero.form == Some(Form::Vampire) && s.hero.hp_max < 80;
+        // Nor has a mind flayer more: a ring of silver makes one of who would be a vampire.
+        let small = matches!(s.hero.form, Some(Form::Vampire | Form::Flayer));
+        let slight = s.hero.form.is_none() || small && s.hero.hp_max < 80;
         if slight && s.remakes() > 0 && shape::turn(g, Form::Lich).await? {
             return Ok(true);
         }

@@ -438,6 +438,23 @@ pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
     Ok(cursed)
 }
 
+/// The same of all such scrolls, for the jumps to the temple, once it knows of a curse on what it carries: the Wizard names none of the things that he
+/// curses. A cursed one leads off the level there, and a Valkyrie went down with three that she took for sound. Says whether one is.
+pub async fn tells(g: &mut Game) -> Result<bool, Halt> {
+    const MOST: usize = 4;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    if g.copy || !shown || !sees || s.hero.cursed_turn.is_none() || !s.hero.form.is_none_or(Form::hands) {
+        return Ok(false);
+    }
+    let mut cursed = false;
+    for _ in 0..MOST {
+        cursed |= tell(g).await?;
+    }
+    Ok(cursed)
+}
+
 /// Jumps down from the Valley by a scroll that is cursed. One in ten goes to one of the three levels below (`teleport.c`
 /// `random_teleport_level`), and that is a level nobody has seen, where it knows all that lie above. Says whether it went.
 pub async fn down(g: &mut Game) -> Result<bool, Halt> {
