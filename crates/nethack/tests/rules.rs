@@ -3379,6 +3379,66 @@ fn lava_parts_an_arch_lich_from_the_stairs_up() {
     );
 }
 
+/// Two Wizards and a Healer went round and round over the five levels that Vlad's Tower may rise from for minutes, and took each for looked over with most of
+/// it unseen. A Monk had two squares of lava before such a part, and a wand of cold.
+#[test]
+fn a_level_has_gaps_where_a_walk_leads_to_what_nobody_has_seen() {
+    let (wall, lava) = (1, 40);
+    let place = Place::new(Branch::Gehennom, 12);
+    // A hall of three squares, closed but for the east, where `there` is, and one more square of floor behind that.
+    let hall = |there: Option<u8>| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let mut land = Vec::new();
+        for (x, y) in (19..24).flat_map(|x| (8..11).map(move |y| (x, y))) {
+            let code = match (x, y) {
+                (20..=22, 9) => Some(FLOOR),
+                (23, 9) => there,
+                _ => Some(wall),
+            };
+            land.extend(code.map(|code| format!("[{},{code}]", Square::new(x, y).cell())));
+        }
+        if there == Some(lava) {
+            land.push(format!("[{},{FLOOR}]", Square::new(24, 9).cell()));
+        }
+        let hero = r#"{"x":20,"y":9,"dn":1,"dl":12,"dep":40}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s.hero.form = Some(Form::Lich);
+        s
+    };
+    assert!(!hall(Some(wall)).has_gaps(place), "all of it was seen");
+    let mut s = hall(None);
+    assert!(s.has_gaps(place) && s.gaps_at(40));
+    let id = s.level().expect("the level").id.clone();
+    s.found.peeked.push((id, Square::new(22, 9)));
+    assert!(!s.has_gaps(place), "it was there");
+    assert!(
+        s.has_gaps(Place::new(Branch::Gehennom, 11)),
+        "a level that it was never on"
+    );
+    // A map of a level rules it out for the search only where it has no such hole.
+    let mut s = hall(None);
+    s.found.mapped.push(place);
+    assert!(!s.ruled_out("the stairs", 40));
+    let mut s = hall(Some(wall));
+    s.found.mapped.push(place);
+    assert!(s.ruled_out("the stairs", 40));
+    // Over lava it takes wings or cold.
+    let mut s = hall(Some(lava));
+    assert!(!s.has_gaps(place));
+    let mut wand = item(Kind::WAN_COLD, 1, Bless::Uncursed);
+    (wand.letter, wand.spe) = (Some('z'), 2);
+    s.pack.items.push(wand);
+    assert!(s.has_gaps(place));
+    s.hero.form = Some(Form::Worm);
+    assert!(!s.has_gaps(place), "it has no hands for that");
+}
+
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
 /// 65 of 66 lines of hers ended among the eels.
 #[test]

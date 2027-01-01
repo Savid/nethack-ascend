@@ -540,10 +540,11 @@ pub const SEEKS: usize = 8;
 impl State {
     /// Whether a level has not `what` it looks for, as a map of it was read: heroes went back up to levels that they had one of. Once none of the levels
     /// had it a map proves nothing, as something may lie on what it did not show: a Samurai had read one of all five that Vlad's Tower may rise from, and
-    /// went to none of them again for 9,000 turns.
+    /// went to none of them again for 9,000 turns. Nor does one with holes that a walk leads to: a Healer's two had 500 squares in them that nobody had seen.
     pub fn ruled_out(&self, what: &str, depth: i16) -> bool {
         let missed = self.found.missed.iter().any(|m| m == what);
-        !missed && self.found.mapped.iter().any(|p| self.dungeon.depth(*p) == depth)
+        let told = |p: &&Place| self.dungeon.depth(**p) == depth && self.gap(**p).is_none();
+        !missed && self.found.mapped.iter().any(|p| told(&p))
     }
 }
 
@@ -668,11 +669,15 @@ where
         let left = depths(&g.state)
             .into_iter()
             .filter(|d| !gone.contains(d) && !read(&g.state, *d));
+        // Once all were looked over in vain those come first that it has not seen all of.
+        let again = g.state.found.missed.iter().any(|m| m == what);
+        let seen = |d: i16| again && !g.state.gaps_at(d);
         let Some(depth) = left.min_by_key(|d| {
             if finds {
-                (*d - here).unsigned_abs() + if *d < here { 9 } else { 0 }
+                let off = (*d - here).unsigned_abs() + if *d < here { 9 } else { 0 };
+                (seen(*d), off)
             } else {
-                d.abs_diff(here)
+                (false, d.abs_diff(here))
             }
         }) else {
             break;
@@ -696,6 +701,11 @@ where
                 looked => looked?,
             }
         }
+        // A level is not done with while a walk leads to where nobody has seen what is there. In a crowd such a look is over in a moment: a Wizard went
+        // round over five levels for 227 s, and for 300 s in another game, each struck off with most of its squares unseen and the stairs on one of them.
+        if finds && !found(&g.state) && g.state.depth() == depth && trek::peeks(g).await? {
+            return Err(Stop::Alone.into());
+        }
         if finds && !found(&g.state) {
             g.state.found.vain.entry(what.to_owned()).or_default().push(depth);
             return Err(Stop::Alone.into());
@@ -706,6 +716,7 @@ where
     }
     // Once all are looked over in vain they are looked over again, and on foot.
     g.state.found.vain.remove(what);
+    g.state.found.peeked.clear();
     if finds && !g.state.found.missed.iter().any(|m| m == what) {
         g.state.found.missed.push(what.to_owned());
     }
