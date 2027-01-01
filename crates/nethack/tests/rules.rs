@@ -2301,6 +2301,14 @@ fn a_hero_that_makes_its_own_leap_wishes_for_charges() {
     assert_eq!(wish(&own), Some(Kind::SCR_CHARGING));
     let rich = with(&[(daze, 1), (leap, 1), (Kind::SCR_CHARGING, 4)]);
     assert_eq!(wish(&rich), Some(Kind::SPEED_BOOTS), "it has bodies enough");
+    // Past that, with boots, a ring of polymorph and what digs, one leap is enough as well.
+    let gear = [(Kind::SPEED_BOOTS, 1), (Kind::RIN_POLYMORPH, 1), (Kind::WAN_DIGGING, 1)];
+    let mut down = with(&gear);
+    down.reached.insert(Goal::Bell);
+    down.pack.items.iter_mut().for_each(|i| i.spe = 5);
+    assert_eq!(wish(&down), Some(leap));
+    down.pack.items.push(item(leap, 1, Bless::Cursed));
+    assert_eq!(wish(&down), Some(Kind::SCR_CHARGING));
 }
 
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
