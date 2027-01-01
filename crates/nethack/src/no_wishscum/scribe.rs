@@ -554,10 +554,17 @@ impl State {
         });
     }
 
+    /// How many scrolls that charge it can lay down for one that frees a relic, where it has no other paper: the last one as well while its wand has a charge
+    /// left after that, as without such a scroll there is no ritual. A Samurai with three charges and a scroll kept both for 150 s, his Bell cursed.
+    pub fn fills_to_lay(&self) -> u32 {
+        let kept = u32::from(self.pack.charges(Kind::WAN_POLYMORPH) < 2);
+        self.fills().saturating_sub(kept)
+    }
+
     /// Whether it has something to lift a curse with, or to make that of.
     pub fn may_lift(&self) -> bool {
         let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
-        let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
+        let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills_to_lay() > 0;
         let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
         let fills = self.fills() > 0 && self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
         let zaps = self.shifter().is_some() || fills;
@@ -854,10 +861,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         let bound = g.state.cursed_relics();
         // One that charges makes it as well as any, where the wand can do without.
         let (is, n): (fn(&Item) -> bool, u32) = match (sum(Item::sound), sum(Item::spare)) {
-            (0, 0) => (
-                |i| i.kind == Kind::SCR_CHARGING && !i.cursed(),
-                g.state.fills().saturating_sub(1),
-            ),
+            (0, 0) => (|i| i.kind == Kind::SCR_CHARGING && !i.cursed(), g.state.fills_to_lay()),
             (0, n) => (Item::spare, n),
             (n, _) => (Item::sound, n),
         };

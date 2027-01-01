@@ -5691,6 +5691,25 @@ fn a_cursed_scroll_of_remove_curse_frees_nothing() {
     }
 }
 
+/// The last scroll that charges is paper for the one that frees a relic while the wand has two charges.
+#[test]
+fn the_last_scroll_of_charging_frees_a_relic() {
+    for (charges, fills, lays) in [(3, 1, 1), (2, 1, 1), (1, 1, 0), (1, 2, 1), (0, 1, 0), (5, 0, 0)] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        if fills > 0 {
+            s.pack.items.push(item(Kind::SCR_CHARGING, fills, Bless::Uncursed));
+        }
+        assert_eq!(s.fills_to_lay(), lays, "{charges} {fills}");
+    }
+}
+
 /// A vampire cannot hold the Bell, so that none of its copies can try it: of 35 such Bells 20 were cursed, and all were taken for
 /// clean.
 #[test]
