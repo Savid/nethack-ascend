@@ -58,6 +58,16 @@ impl State {
         above && self.seeks_amulet() && any(&|i| sound(i) || wand(i)) && crosses()
     }
 
+    /// Whether no bath is to wash its scrolls blank: between the ritual and the Amulet it teleports by one of teleportation as an arch-lich, whom a wand of
+    /// polymorph makes of it even where that seems empty. A Samurai washed three of them for one of magic mapping, and had no way to the temple.
+    pub fn keeps_dry(&self) -> bool {
+        let sound = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        let lich = self.hero.form == Some(Form::Lich)
+            || self.alters()
+            || self.chooses() && self.pack.holds(Kind::WAN_POLYMORPH);
+        self.seeks_amulet() && lich && self.pack.items.iter().any(sound)
+    }
+
     /// The wand that changes it.
     pub fn shifter(&self) -> Option<char> {
         let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
