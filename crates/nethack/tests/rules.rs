@@ -570,6 +570,14 @@ fn shortest(block: &[u8], from: usize, to: usize) {
     let (whole, most) = (Reach::new(level, from, &Way::default()), 6);
     let near = Reach::within(level, from, most, &Way::default());
     assert_eq!(Reach::of(level, from, to, &Way::default()), whole.cost(to));
+    let stone = Way {
+        phases: true,
+        ..Way::default()
+    };
+    assert_eq!(
+        Reach::of(level, from, to, &stone),
+        Reach::new(level, from, &stone).cost(to)
+    );
     for q in (0..CELLS).map(Square::of_cell) {
         let within = |r: &Reach| r.cost(q).filter(|c| *c <= most);
         assert_eq!(within(&near), within(&whole));
