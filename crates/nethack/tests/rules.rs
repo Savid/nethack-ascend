@@ -3550,7 +3550,9 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
     let mut s = below_the_town(20, 1);
     assert!(climb::spares(&s), "where the Amulet was lifted");
-    s.course.fruitless = Some((s.hero.place, 3));
+    s.course.fruitless = Some((s.hero.place, 9));
+    assert!(climb::spares(&s), "with nine lives lost there");
+    s.course.fruitless = Some((s.hero.place, 10));
     assert!(!climb::spares(&s), "where life after life comes to nothing");
     s.hero.place.level = 19;
     assert!(climb::spares(&s), "on another level");
@@ -3563,10 +3565,13 @@ fn the_last_potion_is_for_the_town_of_orcus() {
         }
         climb::spares(&s)
     };
-    assert!(spares(&[(false, 1)]), "after one set of which nobody lived");
-    assert!(!spares(&[(false, 1), (false, 1)]), "after two");
-    assert!(!spares(&[(false, 6)]), "after a long one");
-    assert!(spares(&[(false, 1), (true, 9), (false, 1)]), "one lived between");
+    assert!(spares(&[(false, 1); 7]), "after seven sets of which nobody lived");
+    assert!(!spares(&[(false, 1); 8]), "after eight");
+    assert!(!spares(&[(false, 6); 4]), "a long one counts for two");
+    assert!(
+        spares(&[[(false, 1); 7].as_slice(), &[(true, 9)], &[(false, 1); 7]].concat()),
+        "one lived between"
+    );
 }
 
 /// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
