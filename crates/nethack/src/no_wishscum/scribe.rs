@@ -1353,8 +1353,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     }
     let Some((haul, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(pile = g.state.pile(), text = %g.state.progress().summary, "no copy hauled what it lacks");
-        // Another turn has other dice.
-        return g.play(Request::search(1)).await.map(|()| true);
+        return pass(g).await.map(|()| true);
     };
     let same = g.replay(log[..haul.steps].to_vec()).await?;
     g.state.mars();
@@ -1911,6 +1910,13 @@ async fn writable(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Waits for other dice after a set of copies in vain. One turn moves them by a few, and of 33 sets in a row that a Wizard made of one sheet each saw a
+/// single result that the one before it had not, for 55 s.
+async fn pass(g: &mut Game) -> Result<(), Halt> {
+    let turns = if g.state.pressed(3) { 1 } else { 10 };
+    g.play(Request::search(turns)).await
+}
+
 /// Lays so many of what `is` at its feet and changes them.
 async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
     // Vlad's throne turns one in dragon scales into that dragon, which zaps nothing: 512 copies of a hero found that out every ten seconds.
@@ -2078,8 +2084,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                 }
             });
         }
-        // Another turn has other dice.
-        return g.play(Request::search(1)).await.map(|()| true);
+        return pass(g).await.map(|()| true);
     };
     let same = g.replay(log[..made.steps].to_vec()).await?;
     g.state.mars();
