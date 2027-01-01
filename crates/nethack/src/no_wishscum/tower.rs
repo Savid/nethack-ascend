@@ -398,6 +398,41 @@ pub async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Whether what a list names is a thing to take off a chest. A body is too heavy for who is to kick then, and some turn whoever touches them to stone.
+fn lid(name: &str) -> bool {
+    let named =
+        name.starts_with(|c: char| c.is_ascii_digit()) || ["a ", "an ", "the "].iter().any(|w| name.starts_with(w));
+    named && !["chest", "corpse", "statue"].iter().any(|w| name.contains(w))
+}
+
+/// Whether such a thing lies on the chest that a look underfoot tells of, which names the topmost first.
+fn covered(here: &str) -> bool {
+    let things = here.split([';', '\n']).map(str::trim);
+    things.take_while(|t| !t.contains("chest")).any(lid)
+}
+
+/// Takes up what lies on the chest underfoot. A kick meets the topmost thing alone, and with the wall of a niche behind it that stays where it is (`dokick.c`
+/// `really_kick_object`): a helmet lay on a Tourist's last chest, and he kicked at it in set after set for a minute, in four lives.
+async fn clears_lid(g: &mut Game) -> Result<(), Halt> {
+    if !g.state.view.here.as_deref().is_some_and(covered) {
+        return Ok(());
+    }
+    g.keys(",").await?;
+    for _ in 0..4 {
+        let asked = g.state.view.prompt.clone().unwrap_or_default();
+        let menu = g.state.view.menu();
+        let keys: String = menu.iter().filter(|(_, n)| lid(n)).map(|(k, _)| *k).collect();
+        let keys = match () {
+            () if !keys.is_empty() => format!(r"{keys}\r"),
+            () if asked.contains("trouble lifting") => "y".to_owned(),
+            () if asked.is_empty() && menu.is_empty() => break,
+            () => r"\e".to_owned(),
+        };
+        g.keys(keys).await?;
+    }
+    Ok(())
+}
+
 /// Forces the chest underfoot with what does not break, tips it over and takes the candles. A copy strikes what stands beside it if it
 /// `fights`, and else forces on under its blows. Says whether nothing is left in it.
 async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
@@ -484,8 +519,11 @@ async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
         let pick = pick.and_then(|i| i.letter);
         // Nobody forces a lock with bare hands: a Monk went to six locked chests 156 times.
         let bare = pick.is_none() && g.state.pack.wielded().is_none();
-        if (kicks || bare) && kick(g, place).await? {
-            continue;
+        if kicks || bare {
+            clears_lid(g).await?;
+            if kick(g, place).await? {
+                continue;
+            }
         }
         if let Some(l) = pick {
             g.keys(format!("w{l}")).await?;
@@ -502,4 +540,28 @@ async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
         tracing::debug!(said = ?g.state.view.messages, here = ?g.state.view.here, "at a chest of Vlad's");
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covered;
+
+    #[test]
+    fn a_kick_at_a_chest_meets_what_lies_on_it() {
+        for here in [
+            "a very corroded +0 etched helmet; a locked chest",
+            "Things that are here:\n  3 arrows\n  a locked chest",
+            "a human corpse; a mace; a locked chest",
+        ] {
+            assert!(covered(here), "{here}");
+        }
+        for here in [
+            "You see here a locked chest.",
+            "Something is written here in the dust.; You read: \"? ?\".; a locked chest",
+            "a locked chest; a mace",
+            "a human corpse; a locked chest",
+        ] {
+            assert!(!covered(here), "{here}");
+        }
+    }
 }
