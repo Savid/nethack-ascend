@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, loot, scribe, shape, trek};
+use super::{brawl, castle, loot, scribe, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
@@ -490,6 +490,7 @@ async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
                 .map(|(k, _)| *k)
                 .collect();
             let keys = match floor {
+                _ if let Some(keys) = castle::tips_over(&menu) => keys,
                 Some((k, _)) => format!(r"{k}\r"),
                 None if !candles.is_empty() => format!(r"{candles}\r"),
                 _ if !menu.is_empty() => r"\e".to_owned(),
@@ -507,7 +508,7 @@ async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
         if bare(&g.state) || g.state.here("candle") || !g.state.here("chest") {
             continue;
         }
-        if g.state.here("empty") {
+        if castle::emptied(&g.state) {
             return Ok(true);
         }
         forced += 1;

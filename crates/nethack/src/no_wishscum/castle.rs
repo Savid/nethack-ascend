@@ -1488,10 +1488,30 @@ fn kicks_open(here: &str) -> bool {
     !here.contains("hings that are here") && !here.contains("objects here") && here.lines().any(shut)
 }
 
-/// Whether a look or a word tells that the chest underfoot is empty.
-fn emptied(s: &State) -> bool {
-    let lists = |l: &str| l.contains("empty") && l.contains("chest");
-    s.view.here.as_deref().is_some_and(|h| h.lines().any(lists)) || s.view.messages.iter().any(|m| lists(m))
+/// Whether a look or a word tells that the chest underfoot is empty. Of two a word may mean either, so the look has to tell it of each: a Samurai stood
+/// for 499 s on one that she knew to be empty and one that held her wand.
+pub(super) fn emptied(s: &State) -> bool {
+    let empty = |l: &str| l.contains("empty") && l.contains("chest");
+    let here = s.view.here.as_deref().unwrap_or_default();
+    let chests: Vec<&str> = here.split(['\n', ';']).filter(|l| l.contains("chest")).collect();
+    let told = || chests.len() < 2 && s.view.messages.iter().any(|m| empty(m));
+    !chests.is_empty() && chests.iter().all(|l| empty(l)) || told()
+}
+
+/// What it answers where the game asks which container to tip over, as it does of two and more underfoot (`pickup.c` `choose_tip_container_menu`): a chest
+/// or box that it does not know to be empty, a locked one last, or nothing where all are empty. The menu takes one key and no Enter, which would choose the
+/// line that is marked, a thing in the pack. `None` where it asks something else.
+pub(super) fn tips_over(menu: &[(char, String)]) -> Option<String> {
+    if !menu.iter().any(|(_, n)| n.contains("something being carried")) {
+        return None;
+    }
+    let locked = |n: &str| n.contains("locked") && !n.contains("unlocked");
+    let boxes = menu
+        .iter()
+        .filter(|(_, n)| n.contains("chest") || n.contains("large box"));
+    let full = boxes.filter(|(_, n)| !n.contains("empty"));
+    let next = full.min_by_key(|(_, n)| locked(n));
+    Some(next.map_or(r"\e".to_owned(), |(k, _)| k.to_string()))
 }
 
 /// Goes to what else lies in the tower of the chest at `from`, for a wand among it. Says whether it stands over one, or `None` where it could not see to
@@ -1548,6 +1568,7 @@ async fn takes(g: &mut Game, lies: bool) -> Result<bool, Halt> {
         let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
         let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
         let keys = match out {
+            _ if let Some(keys) = tips_over(&menu) => keys,
             // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
             Some((k, _)) => k.to_string(),
             None if !wand.is_empty() => format!(r"{wand}\r"),
@@ -1569,7 +1590,7 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let mut had = held(&g.state);
     let (mut tipped, mut cleared, mut strays, mut kicked, mut zapped) = (false, false, Vec::new(), false, false);
     let place = g.state.hero.at;
-    for n in 0..6 {
+    for n in 0..8 {
         if fights {
             flee::stand(g).await?;
         }
@@ -1723,6 +1744,37 @@ mod tests {
             "You see here a balsa wand.",
         ] {
             assert!(!kicks_open(here), "{here}");
+        }
+    }
+
+    /// A Samurai stood for 499 s on two chests, one that she knew to be empty and one that held her wand.
+    #[test]
+    fn of_two_chests_the_one_not_known_empty_is_tipped_over() {
+        let menu = |chests: [&str; 2]| -> Vec<(char, String)> {
+            let all = [('a', chests[0]), ('b', chests[1]), ('i', "tip something being carried")];
+            all.map(|(k, n)| (k, n.to_owned())).to_vec()
+        };
+        let keys = |a, b| tips_over(&menu([a, b]));
+        assert_eq!(keys("an empty unlocked chest", "a broken chest").as_deref(), Some("b"));
+        assert_eq!(keys("a locked chest", "an unlocked chest").as_deref(), Some("b"));
+        assert_eq!(
+            keys("an empty broken chest", "an empty unlocked chest").as_deref(),
+            Some(r"\e")
+        );
+        assert_eq!(tips_over(&[('a', "on the floor".to_owned())]), None);
+
+        let mut s = State::default();
+        s.view.messages = vec!["The chest is empty.".to_owned()];
+        for (here, empty) in [
+            ("You see here an unlocked chest.", true),
+            ("Things that are here:; an empty unlocked chest; a broken chest", false),
+            (
+                "Things that are here:; an empty unlocked chest; an empty broken chest",
+                true,
+            ),
+        ] {
+            s.view.here = Some(here.to_owned());
+            assert_eq!(emptied(&s), empty, "{here}");
         }
     }
 
