@@ -785,8 +785,12 @@ impl State {
 
     /// Whether the call lost it. The seat then goes on from a point, and the rest of the call is for nothing: a Knight a nymph had
     /// robbed played on to the Wizard and dug through his tower without it, for 850 turns.
+    ///
+    /// A hero that finds its gear strikes as what it changes into from the Castle's wand on, and no life of it ends for a sword: a Knight's did three
+    /// times from one save at Vlad's chests, with nine candles in his pack and all his HP.
     pub fn lost_sword(&self) -> bool {
-        self.course.armed && !self.has_sword()
+        let strikes = !self.ruleset.finds_gear || !self.reached.contains(&Goal::Wand);
+        self.course.armed && strikes && !self.has_sword()
     }
 
     /// Why the line had better go on from a point, if one holds what the hero does.
