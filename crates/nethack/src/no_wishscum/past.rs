@@ -1441,6 +1441,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     shape::refill(g).await?;
+    // No fountain and no calm is left for that beyond.
+    if depth == 1 && g.state.on_last_change() && scribe::stock(g).await? {
+        return Ok(true);
+    }
     // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that
     // a Valkyrie brought so far in eight minutes.
     let portal = lurks(&g.state);
