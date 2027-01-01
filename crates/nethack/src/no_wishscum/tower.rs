@@ -412,7 +412,7 @@ fn covered(here: &str) -> bool {
 }
 
 /// Takes up what lies on the chest underfoot. A kick meets the topmost thing alone, and with the wall of a niche behind it that stays where it is (`dokick.c`
-/// `really_kick_object`): a helmet lay on a Tourist's last chest, and he kicked at it in set after set for a minute, in four lives.
+/// `really_kick_object`): a helmet lay on a Tourist's last chest, and he kicked at it in set after set for a minute, in three lives.
 async fn clears_lid(g: &mut Game) -> Result<(), Halt> {
     if !g.state.view.here.as_deref().is_some_and(covered) {
         return Ok(());
