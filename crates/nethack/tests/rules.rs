@@ -3811,7 +3811,7 @@ fn a_hero_with_ink_and_no_change_of_body_left_writes_one_above_medusas_sea() {
         "that fills nothing"
     );
     assert!(
-        !with(&|s| drop(s.found.refills.insert(7, 7))),
+        !with(&|s| _ = s.found.refills.insert(7, 7)),
         "the next charge bursts it"
     );
     assert!(!with(&|s| s.found.dry = Some(16)), "too little ink");
