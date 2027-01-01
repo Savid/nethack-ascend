@@ -2761,11 +2761,11 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     assert_eq!(begins(&shut, &[&whole, &hale, &came, &shut]), 3, "as it came there");
     assert_eq!(begins(&shut, &[&whole, &hale, &shut]), 3, "two planes to cross again");
     assert_eq!(after(2, &shut, &[&whole, &shut]), 2, "a long way back");
+    assert_eq!(begins(&shut, &[&valley, &worn, &shut]), 3, "no good one");
     for lives in 3..5 {
         assert_eq!(after(lives, &shut, &[&whole, &hale, &came, &shut]), 3);
         assert_eq!(after(lives, &shut, &[&whole, &hale, &shut]), 2, "to Earth");
         assert_eq!(after(lives, &shut, &[&whole, &shut]), 1, "to Dlvl 10");
-        assert_eq!(after(lives, &shut, &[&valley, &worn, &earth, &shut]), 4, "all poor");
     }
     // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
     let reels = |depth: i16, turn: i64| {
