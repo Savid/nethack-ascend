@@ -1416,7 +1416,9 @@ impl State {
     /// Tourist with all his HP stood among eight of them for two minutes. A black dragon is too big for them as well, flies, and its breath leaves
     /// nothing of who stands in a line.
     pub fn suited(&self) -> Form {
-        match self.hemmed && self.depth() == AIR {
+        // A look begins with nothing but what the one before it came to: a dragon became an elemental again there, in the middle of the crowd.
+        let fights = self.hero.form == Some(Form::Dragon) && self.pressed(1);
+        match (self.hemmed || fights || self.course.shut > 0) && self.depth() == AIR {
             true => Form::Dragon,
             false => suits(self.depth()),
         }

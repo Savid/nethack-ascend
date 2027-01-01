@@ -760,8 +760,6 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         g.state.hemmed = false;
         if plane == AIR && g.state.ruleset.finds_gear && g.state.hero.form == Some(Form::Dragon) {
-            // As a dragon it stays one while somebody is beside it, and flies on as an elemental else.
-            g.state.hemmed = g.state.pressed(1);
             if clears_air(g, to, t.index + stands).await? {
                 stands += 1;
                 continue;
