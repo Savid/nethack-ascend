@@ -317,10 +317,20 @@ fn town(s: &State) -> Option<u8> {
     named.or(s.found.town)
 }
 
+/// The level of Gehennom that Orcus' town is, or else the first that it may be.
+fn town_level(s: &State) -> u8 {
+    let seen = || s.sighting(Species::ORCUS).map(|seen| seen.at.place.level);
+    town(s).or_else(seen).unwrap_or(TOWN)
+}
+
+/// Whether it stands above Orcus' town, in Gehennom or out of it.
+pub fn above_town(s: &State) -> bool {
+    s.in_branch(Branch::Doom) || s.in_branch(Branch::Gehennom) && s.hero.place.level < town_level(s)
+}
+
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
-    let seen = || s.sighting(Species::ORCUS).map(|seen| seen.at.place.level);
-    let least = town(s).or_else(seen).unwrap_or(TOWN);
+    let least = town_level(s);
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
