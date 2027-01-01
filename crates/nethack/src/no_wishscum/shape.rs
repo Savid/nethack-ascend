@@ -1916,12 +1916,23 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
 
 /// Swallows one that stands about it for what he has, where a copy does: of the Wizard's 100 HP or more a mind flayer takes a third in a turn,
 /// and he is gone again before the rest. Says whether it has that.
+///
+/// Who digests the Wizard gets one of his powers now and then, and one meal in twelve is the power to teleport at will (`eat.c` `cpostfx`). As an arch-lich
+/// it takes a hero to the high priest and across the Astral Plane, where all 31 who had it won. So of the copies that had him one with that goes first, and
+/// where none got it a worm asks some more.
 pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// Sets of copies for one with no charge for a worm: the body that woke him goes on, and a few times in a hundred it has him before he is
     /// gone.
     const SETS: usize = 3;
+    /// Sets of copies as a worm for one that gets the power, and the HP that this is worth.
+    const MEALS: usize = 3;
+    const POWER: i64 = 150;
+    /// With fewer HP a hero among those whom the Wizard called seldom lives to use it.
+    const SOUND: i32 = 25;
     let worm = g.state.chooses() && g.state.alters();
+    let lacks = g.state.found.power != Some(true);
+    let gets = move |s: &State| lacks && s.found.power == Some(true) && s.hero.hp >= SOUND;
     let sets = [(true, usize::from(worm)), (false, SETS)];
     for (worm, n) in sets
         .into_iter()
@@ -1930,26 +1941,17 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
         if !worm && g.state.hero.form != Some(Form::Flayer) || !g.state.sees(foe, 4) {
             return Ok(false);
         }
-        let set = g.copies_from(n * COPIES, COPIES, "a meal", move |i, c| {
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                if worm {
-                    swallow(c, foe, relic, i % 4 != 1).await
-                } else {
-                    rend(c, foe, relic).await
-                }
-            })
-        });
         let was = g.state.hero.form;
-        let (mut changed, mut last) = (false, Vec::new());
-        let judge = |t: &Tried<bool>| match t.out {
+        let (mut changed, mut last, mut meals, mut jumpy) = (false, Vec::new(), 0, 0);
+        let mut judge = |t: &Tried<bool>| match t.out {
             // One that left another relic there is worse than any that did not, and then one that bit a green slime: a Samurai won the Book four times, and
             // was slime before he came to the square.
             Ok(true) if !t.died() => {
                 let (r, h) = (t.state.pack.relics(), &t.state.hero);
                 let doomed = DOOMED * i64::from(h.is(Conditions::DEADLY));
-                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(h.hp) - doomed)
+                let gets = gets(&t.state);
+                (meals, jumpy) = (meals + 1, jumpy + i32::from(gets));
+                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(h.hp) - doomed + POWER * i64::from(gets))
             }
             _ => {
                 let h = &t.state.hero;
@@ -1964,13 +1966,31 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
                 Verdict::Never
             }
         };
-        if let Some(best) = set.best(judge).await {
+        let mut best: Option<(i64, Tried<bool>)> = None;
+        for more in 0..if worm && lacks { MEALS } else { 1 } {
+            let set = g.copies_from((n + more) * COPIES, COPIES, "a meal", move |i, c| {
+                Box::pin(async move {
+                    c.copy = true;
+                    shifted(c, i).await?;
+                    if worm {
+                        swallow(c, foe, relic, i % 4 != 1).await
+                    } else {
+                        rend(c, foe, relic).await
+                    }
+                })
+            });
+            set.better(&mut best, &mut judge).await;
+            if best.as_ref().is_none_or(|(_, t)| gets(&t.state)) {
+                break;
+            }
+        }
+        if let Some((_, best)) = best {
             g.replay(best.log).await?;
             let has = g.state.pack.holds(relic);
             if has {
                 g.state.slain(foe);
             }
-            tracing::info!(copy = best.index, worm, has, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
+            tracing::info!(copy = best.index, worm, has, meals, jumpy, power = ?g.state.found.power, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
             return Ok(has);
         }
         last.truncate(8);
