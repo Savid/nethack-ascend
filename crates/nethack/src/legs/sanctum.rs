@@ -852,7 +852,7 @@ const FIT: i32 = 40;
 /// the AC of the one that it carries out.
 ///
 /// From 40 such saves heroes came up 13 levels with a charge left, as far as their games went, and 6 with none; with a charge and fewer than 40 HP 11. By
-/// the levels that lives climbed within a minute of 155 saves on the three lowest levels: with fewer than 10 HP 0.4, than 20 1.7, than 40 2.6, than 70 3.0,
+/// the levels that lives climbed within a minute of 135 saves on the three lowest levels: with fewer than 10 HP 0.4, than 20 1.7, than 40 2.6, than 70 3.0,
 /// and 5.5 with more. With a charge and 40 HP a suit brought 8.2 in place of 2.9, and nothing where either lacked. A charge wants hands to be zapped: 4.5
 /// with such and 2.7 without, and with none they were no gain.
 pub fn climbs(s: &State, suit: i64) -> i64 {
