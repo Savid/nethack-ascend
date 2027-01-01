@@ -2772,6 +2772,22 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         let (before, at) = (stood(plane(depth + 1), 1290, 120, 0), reels(depth, 1300));
         assert_eq!(begins(&at, &[&before, &at]), 2, "a plane to cross again");
     }
+    // A blind one on Earth goes after an older one that sees, there or on the first levels, unless that is a poor one.
+    let blind = |form| {
+        let mut s = stood(plane(-1), 1400, 120, 0);
+        (s.hero.conditions, s.hero.form) = (Conditions::BLIND, Some(form));
+        s
+    };
+    let gropes = blind(Form::Xorn);
+    assert_eq!(begins(&gropes, &[&below, &gropes]), 1, "from Dlvl 1");
+    assert_eq!(begins(&gropes, &[&below, &hale, &gropes]), 2, "from Earth");
+    assert_eq!(begins(&gropes, &[&whole, &gropes]), 2, "not from Dlvl 10");
+    assert_eq!(begins(&gropes, &[&worn, &gropes]), 2, "nor from a poor one");
+    assert_eq!(
+        begins(&blind(Form::Air), &[&below, &blind(Form::Air)]),
+        2,
+        "it has no eyes"
+    );
 }
 
 /// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.

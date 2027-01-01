@@ -20,7 +20,7 @@ use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Item, Relics, Sighting, State};
+use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
 
 /// Bad ends on a level that make its points count as a goal less.
@@ -560,13 +560,22 @@ impl<'a> Record<'a> {
 
     /// Whether a point where the hero is stunned on a plane is left for one from a few turns before it with a clear head, on the same plane, or below Earth
     /// for one there. Not for one on the plane before: that would have to be crossed again.
+    ///
+    /// And whether one where it is blind on Earth is for an older one that sees, there or on the first levels: that passes more slowly, and a Tourist found
+    /// no way over in six lives from such saves, where the one from Dlvl 1 got on. An air elemental has no eyes, and is no worse for it.
     fn dazed(&self, p: &State) -> bool {
         const TURNS: i64 = 50;
+        const LEVELS: i16 = 5;
+        let blind = |s: &State| s.hero.is(Conditions::BLIND) && s.hero.form != Some(Form::Air);
+        let gropes = p.on_earth() && blind(p);
         let before = |q: &State| {
-            let near = q.hero.place == p.hero.place || p.depth() == EARTH && q.in_branch(Branch::Doom);
-            near && (p.hero.turn - TURNS..p.hero.turn).contains(&q.hero.turn) && !q.hero.is(Conditions::STUNNED)
+            let (same, below) = (q.hero.place == p.hero.place, q.in_branch(Branch::Doom) && p.on_earth());
+            let soon = (p.hero.turn - TURNS..p.hero.turn).contains(&q.hero.turn);
+            let clears = p.reels_aloft() && soon && (same || below);
+            let sees = gropes && !blind(q) && !q.poor_aloft() && q.hero.turn < p.hero.turn;
+            !q.hero.is(Conditions::STUNNED) && (clears || sees && (same || below && q.depth() <= LEVELS))
         };
-        p.reels_aloft()
+        (p.reels_aloft() || gropes)
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
                 before(q)
@@ -1047,6 +1056,11 @@ impl State {
     /// Nearly all poor lives held it, and with it the one that says into what.
     fn holds_body(&self) -> bool {
         self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
+    }
+
+    /// Whether a hero that finds its gear stands on the Plane of Earth.
+    fn on_earth(&self) -> bool {
+        self.ruleset.finds_gear && self.in_branch(Branch::Planes) && self.depth() == EARTH
     }
 
     /// Whether it stands on the Plane of Air with the Amulet.
