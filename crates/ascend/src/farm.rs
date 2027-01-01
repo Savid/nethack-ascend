@@ -449,7 +449,8 @@ impl Vms for Farm {
             let (rank, of) = match what {
                 Fork::Games => (vec![rank[0] + nth], None),
                 Fork::Copies(_) | Fork::Leads(_) => ([&rank[..], &[nth]].concat(), Some((vm.to_owned(), asked))),
-                Fork::Leaves(_) => ([&rank[..], &[nth]].concat(), its.clone()),
+                // In their order, as where all are made at once: the first that comes out well may end the set.
+                Fork::Leaves(of_set) => ([&rank[..], &[of_set as u32 + 1]].concat(), its.clone()),
             };
             let past = Past {
                 of,
