@@ -154,6 +154,29 @@ fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
     assert!(run(8, 10) && run(28, 14) && !run(6, 10));
 }
 
+/// A Valkyrie's Amulet left two squares of Earth for the portal. Both had been ticked off, one by a copy that stood on the portal and was not taken
+/// through, and nobody went back.
+#[test]
+fn one_copy_alone_does_not_rule_a_portal_out() {
+    let mut s = State {
+        dungeon: dungeon(1, 0),
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 1);
+    let mut bare = Bare::default().from(&s);
+    let at = Square::new(47, 7);
+    bare.of(&s).expect("the same level").insert(at);
+    assert!(bare.looked(at, true));
+    bare.warms(Square::new(48, 7), Square::new(48, 7), (0, 3));
+    assert!(!bare.looked(at, true) && bare.looked(at, false));
+    bare.portal = Some(at);
+    bare.stands(at);
+    bare.stands(at);
+    assert!(!bare.looked(at, true) && bare.portal == Some(at));
+    bare.stands(at);
+    assert!(bare.looked(at, true) && bare.portal.is_none());
+}
+
 /// A hero that dies on the next plane goes on from a save on the last one, whose portal its copies had found.
 #[test]
 fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {

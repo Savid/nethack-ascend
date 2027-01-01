@@ -514,12 +514,13 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     let mut worth: Vec<u32> = Vec::new();
     {
         let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bare) = shared.of(&g.state) {
+        if shared.here(&g.state) {
+            let rock = g.state.depth() == EARTH;
             // Where all were looked at, one was so by mistake.
-            if squares.iter().all(|s| bare.contains(s)) {
-                bare.clear();
+            if squares.iter().all(|s| shared.looked(*s, rock)) {
+                shared.again();
             }
-            squares.retain(|s| !bare.contains(s));
+            squares.retain(|s| !shared.looked(*s, rock));
             cools(&shared, &mut squares, &mut Vec::new());
         }
         let quiet = |s: &Square| if shared.here(&g.state) { shared.silent(*s) } else { 0 };
@@ -573,6 +574,9 @@ fn cools(bare: &Bare, marks: &mut Vec<Square>, rest: &mut Vec<Square>) {
     rest.retain(|m| Some(bare.against(*m)) == least);
 }
 
+/// How often one that the portal did not take through comes to it again.
+const AGAIN: u32 = 2;
+
 /// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on, the `rest` last.
 async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec<Square>) -> Result<(), Halt> {
     let plane = g.state.depth();
@@ -585,6 +589,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
     let (mut helps, mut carried) = (false, false);
     let (mut left, mut stands, mut stood) = (None, 0, None);
     let (mut last, mut hedge) = (None, None);
+    let mut again = 0;
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -592,8 +597,11 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         {
             let mut bare = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
             if bare.here(&g.state) {
-                // Where one stands and is not taken through there is none.
-                bare.portal = bare.portal.filter(|p| *p != at || g.state.view.engulfed);
+                // Where one after another comes and is not taken through there is none. It takes nobody without the Amulet (`teleport.c` `domagicportal`).
+                let comes = stood.is_some_and(|(from, _)| from != at);
+                if comes && !g.state.view.engulfed && g.state.pack.relics().amulet {
+                    bare.stands(at);
+                }
                 let told = bare.learns(&g.state.course.bare);
                 let (from, since) = stood.unwrap_or((at, turn));
                 // It stood somewhere on the way between.
@@ -606,7 +614,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         // Of a run the squares on its way hold no portal either: it would have been taken through.
         let inside = g.state.view.engulfed;
-        let ran = stood.filter(|_| !inside && !carried);
+        let ran = stood.filter(|_| !inside && !carried && g.state.pack.relics().amulet);
         let ran = ran.map_or(Vec::new(), |(from, _)| crossed(from, at));
         (stood, carried) = (Some((at, turn)), inside);
         let mut warm = false;
@@ -620,14 +628,17 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             let rock = |s: &Square| level.is_some_and(|l| solid(l, *s) && !l.traps_may(*s)) && !hidden(s);
             let sees = !g.state.hero.is(Conditions::BLIND);
             let beside = at.around().map(|(_, s)| s).filter(|s| sees && rock(s));
-            let found = beside.chain([at]).filter(|_| !inside);
+            let held = g.state.pack.relics().amulet.then_some(at);
+            let found = beside.chain(held).filter(|_| !inside);
             {
                 let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(bare) = shared.of(&g.state) {
                     bare.extend(found);
                     bare.extend(ran);
-                    marks.retain(|m| !bare.contains(m));
-                    rest.retain(|m| !bare.contains(m));
+                    // It was there itself, and leaves the square to the others.
+                    let open = |m: &Square| (inside || *m != at) && !shared.looked(*m, plane == EARTH);
+                    marks.retain(open);
+                    rest.retain(open);
                     warm = shared.warm();
                     cools(&shared, &mut marks, &mut rest);
                 }
@@ -648,8 +659,17 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let apart = |m: &Square| if helps { (7 * m.cell() + 13 * t.index) % 5 } else { 0 };
         let mark = marks.iter().copied();
         let mark = mark.min_by_key(|m| (late(m), usize::from(at.dist(*m)) + apart(m), m.x, m.y));
-        let seen = spotted(&g.state, t);
-        let to = seen.or(mark);
+        // One that came to it and was not taken through steps off, and comes again, but not for ever: the Wizard robs some of the Amulet.
+        let (seen, off) = match spotted(&g.state, t) {
+            Some(p) if p == at && !inside => {
+                again += 1;
+                let tries = again <= AGAIN && g.state.pack.relics().amulet;
+                let off = at.around().map(|(_, s)| s).nth(t.index % 8);
+                (None, off.filter(|_| tries))
+            }
+            seen => (seen.filter(|_| again <= AGAIN), None),
+        };
+        let to = off.or(seen).or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
         last = (!inside).then_some((at, to));
         let rest = if seen.is_some() && g.state.ruleset.finds_gear {

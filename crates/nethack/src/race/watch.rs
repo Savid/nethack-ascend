@@ -189,6 +189,9 @@ pub struct Course {
 pub struct Bare {
     level: String,
     squares: BTreeSet<Square>,
+    /// How many came to a square with the Amulet and were not taken through.
+    #[serde(default)]
+    stood: Vec<(Square, u32)>,
     /// Where one saw the plane's portal.
     #[serde(default)]
     pub portal: Option<Square>,
@@ -316,6 +319,40 @@ impl Bare {
     /// Whether it says anything of the level the hero is on.
     pub fn here(&self, s: &State) -> bool {
         s.level().is_some_and(|l| l.id == self.level)
+    }
+
+    /// Who has to come to a square and stay there before it holds no portal for sure. On Earth one copy of some hundreds stood on the portal with the
+    /// Amulet and was not taken through, and for its word alone nobody else went there.
+    const SURE: u32 = 3;
+
+    /// Notes that one came to a square with the Amulet, and no portal took it through.
+    pub fn stands(&mut self, at: Square) {
+        match self.stood.iter_mut().find(|(s, _)| *s == at) {
+            Some((_, n)) => *n += 1,
+            None => self.stood.push((at, 1)),
+        }
+        let sure = self.stayed(at);
+        self.portal = self.portal.filter(|p| *p != at || !sure);
+    }
+
+    fn stayed(&self, at: Square) -> bool {
+        self.stood.iter().any(|(s, n)| *s == at && *n >= Bare::SURE)
+    }
+
+    /// Whether a square was looked at. In the rock of Earth, once the Amulet was warm, only those who came to it know that it holds no portal: of 1,680
+    /// squares a Valkyrie's Amulet left two, both had been ticked off, and she looked for six minutes where it could not be.
+    pub fn looked(&self, at: Square, rock: bool) -> bool {
+        if rock && self.warm() {
+            self.stayed(at)
+        } else {
+            self.squares.contains(&at)
+        }
+    }
+
+    /// Begins anew with all squares.
+    pub fn again(&mut self) {
+        self.squares.clear();
+        self.stood.clear();
     }
 
     /// Those of the level the hero is on, if it is this one.
