@@ -724,15 +724,28 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(went)
 }
 
-/// What a copy learns by whether a ring is that of teleport control: its wand or a scroll that is not cursed, where its level lets anybody teleport, and a
-/// cursed scroll anywhere. Each asks where to.
-pub(super) fn asks_where(s: &State) -> Option<String> {
+/// What may tell a copy whether a ring is that of teleport control, as each asks with it where to: a scroll that is not cursed or its wand, where its level
+/// lets anybody teleport, and a cursed scroll anywhere.
+pub(super) fn asks_where(s: &State) -> Vec<String> {
     let bars = s.barred.contains(&s.hero.place) || s.at_special("valley");
-    let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0 && !bars;
-    let scroll = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && (i.cursed() || !bars) && !i.name.contains("unpaid");
+    let wand = |i: &&Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0 && !bars;
+    let scroll = |i: &&Item| i.kind == Kind::SCR_TELEPORTATION && (i.cursed() || !bars) && !i.name.contains("unpaid");
     // A wand may hold less than it counts, and then no copy learns a thing.
-    let read = s.pack.find(scroll).and_then(|i| i.letter).map(|l| format!("r{l}"));
-    read.or_else(|| s.pack.find(wand).and_then(|i| i.letter).map(|l| format!("z{l}.")))
+    let reads = s
+        .pack
+        .items
+        .iter()
+        .filter(scroll)
+        .filter_map(|i| i.letter)
+        .map(|l| format!("r{l}"));
+    let zaps = s
+        .pack
+        .items
+        .iter()
+        .filter(wand)
+        .filter_map(|i| i.letter)
+        .map(|l| format!("z{l}."));
+    reads.chain(zaps).collect()
 }
 
 /// Whether it is asked so.

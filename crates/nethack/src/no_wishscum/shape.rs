@@ -8,6 +8,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Spot, Square};
+use crate::guard::Refusal;
 use crate::kit::{Goal, XL};
 use crate::legs::planes::AIR;
 use crate::legs::vlad::DEEPEST;
@@ -2757,6 +2758,43 @@ pub async fn remold(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     }
 }
 
+/// Has a copy teleport by these keys. Says whether it was asked where to.
+async fn has_say(c: &mut Game, keys: String) -> Result<bool, Halt> {
+    // Past the guard, which keeps such a scroll.
+    let request = Request::keys(keys).json();
+    let went = c.replay(vec![Step { request, expect: None }]).await;
+    // A copy that may say a level is stopped there, and has learned what it was to.
+    if jump::asked(&c.state) {
+        return Ok(true);
+    }
+    went.map(|_| false)
+}
+
+/// The one of these keys by which it teleports with no say in where to, so that a ring with which they ask is that of teleport control. A blessed scroll asks whoever
+/// reads it (`teleport.c` `scrolltele`), and heroes went down for the Amulet with rings that gave no say.
+async fn tells_say(g: &mut Game, all: Vec<String>) -> Option<String> {
+    let tried = all.clone();
+    let set = g.copies(all.len(), "a teleport with no ring", move |i, c| {
+        let keys = tried[i].clone();
+        Box::pin(async move {
+            c.copy = true;
+            let (at, place) = (c.state.hero.at, c.state.hero.place);
+            let asked = has_say(c, keys).await?;
+            Ok(!asked && (c.state.hero.at != at || c.state.hero.place != place))
+        })
+    });
+    let mut plain = vec![false; all.len()];
+    let judge = |t: &Tried<bool>| {
+        // No copy goes to a level that nobody has seen, and one that a cursed scroll took there was not asked.
+        plain[t.index] = matches!(t.out, Ok(true) | Err(Halt::Refused(Refusal::Fishes)));
+        Verdict::Never
+    };
+    set.best(judge).await;
+    all.into_iter()
+        .zip(plain)
+        .find_map(|(keys, plain)| plain.then_some(keys))
+}
+
 /// Makes a ring of teleport control of one it has no use for, before it goes down for the Amulet: of 22 heroes who had a say in where they came down in the
 /// Sanctum the first set of copies had it from the high priest 22 times, and of 35 that came down anywhere 22 times. A copy wears what came of its zap, or
 /// one that nobody knows as it is, and learns what that is as it teleports. Says whether it has it.
@@ -2776,10 +2814,14 @@ pub async fn gains_say(g: &mut Game) -> Result<bool, Halt> {
     let rich = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     let place = s.hero.place;
     let untried = s.found.steered.len() < LEVELS && !s.found.steered.contains(&place);
-    let Some(keys) = jump::asks_where(s).filter(|_| !g.copy && calm && hands && due && rich && untried) else {
+    let all = jump::asks_where(s);
+    if g.copy || !calm || !hands || !due || !rich || !untried || all.is_empty() {
+        return Ok(false);
+    }
+    g.state.found.steered.push(place);
+    let Some(keys) = tells_say(g, all).await else {
         return Ok(false);
     };
-    g.state.found.steered.push(place);
     let rings = sound_rings(g, rings).await?;
     if rings.is_empty() {
         return Ok(false);
@@ -2806,14 +2848,7 @@ pub async fn gains_say(g: &mut Game) -> Result<bool, Halt> {
                     return Err(Stop::Lacks("a ring on its hand".to_owned()).into());
                 };
                 let steps = c.log().len();
-                // Past the guard, which keeps such a scroll.
-                let request = Request::keys(keys).json();
-                let went = c.replay(vec![Step { request, expect: None }]).await;
-                // A copy that may say a level is stopped there, and has learned what it was to.
-                if jump::asked(&c.state) {
-                    return Ok(Some((l, steps)));
-                }
-                went.map(|_| None)
+                Ok(has_say(c, keys).await?.then_some((l, steps)))
             })
         });
         let judge = |t: &Tried<Option<(char, usize)>>| {
