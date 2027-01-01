@@ -6976,3 +6976,30 @@ fn a_blessed_book_of_the_dead_is_kept_till_orcus_town_is_past() {
     assert!(done(9, Bless::Blessed), "above the town");
     assert!(done(12, Bless::Uncursed), "it does nothing there");
 }
+
+/// Of 42 heroes that came into the Valley with a bugle or a horn 32 had none any more at the Amulet: it went with the next heavy thing, as the
+/// drawbridge was behind them.
+#[test]
+fn a_bugle_is_kept_for_orcus_town_and_one_of_them() {
+    let bugle = |id: u32| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        name: "a bugle".to_owned(),
+        ..item(Kind::BUGLE, 1, Bless::Uncursed)
+    };
+    let mut s = in_his_town(&[]);
+    s.pack.items.extend([bugle(3), bugle(2)]);
+    let keeps = |s: &State| [2, 3].map(|id| s.pack.items.iter().any(|i| i.id == id && s.for_town(i)));
+    let drops = |s: &State, l: char| nethack::guard::refuse(s, &Request::keys(format!("d{l}"))).is_none();
+    assert_eq!(keeps(&s), [true, false], "a second one is of no use");
+    assert!(!drops(&s, 'c') && drops(&s, 'd'));
+    s.hero.place.level = 9;
+    assert_eq!(keeps(&s), [false, false], "above the town");
+    assert!(drops(&s, 'c'));
+    // On the way down it is still to come, wherever the hero stands.
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    for place in [Place::new(Branch::Gehennom, 1), Place::new(Branch::Quest, 3)] {
+        s.hero.place = place;
+        assert_eq!(keeps(&s), [true, false], "{place:?}");
+    }
+}

@@ -2823,7 +2823,7 @@ impl State {
             ];
             let used =
                 i.on() || i.worn.has(Worn::WIELDED) || i.artifact.is_some() || i.candle() || i.kind.digs() && picks < 2;
-            !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
+            !KEPT.contains(&i.kind) && !used && !self.for_town(i) && i.contents.is_empty() && !i.name.contains("unpaid")
         };
         self.pack
             .items

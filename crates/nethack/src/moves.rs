@@ -1213,7 +1213,7 @@ pub async fn drink_to(g: &mut Game, xl: u8) -> Result<(), Halt> {
 impl State {
     /// The letter of a thing in the pack that no rule asks for, an empty wand first.
     pub fn useless(&self) -> Option<char> {
-        let idle = |i: &&Item| i.worn == Worn::default() && !i.smoky() && !guard::kept(self, i);
+        let idle = |i: &&Item| i.worn == Worn::default() && !i.smoky() && !guard::kept(self, i) && !self.for_town(i);
         let idle = self.pack.items.iter().filter(idle);
         let empty = |i: &Item| i.kind.class() == Class::Wand && i.spe <= 0;
         idle.min_by_key(|i| !empty(i))?.letter

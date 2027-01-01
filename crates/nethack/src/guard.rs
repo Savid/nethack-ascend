@@ -680,6 +680,11 @@ fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refus
     // No keeper lets a hero in or out with what digs. One without a wish lays it down before the shop.
     let digs = i.kind.digs() && s.ruleset.finds_gear;
     let shed = shed || verb == Verb::Drop && (bagged || digs);
+    // Ten of weight is no load, even to a tengu.
+    let blown = s.for_town(i) && s.trumpet().is_some_and(|t| t.id == i.id);
+    if blown && !i.worn.has(Worn::QUIVERED) {
+        return Some(Refusal::Keeps(i.name.clone()));
+    }
     // A keeper in his door lets out nobody who has what is his.
     let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
     if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {

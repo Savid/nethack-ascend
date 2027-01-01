@@ -2,7 +2,7 @@
 //! dust.
 
 use super::live::shifted;
-use super::loot::plays;
+use super::loot::{brass, plays};
 use super::quest::undead;
 use super::scribe;
 use crate::copies::{Tried, Verdict};
@@ -291,12 +291,36 @@ pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
 impl State {
     /// The instrument that it blows at who comes, a bugle only where it `wakes` soldiers or nobody that minds.
     fn loud(&self, wakes: bool) -> Option<char> {
+        self.pack.find(|i| self.sounds(i, wakes)).and_then(|i| i.letter)
+    }
+
+    fn sounds(&self, i: &Item, wakes: bool) -> bool {
         let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
-        let bugle = |i: &Item| i.name.contains("bugle");
+        let bugle = i.name.contains("bugle");
         // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
-        let dull = |i: &Item| plain.contains(&i.kind) || self.found.toneless.contains(&i.id);
-        let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
-        self.pack.find(loud).and_then(|i| i.letter)
+        let dull = plain.contains(&i.kind) || self.found.toneless.contains(&i.id);
+        plays(i) && (wakes && bugle || !dull && !bugle)
+    }
+
+    /// The bugle, or else the horn, that it blows at the crowd of Orcus' town on the way up. Of 42 heroes that came into the Valley with one 32 had none
+    /// any more as they took the Amulet: they laid it down with what weighed on them, as the drawbridge was behind them.
+    pub fn trumpet(&self) -> Option<&Item> {
+        let blown = |i: &&Item| brass(&i.name) && self.sounds(i, true) && !i.name.contains("unpaid");
+        let all = self.pack.items.iter().filter(blown);
+        all.min_by_key(|i| (!i.name.contains("bugle"), i.id))
+    }
+
+    /// Whether that town is still before a hero that finds its gear, or about it.
+    fn town_to_come(&self) -> bool {
+        self.ruleset.finds_gear && (!self.pack.relics().amulet || climb::town_ahead(self))
+    }
+
+    /// Whether it keeps a thing for that crowd: that bugle or horn, and scrolls of taming with what confuses it.
+    pub fn for_town(&self, i: &Item) -> bool {
+        let tames = |i: &Item| i.kind == Kind::SCR_TAMING && !i.cursed();
+        let dazes = i.kind == Kind::POT_CONFUSION || i.kind == Kind::SCR_CONFUSE_MONSTER && !i.cursed();
+        let calms = || tames(i) || dazes && self.pack.find(tames).is_some();
+        self.town_to_come() && (self.trumpet().is_some_and(|t| t.id == i.id) || calms())
     }
 }
 

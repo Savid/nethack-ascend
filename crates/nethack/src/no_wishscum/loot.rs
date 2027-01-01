@@ -72,6 +72,11 @@ pub fn plays(i: &Item) -> bool {
     i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful(&i.name))
 }
 
+/// Whether a name is that of a bugle or of a horn that is blown.
+pub fn brass(name: &str) -> bool {
+    tuneful(name) && ["horn", "bugle"].iter().any(|w| name.contains(w))
+}
+
 /// Whether a name is an instrument's. A horn may be one of plenty, which only a tune tells.
 fn tuneful(name: &str) -> bool {
     let named = |w: &str| name.contains(w);
@@ -2068,6 +2073,7 @@ impl State {
             || self.shoots(i.kind)
             || self.tool(i)
             || plays(i)
+            || self.for_town(i)
             || i.candle()
         {
             return 0;
@@ -2346,7 +2352,8 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let laid_by = s.laid_by(i);
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by && s.parts(i) > 0;
+        let keeps = kept(s, i) || s.for_town(i) || i.smoky();
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !keeps && !laid_by && s.parts(i) > 0;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack
@@ -2502,7 +2509,7 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
                 s.tool(i) && digs < 2 || i.candle() || food(i) && meals < 2 || s.excess(i) == 0 || pen || gold || tune;
             // Nor is a smoky potion let go of (`guard.rs` `parts_with`): each copy of a Tourist that was to leap ended at his, and he walked down through
             // Gehennom with six scrolls for it.
-            let line = kept(s, i) || i.smoky();
+            let line = kept(s, i) || s.for_town(i) || i.smoky();
             let own = i.on() || i.worn.has(Worn::WIELDED) || line || !leaps && s.laid_by(i) || needed;
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = leaps && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
@@ -2607,6 +2614,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
             ),
         } || s.hastens_by(i)
+            || s.for_town(i)
             || s.saves_blink() && i.blinks();
         !held && !used && (bare || !lasts(i) && !i.wards())
     };
