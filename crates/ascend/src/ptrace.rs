@@ -366,6 +366,26 @@ pub fn fork(game: &mut Made, from: &Path, owns: &[Own]) -> Result<Vec<Made>> {
     Ok(made)
 }
 
+/// Has the game `pid`, which waits for a key, play in the folder `dir` from now on.
+pub fn goes_to(pid: i32, dir: &Path) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let game = settled(pid)?;
+    let mut path = dir.as_os_str().as_bytes().to_vec();
+    path.push(0);
+    let at = (machine::stack(&game.at) - 1024 - path.len() as u64) & !15;
+    let mut kept = vec![0; path.len()];
+    let goes = || {
+        mem(pid, at, &mut kept, false)?;
+        mem(pid, at, &mut path, true)?;
+        let went = game.call(libc::SYS_chdir, [at, 0, 0, 0]);
+        mem(pid, at, &mut kept, true)?;
+        went.map(drop)
+    };
+    let went = { goes }();
+    game.go()?;
+    went
+}
+
 impl Stopped {
     /// A child for each of `owns`, whose parent is this game's own with `CLONE_PARENT` among the `flags`.
     fn fork(&self, from: &Path, owns: &[Own], flags: i32) -> Result<Vec<Made>> {
@@ -620,13 +640,20 @@ impl Made {
     }
 }
 
-impl Drop for Made {
-    fn drop(&mut self) {
+impl Made {
+    /// Ends it, and waits till it has.
+    pub fn ends(&mut self) {
         self.kill();
         let mut status = 0;
         // One that is held tells of its stop first.
         // SAFETY: it takes plain values, and the status outlives it.
         while unsafe { libc::waitpid(self.pid, &mut status, libc::__WALL) } == self.pid && libc::WIFSTOPPED(status) {}
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        self.ends();
     }
 }
 

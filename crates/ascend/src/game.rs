@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -98,6 +98,8 @@ pub fn root() -> PathBuf {
 
 /// A file that lies there as long as nobody deletes the games.
 const FIRST: &str = "first";
+/// What the folders are named that copies leave to one another. Nothing may be removed from them while somebody plays there.
+pub const FOLDER: &str = "folder-";
 /// How many exchanges a game remembers: those of two or three requests, with the looks after each.
 const LAST: usize = 16;
 
@@ -138,8 +140,17 @@ impl Games {
         let folder = libc::O_DIRECTORY | libc::O_NOFOLLOW;
         let held = OpenOptions::new().read(true).custom_flags(folder).open(old);
         if held.is_ok_and(|old| old.try_lock().is_ok()) {
-            let _ = std::fs::remove_dir_all(old);
+            Games::remove(old);
         }
+    }
+
+    fn remove(old: &Path) {
+        for one in std::fs::read_dir(old).into_iter().flatten().flatten() {
+            if one.file_name().as_encoded_bytes().starts_with(FOLDER.as_bytes()) {
+                let _ = std::fs::set_permissions(one.path(), std::fs::Permissions::from_mode(0o700));
+            }
+        }
+        let _ = std::fs::remove_dir_all(old);
     }
 
     /// Removes what processes that were killed left behind, half a gigabyte of memory each.
@@ -160,7 +171,7 @@ impl Games {
 
 impl Drop for Games {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(root());
+        Games::remove(&root());
     }
 }
 
@@ -234,6 +245,9 @@ impl Game {
 
     /// The directory it plays in.
     pub fn play(&self) -> PathBuf {
+        #[cfg(target_os = "linux")]
+        return self.made.plays_in().to_owned();
+        #[cfg(not(target_os = "linux"))]
         self.dir.play()
     }
 
@@ -402,7 +416,6 @@ pub fn open_files() -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// What lies where the games are to be kept, a link in it too, is not written through or kept, and nobody else gets in.
     #[test]

@@ -1,13 +1,13 @@
 //! What ascend asks of Linux: to look into the game's process, to hold it, and to copy it. `mac.rs` has the same for macOS.
 #![allow(unsafe_code)]
 
-use std::collections::HashMap;
-use std::ffi::{CString, OsString};
-use std::fs::{File, OpenOptions};
+use std::collections::{HashMap, HashSet};
+use std::ffi::{CString, OsStr, OsString};
+use std::fs::{File, OpenOptions, Permissions};
 use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::attach::{REDRAW, apart};
-use crate::game::{Kept, UNTOUCHED, lay_out};
+use crate::game::{FOLDER, Kept, UNTOUCHED, lay_out, root};
 use crate::ptrace::let_in;
 use crate::ptrace::{self, Origin};
 pub use crate::ptrace::{ANYONE, goes_first, lets_in};
@@ -342,7 +342,8 @@ pub struct Made {
     peer: OwnedFd,
     /// What it waits for, as the kernel tells.
     syscall: File,
-    /// The folder it plays in, and what is in it.
+    /// The folder it was made for, the one it plays in, and what is in that.
+    own: PathBuf,
     dir: PathBuf,
     files: Files,
     /// Whether they lie there. A copy that nobody has typed to needs none of them, and shares what is in them with the others that hold the
@@ -352,44 +353,158 @@ pub struct Made {
 
 type Files = Arc<Vec<(OsString, Kept)>>;
 
-/// Files of copies that rest, as they were laid out, for the next copy that needs the same: to write a level and to remove it takes many
-/// times as long as to give it another name. Late in a game each copy has fifty. They lie beside the folder of the copy that left them.
-static SHELF: Mutex<Vec<(Kept, PathBuf)>> = Mutex::new(Vec::new());
-/// How many lie there at most: those of three copies late in a game. Copies rest and play by turns.
-const SHELF_ROOM: usize = 192;
-
-fn shelf() -> MutexGuard<'static, Vec<(Kept, PathBuf)>> {
-    SHELF.lock().unwrap_or_else(PoisonError::into_inner)
+/// A folder with what a copy needs in it, as one that rests or is gone left it, for the next copy that needs the same. To write and to remove
+/// the levels of each copy took a third of all the time late in a game, where there are fifty of them.
+struct Folder {
+    at: PathBuf,
+    files: Files,
 }
 
-/// Puts `files` into the folder `dir`, those that lie on the shelf from there.
-fn land(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
-    let mut lack = Vec::new();
-    {
-        let mut shelf = shelf();
-        for (name, kept) in files {
-            let same = |(other, _): &(Kept, PathBuf)| match (kept, other) {
-                (Kept::File(data), Kept::File(other)) => Arc::ptr_eq(data, other),
-                (Kept::Link(to), Kept::Link(other)) => to == other,
-                _ => false,
+static FOLDERS: Mutex<Vec<Folder>> = Mutex::new(Vec::new());
+/// How many wait at most, of two megabytes each late in a game. Copies rest and play by turns.
+const ROOM: usize = 12;
+/// How many levels a game may have a file of.
+const LEVELS: u32 = 100;
+
+fn folders() -> MutexGuard<'static, Vec<Folder>> {
+    FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn same(one: &Kept, other: &Kept) -> bool {
+    match (one, other) {
+        (Kept::File(one), Kept::File(other)) => Arc::ptr_eq(one, other),
+        (Kept::Link(one), Kept::Link(other)) => one == other,
+        (Kept::Dir, Kept::Dir) => true,
+        _ => false,
+    }
+}
+
+/// What the files of a game's levels are named before the number, where this is one.
+fn level_of(name: &OsStr) -> Option<&str> {
+    let (game, number) = name.to_str()?.rsplit_once('.')?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(game)
+}
+
+/// Whether whoever plays in the folder may make new files there, and remove them.
+fn lets(dir: &Path, may: bool) -> Result<()> {
+    std::fs::set_permissions(dir, Permissions::from_mode(if may { 0o700 } else { 0o500 }))
+}
+
+/// Leaves an empty file where a level has none yet.
+fn empties(at: &Path) -> Result<()> {
+    File::create(at)?.set_modified(UNTOUCHED)
+}
+
+impl Folder {
+    /// One that holds `files` and that nobody plays in: the one that was left with the most of them, or a new one beside the folder `own`.
+    fn with(files: &Files, own: &Path) -> Result<Folder> {
+        let left = {
+            let mut folders = folders();
+            let held = |f: &Folder| {
+                let had: HashMap<_, _> = f.files.iter().map(|(name, kept)| (name, kept)).collect();
+                let has = |(name, kept): &&(OsString, Kept)| had.get(name).is_some_and(|had| same(had, kept));
+                files.iter().filter(has).count()
             };
-            let mut there = || {
-                let last = shelf.iter().rposition(same)?;
-                // It is gone with the copy that left it, if that is.
-                Some(std::fs::rename(shelf.swap_remove(last).1, dir.join(name)).is_ok())
+            let whole = folders.iter().rposition(|f| Arc::ptr_eq(&f.files, files));
+            let most = || (0..folders.len()).max_by_key(|i| held(&folders[*i]));
+            whole.or_else(most).map(|i| folders.remove(i))
+        };
+        let Some(mut folder) = left else {
+            let at = Folder::name(own);
+            std::fs::create_dir(&at)?;
+            lay_out(files, &at)?;
+            let folder = Folder {
+                at,
+                files: files.clone(),
             };
-            if !std::iter::from_fn(&mut there).any(|came| came) {
-                lack.push((name.clone(), kept.clone()));
+            folder.keeps()?;
+            return Ok(folder);
+        };
+        if !Arc::ptr_eq(&folder.files, files) {
+            folder.becomes(files)?;
+        }
+        Ok(folder)
+    }
+
+    /// A name of its own, beside those of the copies.
+    fn name(own: &Path) -> PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let beside = if own.starts_with(root()) {
+            root()
+        } else {
+            own.with_file_name("")
+        };
+        beside.join(format!("{FOLDER}{}", NEXT.fetch_add(1, Relaxed)))
+    }
+
+    /// Has nothing there be removed. A game whose hero dies removes its levels before it says so, and the next copy needs them again. So that it
+    /// may write a level that had no file yet, there is an empty one for each.
+    fn keeps(&self) -> Result<()> {
+        let names: HashSet<&str> = self.files.iter().filter_map(|(name, _)| level_of(name)).collect();
+        // One that comes upon the bones of another hero removes those, and takes none that it can't remove.
+        if self.files.iter().any(|(name, _)| name.as_bytes().starts_with(b"bon")) {
+            return Ok(());
+        }
+        for name in names {
+            let all = (0..LEVELS).map(|n| self.at.join(format!("{name}.{n}")));
+            all.filter(|at| !at.exists()).try_for_each(|at| empties(&at))?;
+        }
+        lets(&self.at, false)
+    }
+
+    /// Changes what is there into `files`.
+    fn becomes(&mut self, files: &Files) -> Result<()> {
+        let had: HashMap<_, _> = self.files.iter().map(|(name, kept)| (name, kept)).collect();
+        let lacks: Vec<_> = (files.iter())
+            .filter(|(name, kept)| !had.get(name).is_some_and(|had| same(had, kept)))
+            .cloned()
+            .collect();
+        let stay: HashSet<&OsString> = files.iter().map(|(name, _)| name).collect();
+        let over: Vec<_> = had.iter().filter(|(name, _)| !stay.contains(**name)).collect();
+        let writes = |name: &OsString, kept: &Kept| matches!(kept, Kept::File(_)) && level_of(name).is_some();
+        let shut =
+            lacks.iter().all(|(name, kept)| writes(name, kept)) && over.iter().all(|(name, kept)| writes(name, kept));
+        if !shut {
+            lets(&self.at, true)?;
+        }
+        for (name, kept) in over {
+            let at = self.at.join(name);
+            match kept {
+                Kept::File(_) if level_of(name).is_some() => empties(&at)?,
+                Kept::Dir => std::fs::remove_dir_all(at)?,
+                _ => std::fs::remove_file(at)?,
             }
         }
+        for (name, _) in &lacks {
+            match had.get(name) {
+                Some(Kept::Dir) => std::fs::remove_dir_all(self.at.join(name))?,
+                Some(Kept::Link(_)) => std::fs::remove_file(self.at.join(name))?,
+                _ => {}
+            }
+        }
+        lay_out(&lacks, &self.at)?;
+        self.files = files.clone();
+        if shut { Ok(()) } else { self.keeps() }
     }
-    lay_out(&lack, dir)
+
+    /// Leaves it to the next.
+    fn waits(self) {
+        let over = {
+            let mut folders = folders();
+            folders.push(self);
+            (folders.len() > ROOM).then(|| folders.remove(0))
+        };
+        if let Some(Folder { at, .. }) = over {
+            let _ = lets(&at, true).and_then(|()| std::fs::remove_dir_all(at));
+        }
+    }
 }
 
 impl Made {
     /// The game's own end of its screen is let go of here: that closes with the game, and so tells of its end.
     fn over(made: ptrace::Made, ends: Ends, dir: &Path, files: Files, laid: bool) -> Result<Made> {
         Ok(Made {
+            own: dir.to_owned(),
             dir: dir.to_owned(),
             files,
             laid,
@@ -438,45 +553,64 @@ impl Made {
     /// Takes in what the game wrote to its folder since.
     fn reads(&mut self) -> Result<()> {
         if self.laid {
-            self.files = Arc::new(files(&self.dir, &self.files)?);
+            let now = files(&self.dir, &self.files)?;
+            let before: HashMap<_, _> = self.files.iter().map(|(name, kept)| (name, kept)).collect();
+            let stays = |(name, kept): &(OsString, Kept)| before.get(name).is_some_and(|had| same(had, kept));
+            if now.len() != before.len() || !now.iter().all(stays) {
+                self.files = Arc::new(now);
+            }
         }
         Ok(())
     }
 
-    /// Puts its files into its folder, if they are not there.
+    /// The folder it plays in.
+    pub fn plays_in(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Puts its files into its folder, and nothing else, if they are not there.
     pub fn lands(&mut self) -> Result<()> {
+        self.comes_to()?;
+        lets(&self.dir, true)?;
+        for entry in std::fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            if untold(&entry.file_name(), &entry.metadata()?) {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Has it play in a folder with its files, if it is in none.
+    fn comes_to(&mut self) -> Result<()> {
         if !self.laid {
-            land(&self.files, &self.dir)?;
+            let folder = Folder::with(&self.files, &self.own)?;
+            ptrace::goes_to(self.pid(), &folder.at)?;
+            self.dir = folder.at;
             self.laid = true;
         }
         Ok(())
     }
 
-    /// Takes its files out of its folder till it plays on.
+    /// Leaves its folder to another till it plays on.
     pub fn rests(&mut self) -> Result<()> {
         if !self.laid || !self.waits() || opens_in(self.pid(), &self.dir)? {
             return Ok(());
         }
         self.reads()?;
         self.laid = false;
-        let mut shelf = shelf();
-        for (name, kept) in self.files.iter() {
-            let at = self.dir.join(name);
-            match kept {
-                Kept::Dir => std::fs::remove_dir_all(at)?,
-                Kept::Link(_) | Kept::File(_) => {
-                    // A name of its own each time: another file by an old one would be taken for what lay there.
-                    static NEXT: AtomicU64 = AtomicU64::new(0);
-                    let to = self.dir.with_file_name(format!("shelf-{}", NEXT.fetch_add(1, Relaxed)));
-                    std::fs::rename(at, &to)?;
-                    shelf.push((kept.clone(), to));
-                }
-            }
-        }
-        let over = shelf.len().saturating_sub(SHELF_ROOM);
-        for (_, at) in shelf.drain(..over) {
-            let _ = std::fs::remove_file(at);
-        }
+        let (at, files) = (self.dir.clone(), self.files.clone());
+        let folder = if at == self.own {
+            // That goes with the copy.
+            let at = Folder::name(&self.own);
+            std::fs::rename(&self.own, &at)?;
+            let folder = Folder { at, files };
+            folder.keeps()?;
+            folder
+        } else {
+            Folder { at, files }
+        };
+        folder.waits();
         Ok(())
     }
 
@@ -489,7 +623,7 @@ impl Made {
 
     /// Hands it keys as its terminal would.
     pub fn types(&mut self, keys: &[u8]) -> Result<()> {
-        self.lands()?;
+        self.comes_to()?;
         sys::write(self.keys.as_raw_fd(), keys)?;
         // It draws something for every key, if only its cursor.
         self.nap(Duration::from_micros(200));
@@ -524,6 +658,16 @@ impl Made {
             revents: 0,
         }];
         let _ = sys::poll(&mut fds, Some(bound));
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        let _ = self.rests();
+        if self.laid && self.dir != self.own {
+            self.made.ends();
+            let _ = lets(&self.dir, true).and_then(|()| std::fs::remove_dir_all(&self.dir));
+        }
     }
 }
 
@@ -616,6 +760,10 @@ fn files(dir: &Path, before: &[(OsString, Kept)]) -> Result<Vec<(OsString, Kept)
     let before: HashMap<_, _> = before.iter().map(|(name, kept)| (name, kept)).collect();
     std::fs::read_dir(dir)?
         .filter(own)
+        .filter(|entry| {
+            let is = |entry: &std::fs::DirEntry| entry.metadata().is_ok_and(|is| untold(&entry.file_name(), &is));
+            !entry.as_ref().is_ok_and(is)
+        })
         .map(|entry| {
             let entry = entry?;
             let kind = entry.file_type()?;
@@ -639,6 +787,11 @@ fn files(dir: &Path, before: &[(OsString, Kept)]) -> Result<Vec<(OsString, Kept)
             Ok((entry.file_name(), kept))
         })
         .collect()
+}
+
+/// Whether it is the empty file of a level that has none ([`Folder::keeps`]).
+fn untold(name: &OsStr, is: &std::fs::Metadata) -> bool {
+    is.is_file() && is.len() == 0 && level_of(name).is_some() && is.modified().is_ok_and(|at| at == UNTOUCHED)
 }
 
 /// Whether `/proc/PID/syscall` says that a process waits for its terminal's next key.
