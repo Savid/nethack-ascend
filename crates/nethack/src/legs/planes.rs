@@ -759,11 +759,13 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             }
         }
         g.state.hemmed = false;
-        if plane == AIR && g.state.ruleset.finds_gear && g.state.hero.form == Some(Form::Dragon) {
-            if clears_air(g, to, t.index + stands).await? {
-                stands += 1;
-                continue;
-            }
+        if plane == AIR
+            && g.state.ruleset.finds_gear
+            && g.state.hero.form == Some(Form::Dragon)
+            && clears_air(g, to, t.index + stands).await?
+        {
+            stands += 1;
+            continue;
         }
         if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || bumped(&g.state)) {
             let mut near: Vec<(Dir, Square)> = at.around().collect();
