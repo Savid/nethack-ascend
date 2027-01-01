@@ -3866,6 +3866,7 @@ fn the_last_charge_is_kept_above_orcus_town() {
         };
         s.hero.place = place;
         (s.hero.hp, s.hero.hp_max, s.hero.form) = (40, 40, Some(Form::Xorn));
+        s.hero.turn = 1000;
         let wand = Item {
             spe: 1,
             ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
@@ -3909,7 +3910,7 @@ fn the_last_charge_is_kept_above_orcus_town() {
     assert!(kept(&shut), "the ring comes first");
     assert!(!kept(&|s| {
         shut(s);
-        (s.hero.turn, s.found.stiff) = (1000, 995);
+        s.found.stiff = 995;
     }));
     assert!(!kept(&|s| {
         shut(s);
