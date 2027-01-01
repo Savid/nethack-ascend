@@ -1514,6 +1514,17 @@ pub(super) fn tips_over(menu: &[(char, String)]) -> Option<String> {
     Some(next.map_or(r"\e".to_owned(), |(k, _)| k.to_string()))
 }
 
+/// Whether the look underfoot tells of more than one thing. Of very many it may not name all.
+fn piled(here: &str) -> bool {
+    here.contains("hings that are here") || here.contains("bjects here")
+}
+
+/// The keys that choose every wand in the list of what to pick up, and `more` of the lines in sight. Of a pile the list has several pages and shows one:
+/// its own search marks the wands on all of them.
+fn picks(more: &str) -> String {
+    format!(r"{more}:wand\r\r")
+}
+
 /// Goes to what else lies in the tower of the chest at `from`, for a wand among it. Says whether it stands over one, or `None` where it could not see to
 /// all of that.
 async fn sweep(g: &mut Game, from: Square) -> Result<Option<bool>, Halt> {
@@ -1566,9 +1577,17 @@ async fn takes(g: &mut Game, lies: bool) -> Result<bool, Halt> {
             .collect();
         let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
         let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
+        let potions: String = menu
+            .iter()
+            .filter(|(_, n)| n.contains(" potion") && !n.contains("wand"))
+            .map(|(k, _)| *k)
+            .collect();
         let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
         let keys = match out {
             _ if let Some(keys) = tips_over(&menu) => keys,
+            _ if lies && !menu.is_empty() => picks(&potions),
+            // It asks before it takes up what weighs a little more.
+            _ if asked.contains("trouble lifting") && asked.contains(" wand") => "y".to_owned(),
             // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
             Some((k, _)) => k.to_string(),
             None if !wand.is_empty() => format!(r"{wand}\r"),
@@ -1636,6 +1655,24 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         if dropped && lies {
             (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
+        }
+        // What the chest gave up may lie in a pile whose look does not tell of it: a Tourist stood on his wand for 290 s, with 23 things on its square. The
+        // list of what to pick up has them all, and takes no turn where no wand is chosen.
+        if !lies && wands.is_empty() && emptied(&g.state) && piled(&here) {
+            g.keys(",").await?;
+            if !g.state.view.menu().is_empty() {
+                g.keys(picks("")).await?;
+            }
+            for _ in 0..3 {
+                let asked = g.state.view.prompt.clone().unwrap_or_default();
+                if asked.is_empty() {
+                    break;
+                }
+                g.keys(if asked.contains("trouble lifting") { "y" } else { r"\e" })
+                    .await?;
+            }
+            wands = g.state.pack.items.iter().filter(new).map(|i| i.id).collect();
+            tracing::info!(copy = g.copy, %here, ?wands, said = ?g.state.view.messages, "the pile on its chest");
         }
         // It was driven off with the wand out of the chest, on the floor there or some squares on.
         if !lies && wands.is_empty() && emptied(&g.state) {
@@ -1776,6 +1813,15 @@ mod tests {
             s.view.here = Some(here.to_owned());
             assert_eq!(emptied(&s), empty, "{here}");
         }
+    }
+
+    /// Of 23 things on the chest's square the first page of the list had no wand.
+    #[test]
+    fn a_wand_in_a_pile_is_picked_up_from_any_page() {
+        assert!(piled("Things that are here:; an empty unlocked chest; a crossbow"));
+        assert!(piled("There are many objects here."));
+        assert!(!piled("You see here an empty unlocked chest."));
+        assert_eq!(picks("cd"), r"cd:wand\r\r");
     }
 
     #[test]

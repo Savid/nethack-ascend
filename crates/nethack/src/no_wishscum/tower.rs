@@ -484,15 +484,11 @@ async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
                 .map(|(k, n)| (k, n.to_owned()))
                 .collect();
             let floor = menu.iter().find(|(_, n)| n.contains("on the floor"));
-            let candles: String = menu
-                .iter()
-                .filter(|(_, n)| n.contains("candle"))
-                .map(|(k, _)| *k)
-                .collect();
             let keys = match floor {
                 _ if let Some(keys) = castle::tips_over(&menu) => keys,
                 Some((k, _)) => format!(r"{k}\r"),
-                None if !candles.is_empty() => format!(r"{candles}\r"),
+                // The list's own search marks them on every page of it.
+                None if lies && !menu.is_empty() => r":candle\r\r".to_owned(),
                 _ if !menu.is_empty() => r"\e".to_owned(),
                 // It asks before it takes up what weighs a little more, too.
                 _ if asked.contains("tip it") || asked.contains("trouble lifting") => "y".to_owned(),
