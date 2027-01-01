@@ -3228,6 +3228,16 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert_eq!(climb::landing(&s), None, "on wings");
     form(&mut s, Form::Vampire, 62);
     assert!(!failed(&mut s, 61), "on the shore itself");
+    // A boulder on the stairs themselves is for the last step.
+    let (up, boulder) = (Square::new(7, 10), Kind::BOULDER.0);
+    let cell = up.cell();
+    s.take(view(
+        6,
+        &format!(r#""hero":{hero},"land":[[{cell},19]],"ways":[{{"i":{cell},"up":1}}],"top":[[{cell},{boulder}]]"#),
+    ));
+    assert_eq!(s.boulders(), [up]);
+    assert!(form(&mut s, Form::Xorn, 62) && !climb::open(&s, Some(Form::Vampire)));
+    assert!(form(&mut s, Form::Vampire, 20) && !form(&mut s, Form::Vampire, 8));
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!failed(&mut s, 71), "on the way down");
     form(&mut s, Form::Xorn, 71);

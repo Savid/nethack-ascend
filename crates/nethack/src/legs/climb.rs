@@ -104,7 +104,11 @@ pub async fn emerge(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
-    let held: Vec<Square> = s.boulders();
+    comes(s, form, &s.boulders())
+}
+
+/// The same with these squares shut.
+fn comes(s: &State, form: Option<Form>, held: &[Square]) -> bool {
     let way = Way {
         floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && (s.burrows() || !entombed(s)),
         phases: false,
@@ -113,7 +117,7 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         // Only what these levels' own maps hide is there for certain: the Valley's stairs from below are in a closet with a locked door, and on
         // one of Medusa's four levels those up are behind a hidden one.
         secrets: form != Some(Form::Air) && (s.dungeon.special("valley") == Some(s.hero.place) || by_medusa(s)),
-        avoid: &held,
+        avoid: held,
         ..s.gait(&[])
     };
     let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
@@ -525,7 +529,17 @@ pub fn soars(s: &State) -> bool {
     let shore = !solid && !wet(at) && at.around().any(|(_, q)| wet(q));
     let seen = s.around.nearest(Species::MEDUSA, at).is_some_and(|her| s.clear_to(her));
     let takes = s.hero.form == Some(s.takes_for(Form::Vampire)) || far && shore && !seen;
-    takes && open(s, Some(Form::Vampire))
+    // A boulder on the stairs themselves shuts the way for the last step alone: there a xorn goes through, or wings push it off. One lay so on the stairs
+    // of a Priest, and he waded through that sea in three games.
+    let held = || {
+        let ups = level.ups();
+        s.boulders()
+            .into_iter()
+            .filter(|b| !ups.contains(b))
+            .collect::<Vec<_>>()
+    };
+    let beside = || up.is_some_and(|up| up.dist(at) > 1) && comes(s, Some(Form::Vampire), &held());
+    takes && (open(s, Some(Form::Vampire)) || beside())
 }
 
 /// Whether the Castle and its moat may lie between it and the stairs up.
