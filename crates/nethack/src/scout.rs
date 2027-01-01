@@ -78,6 +78,8 @@ pub struct Trail {
     pub whole: bool,
     /// Whether it goes on whatever is left of its HP: of many that go down first one has to come through.
     pub rash: bool,
+    /// Whether it takes no body that its armor falls off.
+    pub dressed: bool,
 }
 
 type Shared = Arc<Mutex<Bare>>;
@@ -140,6 +142,7 @@ impl Trail {
             first: false,
             whole: false,
             rash: false,
+            dressed: false,
         }
     }
 

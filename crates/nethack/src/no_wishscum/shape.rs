@@ -70,7 +70,7 @@ impl State {
     /// Whether it is on its way from the ritual to the Amulet, which a hero of its own body goes in whatever body brings it there. In the Sanctum an
     /// arch-lich alone teleports (`teleport.c` `noteleport_level`), and of 18 heroes the five that had the Amulet were such with something to do it by, out
     /// of eight. A Valkyrie with three scrolls for that and five charges stood above it in her own body for 35 lives.
-    fn seeks_amulet(&self) -> bool {
+    pub fn seeks_amulet(&self) -> bool {
         let there = |p: Option<Place>| p == Some(self.hero.place);
         self.invoked()
             && !self.pack.relics().amulet

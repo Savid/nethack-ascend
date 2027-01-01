@@ -184,15 +184,19 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
                 continue;
             }
             let turns = t.index % 8 < 4 && g.state.energy() >= 2 * shape::BREATH;
-            if turns && shape::burst(g, Form::Dragon).await? {
+            if turns && !t.dressed && shape::burst(g, Form::Dragon).await? {
                 continue;
             }
         }
         // Swallowed by a purple worm he is dead at once, and what he carries lies there (`uhitm.c` `gulpum`). It does not take its armor off
         // for that, which took the turns that an arch-lich beside him had.
         let beside = holder(&g.state).is_some_and(|m| m.is(&[Species::HIGH_CLERIC]) && m.at.beside(g.state.hero.at));
-        let swallows =
-            beside && g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && t.index % 8 < 7;
+        let swallows = beside
+            && g.copy
+            && g.state.ruleset.finds_gear
+            && g.state.legs.sanctum.entered
+            && t.index % 8 < 7
+            && !t.dressed;
         // With a scroll to charge it that takes three turns, and he lives through as many of a lich's.
         if swallows && g.state.shifter().is_none() && g.state.charges() {
             shape::refill(g).await?;
@@ -689,6 +693,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const BLINKS: usize = 6;
     /// The zaps of an empty wand.
     const WRINGS: usize = 24;
+    /// The sets more for a hero of its own body that would come out with no hands to put its armor on, in which no copy takes such a body.
+    const DRESSED: usize = 2;
     let s = &g.state;
     let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
     // The level that it has been on is made no more.
@@ -742,6 +748,12 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         }
         // What light armor it leaves on the floor there nobody fetches.
         let light = shape::PIECE * loot::light(s);
+        // A dragon and a worm wear none of it and have no hands to zap or to dress with, so one of its own body goes up bare till that one ends.
+        let on = if s.ruleset.own_body {
+            shape::PIECE * loot::light_on(s)
+        } else {
+            0
+        };
         // Without that ring a hero of its own body has no other one in need: a Caveman lost his there, and climbed for 465 s with five charges unused.
         let ring = if says && !s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) {
             300
@@ -749,16 +761,21 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             0
         };
         Verdict::Worth(
-            i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light
+            i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light + on
                 - ring
                 - suit.filter(|_| !brings(s)).map_or(0, |(_, ac)| POINT * ac),
         )
     };
-    let mut best = None;
-    let (began, mut sets) = (g.clock.now(), 0);
+    let mut best: Option<(i64, Tried<Option<Step>>)> = None;
+    let (began, mut sets, mut more) = (g.clock.now(), 0, 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
     let jumps = g.state.leaps_as_lich();
-    for n in 0..if jumps { 2 * SETS } else { SETS } {
+    let most = if jumps { 2 * SETS } else { SETS };
+    for n in 0..most + DRESSED {
+        let dressed = best.is_some();
+        if !dressed && n == most {
+            break;
+        }
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
             Box::pin(async move {
@@ -769,7 +786,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
                 }
-                if strips && (calm || i.is_multiple_of(2)) {
+                if strips && !dressed && (calm || i.is_multiple_of(2)) {
                     shape::undress(c).await?;
                 }
                 // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
@@ -799,6 +816,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                     let mut t = Trail::of(c, i);
                     // 499 of 768 of a Wizard's gave up there with 4 HP in 10 left.
                     t.rash = true;
+                    t.dressed = dressed;
                     match to_amulet(c, &mut t).await {
                         // A scroll read in a daze stops it as well: a Knight's copy came to a new level that way, was taken to have the Amulet, and he
                         // read himself out of Gehennom by it, with nothing left to come back by.
@@ -809,8 +827,14 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 Ok(None)
             })
         });
-        if set.better(&mut best, &mut judge).await || best.is_some() {
+        if set.better(&mut best, &mut judge).await {
             break;
+        }
+        let bare = |s: &State| s.ruleset.own_body && s.hero.form.is_some_and(|f| !f.hands());
+        match &best {
+            Some((_, t)) if bare(&t.state) && more < DRESSED => more += 1,
+            Some(_) => break,
+            None => {}
         }
     }
     let went = best.is_some();
@@ -820,7 +844,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         g.replay(log).await?;
     }
     let took = g.clock.now().saturating_sub(began);
-    tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    tracing::info!(went, sets, more, on = loot::light_on(&g.state), ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     Ok(went)
 }
 
