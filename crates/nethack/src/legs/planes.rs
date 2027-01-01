@@ -442,7 +442,9 @@ async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
 /// one.
 async fn clears_air(g: &mut Game, to: Square, nth: usize) -> Result<bool, Halt> {
     let s = &g.state;
-    let mut near: Vec<(Dir, Square)> = s.hero.at.around().collect();
+    // An energy vortex resists its breath, and gives each bite back as a shock.
+    let proof = |q: Square| s.monster_at(q).is_some_and(|m| m.is(&[Species::ENERGY_VORTEX]));
+    let mut near: Vec<(Dir, Square)> = s.hero.at.around().filter(|(_, q)| !proof(*q)).collect();
     near.sort_by_key(|(_, q)| q.dist(to));
     let Some(&(dir, next)) = near.get(nth % 3) else {
         return Ok(false);

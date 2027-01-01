@@ -21,7 +21,7 @@ use crate::map::route::Reach;
 use crate::map::{Level, TrapKind};
 use crate::push::gloves;
 use crate::rules::Offer;
-use crate::state::{Bless, Deed, Item, Prop, State};
+use crate::state::{Bless, Deed, Form, Item, Prop, State};
 use crate::stuck::Trouble;
 use crate::text::{Conditions, Hunger, Load};
 
@@ -622,7 +622,8 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
     // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
-    let looks = if after.ruleset.finds_gear && after.depth() == AIR {
+    // As a dragon it stands and breathes till somebody is gone from its way.
+    let looks = if after.ruleset.finds_gear && after.depth() == AIR && after.hero.form != Some(Form::Dragon) {
         PENNED
     } else {
         SHUT

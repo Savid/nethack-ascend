@@ -1495,10 +1495,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !portal && Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
-    let (turn, at) = (g.state.hero.turn, g.state.hero.at);
+    let (turn, at, form) = (g.state.hero.turn, g.state.hero.at, g.state.hero.form);
     let went = Box::pin(cross(g)).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
-    let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
+    // Whoever became a dragon there has just begun to break out.
+    let broke = g.state.hero.form == Some(Form::Dragon) && form != g.state.hero.form;
+    let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral") && !broke;
     g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
