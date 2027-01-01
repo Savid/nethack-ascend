@@ -1415,10 +1415,22 @@ const BECOMES: &str = "Become what kind of monster";
 /// What the game says as it opens the map of what is around the hero.
 const SENSED: &str = "You sense your surroundings";
 
+impl State {
+    /// Whether it is stunned, and no body is to be had that it chooses: nothing asks into what the ring of polymorph changes it then (`polyself.c`
+    /// `polyself`), and a wand that it points at itself goes off some other way (`cmd.c` `getdir`). Of 99 tries right after copies had waited in vain for
+    /// a steady head 92 came to nothing, and a Tourist went from 133 HP to 5 in four turns of them.
+    pub fn reels(&self) -> bool {
+        self.ruleset.finds_gear && self.hero.is(Conditions::STUNNED)
+    }
+}
+
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
-/// turns.
+/// turns. Not while it [`State::reels`].
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
+    if s.reels() {
+        return Ok(false);
+    }
     let form = s.takes_for(form);
     let ill = s.hero.is(ILL);
     // Nothing can hold an elemental inside of it.

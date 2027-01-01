@@ -15,12 +15,13 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
-use crate::legs::planes::AIR;
+use crate::legs::planes::{AIR, EARTH};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Item, Relics, Sighting, State};
+use crate::text::Conditions;
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -557,6 +558,27 @@ impl<'a> Record<'a> {
         p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
+    /// Whether a point where the hero is stunned on a plane is left for one from a few turns before it with a clear head, on the same plane, or below Earth
+    /// for one there. Not for one on the plane before: that would have to be crossed again.
+    fn dazed(&self, p: &State) -> bool {
+        const TURNS: i64 = 50;
+        let before = |q: &State| {
+            let near = q.hero.place == p.hero.place || p.depth() == EARTH && q.in_branch(Branch::Doom);
+            near && (p.hero.turn - TURNS..p.hero.turn).contains(&q.hero.turn) && !q.hero.is(Conditions::STUNNED)
+        };
+        p.reels_aloft()
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                before(q)
+                    && q.goes_on_aloft()
+                    && q.hero.wishes >= p.hero.wishes
+                    && !self.hopeless(q)
+                    && !self.stuck(q)
+                    && !self.shut(id, q)
+                    && !self.poor_up_there(id, q)
+            })
+    }
+
     /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom that `may` be is fit to go on from.
     fn leads_on(&self, p: &State, may: impl Fn(&State) -> bool) -> bool {
         self.risen
@@ -643,7 +665,8 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
-                        || self.poor_up_there(id, p),
+                        || self.poor_up_there(id, p)
+                        || self.dazed(p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,

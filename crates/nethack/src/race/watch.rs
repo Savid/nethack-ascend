@@ -128,6 +128,9 @@ pub struct Course {
     /// The depth of that moment, with the Amulet.
     #[serde(default)]
     kept: Option<i16>,
+    /// The level of that moment, or the one that it was restored to.
+    #[serde(default)]
+    kept_on: Option<Place>,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -356,6 +359,7 @@ impl Course {
             offered: now,
             wishes: state.hero.wishes,
             kept: state.pack.relics().amulet.then(|| state.depth()),
+            kept_on: Some(state.hero.place),
             passed: now,
             idle: 0,
             short: false,
@@ -387,6 +391,11 @@ impl Course {
 pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
 
 impl State {
+    /// Whether it is stunned on a plane before the Astral one.
+    pub fn reels_aloft(&self) -> bool {
+        self.reels() && self.in_branch(Branch::Planes) && !self.at_special("astral")
+    }
+
     /// Whether three lives in a row began on its level and got no further.
     pub fn balked(&self) -> bool {
         const LIVES: usize = 3;
@@ -531,7 +540,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // more.
     let spent = climbs && after.sickens() && goal.is_none();
     let gained = climbs && !spent && (goal.is_some() || owed || freed || up && !after.pressed(1));
+    // Nor stunned on a plane that it has one of already: a life from there has no new body till its head is clear.
+    let dazed = after.reels_aloft() && after.course.kept_on == Some(after.hero.place);
     if !(due && (passed || lifted))
+        || dazed
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
@@ -541,6 +553,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         return None;
     }
     (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    after.course.kept_on = Some(after.hero.place);
     after.course.kept = climbs.then(|| after.depth());
     if seeks {
         after.found.means = Some(after.means());

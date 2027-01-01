@@ -2751,6 +2751,77 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         }
         assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
     }
+    // One with its head clear goes before a stunned one from a few turns later, on the same plane or below Earth, and not over a plane.
+    let reels = |depth: i16, turn: i64| {
+        let mut s = stood(plane(depth), turn, 120, 0);
+        s.hero.conditions = Conditions::STUNNED;
+        s
+    };
+    let (soon, clear) = (reels(-1, 1230), stood(plane(-1), 1230, 120, 0));
+    assert_eq!(
+        begins(&hale, &[&whole, &clear, &hale]),
+        2,
+        "both clear, fewer lives lost from it"
+    );
+    assert_eq!(begins(&hale, &[&whole, &soon, &hale]), 3, "stunned");
+    assert_eq!(begins(&hale, &[&whole, &reels(-1, 1270), &hale]), 2, "long after");
+    let below = stood(doom(1), 1210, 120, 0);
+    assert_eq!(begins(&soon, &[&below, &soon]), 1, "from below Earth");
+    assert_eq!(begins(&soon, &[&soon]), 1, "no other");
+    for depth in [-3, -4] {
+        let (before, at) = (stood(plane(depth + 1), 1290, 120, 0), reels(depth, 1300));
+        assert_eq!(begins(&at, &[&before, &at]), 2, "a plane to cross again");
+    }
+}
+
+/// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
+#[test]
+fn a_stunned_hero_has_no_body_of_its_choice_and_no_second_save_on_a_plane() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    assert!(!s.reels());
+    s.hero.conditions = Conditions::STUNNED;
+    assert!(s.reels());
+    s.hero.conditions = Conditions::CONFUSED;
+    assert!(!s.reels(), "a muddled one says into what");
+    let any = State {
+        hero: Hero {
+            conditions: Conditions::STUNNED,
+            ..Hero::default()
+        },
+        ruleset: &ANY,
+        ..State::default()
+    };
+    assert!(!any.reels(), "by the other rules it plays as before");
+
+    let secs = Duration::from_secs;
+    let at = |depth: i16, turn: i64, conditions| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""hero":{{"x":20,"y":8,"dn":7,"dl":{},"dep":{depth}}}"#, 6 + depth);
+        s.take(view(turn, &hero));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.conditions) = (100, 100, 20, conditions);
+        s.reached.extend([Goal::Invocation, Goal::Amulet]);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    // A life that began on the plane `from`, and the next turn of it some seconds later.
+    let kept = |from: i16, to: i16, conditions| {
+        let mut before = at(from, 1000, Conditions::default());
+        before.course = Course::begun(&before, secs(1), 0);
+        let mut after = at(to, 1010, conditions);
+        after.course = before.course.clone();
+        nethack::race::watch::note(&before, &mut after, secs(60)).is_some()
+    };
+    for depth in [-1, -2, -3, -4] {
+        assert!(kept(depth, depth, Conditions::default()), "a clear head on {depth}");
+        assert!(!kept(depth, depth, Conditions::STUNNED), "stunned on {depth}");
+    }
+    assert!(kept(-1, -2, Conditions::STUNNED), "the first one on a plane");
 }
 
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
