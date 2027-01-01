@@ -2777,24 +2777,24 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
 /// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
 #[test]
 fn a_stunned_hero_has_no_body_of_its_choice_and_no_second_save_on_a_plane() {
-    let mut s = State {
-        ruleset: &NO_WISHSCUM,
-        ..State::default()
+    let reels = |ruleset, conditions| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.conditions = conditions;
+        s.reels()
     };
-    assert!(!s.reels());
-    s.hero.conditions = Conditions::STUNNED;
-    assert!(s.reels());
-    s.hero.conditions = Conditions::CONFUSED;
-    assert!(!s.reels(), "a muddled one says into what");
-    let any = State {
-        hero: Hero {
-            conditions: Conditions::STUNNED,
-            ..Hero::default()
-        },
-        ruleset: &ANY,
-        ..State::default()
-    };
-    assert!(!any.reels(), "by the other rules it plays as before");
+    assert!(reels(&NO_WISHSCUM, Conditions::STUNNED));
+    assert!(!reels(&NO_WISHSCUM, Conditions::default()));
+    assert!(
+        !reels(&NO_WISHSCUM, Conditions::CONFUSED),
+        "a muddled one says into what"
+    );
+    assert!(
+        !reels(&ANY, Conditions::STUNNED),
+        "by the other rules it plays as before"
+    );
 
     let secs = Duration::from_secs;
     let at = |depth: i16, turn: i64, conditions| {
