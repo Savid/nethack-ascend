@@ -4245,7 +4245,10 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
     ));
     assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
     // With its letter free the real one comes back under that, and what comes under another is of plastic.
-    let mut s = State::default();
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
     s.take(view(5, &format!(r#"{said},"inv":[{}]"#, named(1))));
     s.take(view(6, r#""less":[1]"#));
     s.take(view(7, &format!(r#""inv":[{}]"#, named(2))));
@@ -4703,7 +4706,10 @@ fn a_vampire_says_nothing_with_a_ring_of_silver() {
         ..item(kind, 1, Bless::Uncursed)
     };
     let (control, change) = (Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH);
-    let mut s = State::default();
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
     for (look, form, chooses) in [
         ("silver", Some(Form::Vampire), false),
         ("silver", Some(Form::Lich), true),
@@ -5156,7 +5162,10 @@ fn a_hero_in_a_web_pulls_at_no_other_trap() {
         let land = at.around().map(|(_, q)| q).chain([at]);
         let land = land.map(|q| format!("[{},{}]", q.cell(), if webs.contains(&q) { WEB } else { 19 }));
         let land: Vec<String> = land.collect();
-        let mut s = State::default();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
         s.take(view(
             5,
             &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
