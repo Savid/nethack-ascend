@@ -1070,8 +1070,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     } else {
         1
     };
-    let spare = held > last || !climb::beneath_orcus(&g.state);
-    if spare && (climb::by_medusa(&g.state) || !open(&g.state)) && lift(g, 1).await? {
+    // The last one is worth more in Orcus' town than any wait below it, but for who has nothing else: a Rogue stood whole before lava for 48 s with one.
+    let marooned = climb::marooned(&g.state);
+    let spare = held > last || marooned || !climb::beneath_orcus(&g.state);
+    if spare && (climb::by_medusa(&g.state) || marooned || !open(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);
