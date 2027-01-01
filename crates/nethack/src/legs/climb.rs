@@ -353,6 +353,18 @@ pub fn beneath_orcus(s: &State) -> bool {
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
+impl State {
+    /// Whether it has the Amulet and all of Orcus' town before it, or is in the midst of that.
+    pub fn below_town(&self) -> bool {
+        self.pack.relics().amulet && beneath_orcus(self)
+    }
+
+    /// The potions that it has for a level each.
+    pub fn lifts_held(&self) -> u32 {
+        self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+    }
+}
+
 /// Whether the rock shuts it in on all sides in a body that does not go through it.
 fn walled_up(s: &State) -> bool {
     let solid = |q| {
@@ -407,13 +419,18 @@ fn in_town(s: &State) -> bool {
     s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
 }
 
-/// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
-/// half a minute, three or four lives in. Two never came out, so it is for where three lives in a row came to nothing, or two sets of any kind in one
-/// life of which nobody lived: a Valkyrie stood in the crowd there for 170 seconds and lost no life, and was up at once when she drank.
+/// Whether its last potion is kept for that town where the Amulet was lifted. In recorded games heroes without one that had lost two lives there came out
+/// once in 42 s all the same, in 14 of 15 games, and after five lives once in 52 s. Those with one drank it after three lives, or two sets of copies that
+/// all died, and came out in 8 s. In the town it is worth far more: of 39 heroes that were granted a single one 20 of the 21 that still had it above the
+/// Sanctum came past the town, once in 81 s from the Amulet on, and 9 of the 18 that had none by then, once in 307 s.
+///
+/// It goes in the end: a few came out no other way, and a Valkyrie stood in the crowd there for 170 s and lost no life.
 pub fn spares(s: &State) -> bool {
-    const SETS: u8 = 2;
+    const LIVES: usize = 10;
+    const SETS: u8 = 8;
     let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
-    s.ruleset.finds_gear && last && beneath_orcus(s) && !s.balked() && s.course.doomed < SETS
+    let stuck = (s.course.fruitless).is_some_and(|(place, lives)| place == s.hero.place && lives >= LIVES);
+    s.ruleset.finds_gear && last && beneath_orcus(s) && !stuck && s.course.doomed < SETS
 }
 
 /// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
