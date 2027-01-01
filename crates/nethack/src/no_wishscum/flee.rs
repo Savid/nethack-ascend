@@ -1,12 +1,15 @@
 //! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
 //! dust.
 
+use super::live::shifted;
 use super::loot::plays;
+use super::scribe;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
 use crate::kit::Goal;
+use crate::legs::climb;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::beside;
@@ -284,18 +287,25 @@ pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// The instrument that it blows at who comes, a bugle only where it `wakes` soldiers or nobody that minds.
+    fn loud(&self, wakes: bool) -> Option<char> {
+        let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
+        let bugle = |i: &Item| i.name.contains("bugle");
+        // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
+        let dull = |i: &Item| plain.contains(&i.kind) || self.found.toneless.contains(&i.id);
+        let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
+        self.pack.find(loud).and_then(|i| i.letter)
+    }
+}
+
 /// Blows an instrument at who comes, with no tune in mind. What a horn sends to flight for tens of turns is all within some eleven
 /// squares, soldiers and minotaurs too (`music.c`). The hero does not know which horn, flute or harp it holds. A bugle only `wakes` soldiers. For copies alone.
 pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
     let s = &c.state;
-    let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
-    let bugle = |i: &Item| i.name.contains("bugle");
-    // A Valkyrie in a crowd played a wooden harp in 53 of 173 sets of copies, 79 s: the copies that did had lost the least by their first turn.
-    let dull = |i: &Item| plain.contains(&i.kind) || s.found.toneless.contains(&i.id);
-    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !dull(i) && !bugle(i));
     let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
     let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
-    let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
+    let Some(l) = s.loud(wakes).filter(|_| !s.view.engulfed) else {
         return Ok(false);
     };
     let turn = s.hero.turn;
@@ -315,6 +325,71 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
         c.keys(keys).await?;
     }
     Ok(c.state.hero.turn > turn)
+}
+
+/// What the game says was done to a crowd just now.
+pub fn calmed(s: &State) -> Option<&'static str> {
+    const TOLD: [(&str, &str); 3] = [
+        ("neighborhood ", "taming"),
+        ("Nothing interesting ", "taming"),
+        ("You produce a frightful, grave", "a horn"),
+    ];
+    let said = |w: &str| s.view.messages.iter().any(|m| m.contains(w));
+    TOLD.iter().find(|(w, _)| said(w)).map(|(_, by)| *by)
+}
+
+/// The next move by which a copy calms the crowd about it in Orcus' town, if it holds what does that. Says whether it made one.
+pub async fn quiet(c: &mut Game) -> Result<bool, Halt> {
+    scribe::soothe(c).await
+}
+
+/// Has copies calm the crowd about it in Orcus' town, and sees how they fare for some turns beside others that only wait. Where its stairs up are not known
+/// no copy walks to them, and heroes stood by the stairs down till they were dead. Says whether the game did as one that calmed it.
+pub async fn hush(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    const MOVES: usize = 4;
+    const STAYS: usize = 4;
+    /// The turns till it asks again.
+    const AGAIN: i64 = 5;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let town = shown && s.pack.relics().amulet && climb::in_town(s);
+    let blows = s.loud(false).is_some() && s.foes_in(2).count() > 1;
+    let holds = s.soothes_by().is_some() || blows;
+    if g.copy || !town || !holds || s.hero.turn < s.found.hushed {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a crowd calmed", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let mut blown = 0;
+            for _ in 0..MOVES {
+                if i % 4 == 0 || !quiet(c).await? && !scare(c, &mut blown).await? {
+                    break;
+                }
+            }
+            let steps = c.log().len();
+            for _ in 0..STAYS {
+                c.keys("ms").await?;
+            }
+            Ok(steps)
+        })
+    });
+    let judge = |t: &Tried<usize>| match t.out {
+        Ok(_) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - t.state.harm()),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    let calms = best.as_ref().is_some_and(|t| t.index % 4 > 0);
+    tracing::info!(calms, lives = best.is_some(), foes = %g.state.about(), hp = g.state.hero.hp, "copies calm a crowd");
+    if let Some(best) = best.filter(|_| calms) {
+        let mut log = best.log;
+        log.truncate(best.out.unwrap_or(0));
+        g.replay(log).await?;
+    }
+    g.state.found.hushed = g.state.hero.turn + AGAIN;
+    Ok(calms)
 }
 
 /// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow.

@@ -6885,3 +6885,53 @@ fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!vaults(&s), "on the way down");
 }
+
+/// A hero with the Amulet in Orcus' town, and who is about it.
+fn in_his_town(crowd: &[(Species, u8)]) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(view(5, r#""hero":{"x":20,"y":8,"dn":1,"dl":10,"dep":37}"#));
+    s.found.town = Some(10);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let about = crowd.iter().map(|(kind, far)| Monster {
+        species: Some(*kind),
+        name: kind.info().names[0].to_owned(),
+        glyph: ' ',
+        at: Square::new(20 + far, 8),
+        mood: Mood::Hostile,
+        still: false,
+    });
+    s.view.monsters = about.collect();
+    s
+}
+
+/// Of 926 lives that ended in Orcus' town shades took 270 and vampires 207. A scroll of taming reaches five squares in confusion and one without.
+#[test]
+fn a_crowd_in_orcus_town_is_calmed_by_taming_read_in_confusion() {
+    let held = |kind: Kind, letter: char, bless: Bless| Item {
+        letter: Some(letter),
+        ..item(kind, 1, bless)
+    };
+    let crowd = [(Species::SHADE, 1), (Species::HUMAN_ZOMBIE, 4)];
+    let mut s = in_his_town(&crowd);
+    s.pack.items.push(held(Kind::SCR_TAMING, 't', Bless::Blessed));
+    assert_eq!(s.soothes_by(), None, "nothing confuses it");
+    s.pack.items.push(held(Kind::SCR_CONFUSE_MONSTER, 'c', Bless::Uncursed));
+    assert_eq!(s.soothes_by(), None, "in its own body that scroll is for its hands");
+    s.hero.form = Some(Form::Xorn);
+    assert_eq!(s.soothes_by().as_deref(), Some("rc"));
+    s.pack.items.push(held(Kind::POT_CONFUSION, 'p', Bless::Uncursed));
+    s.hero.form = None;
+    assert_eq!(s.soothes_by().as_deref(), Some("qp"));
+    s.hero.conditions = Conditions::CONFUSED;
+    assert_eq!(s.soothes_by().as_deref(), Some("rt"));
+    s.found.town = Some(11);
+    assert_eq!(s.soothes_by(), None, "on another level");
+    // He resists it always, and one alone is no crowd.
+    let mut s = in_his_town(&[(Species::SHADE, 1), (Species::ORCUS, 1)]);
+    s.pack.items.push(held(Kind::SCR_TAMING, 't', Bless::Blessed));
+    s.hero.conditions = Conditions::CONFUSED;
+    assert_eq!(s.soothes_by(), None);
+}

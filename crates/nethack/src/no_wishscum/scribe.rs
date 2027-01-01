@@ -3357,16 +3357,8 @@ pub async fn calm(g: &mut Game) -> Result<bool, Halt> {
             c.keys(format!("r{taming}")).await
         })
     });
-    // A marilith's six arms cost more than a bat.
-    let harm = |s: &State| {
-        let hits = s
-            .foes_in(5)
-            .filter_map(|m| m.species)
-            .map(|m| 10 + i64::from(m.info().hit).min(60));
-        hits.sum::<i64>()
-    };
     let judge = |t: &Tried<()>| match t.out {
-        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - harm(&t.state)),
+        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - t.state.harm()),
         _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
@@ -3377,33 +3369,46 @@ pub async fn calm(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Reads the next of the two in the temple itself, where they reach the insects that its priests call and the high priest, who fails to resist
-/// three times in ten. Says whether it read.
-pub async fn soothe(c: &mut Game) -> Result<bool, Halt> {
-    const CROWD: usize = 3;
-    let s = &c.state;
-    let hidden = s.view.prompt.is_some() || s.view.engulfed || s.hero.is(Conditions::BLIND);
-    if hidden || !s.legs.sanctum.entered || s.foes_in(5).filter(|m| m.hostile()).count() < CROWD {
-        return Ok(false);
+impl State {
+    /// What the crowd within five squares may cost, in HP. A marilith's six arms cost more than a bat.
+    pub fn harm(&self) -> i64 {
+        let hits = self
+            .foes_in(5)
+            .filter_map(|m| m.species)
+            .map(|m| 10 + i64::from(m.info().hit).min(60));
+        hits.sum()
     }
-    let dazed = s.hero.is(Conditions::CONFUSED);
-    let next = if dazed {
-        Kind::SCR_TAMING
-    } else {
-        Kind::SCR_CONFUSE_MONSTER
-    };
-    let able = s.pack.find(|i| i.kind == Kind::SCR_TAMING && !i.cursed()).is_some() && (dazed || s.hero.form.is_some());
-    let Some(l) = s
-        .pack
-        .find(|i| i.kind == next && !i.cursed())
-        .and_then(|i| i.letter)
-        .filter(|_| able)
-    else {
+
+    /// The keys by which it reads the next of the two in the temple itself, where they reach the insects that its priests call and the high priest, who
+    /// fails to resist three times in ten, and in Orcus' town, whose shades and zombies never resist, and he always does. There a potion confuses it as
+    /// well, in its own body too.
+    pub fn soothes_by(&self) -> Option<String> {
+        let town = climb::in_town(self);
+        let crowd = if town { 2 } else { 3 };
+        let hidden = self.view.prompt.is_some() || self.view.engulfed || self.hero.is(Conditions::BLIND);
+        let near = self.foes_in(5).filter(|m| !(town && m.is(&[Species::ORCUS])));
+        if hidden || !self.legs.sanctum.entered && !town || near.count() < crowd {
+            return None;
+        }
+        let letter = |k: Kind| self.pack.find(|i| i.kind == k && !i.cursed()).and_then(|i| i.letter);
+        let taming = letter(Kind::SCR_TAMING)?;
+        if self.hero.is(Conditions::CONFUSED) {
+            return Some(format!("r{taming}"));
+        }
+        let drink = letter(Kind::POT_CONFUSION).filter(|_| town).map(|l| format!("q{l}"));
+        let read = letter(Kind::SCR_CONFUSE_MONSTER).filter(|_| self.hero.form.is_some());
+        drink.or(read.map(|l| format!("r{l}")))
+    }
+}
+
+/// Makes the next move to calm a crowd by [`State::soothes_by`]. Says whether it read or drank.
+pub async fn soothe(c: &mut Game) -> Result<bool, Halt> {
+    let (turn, count) = (c.state.hero.turn, c.state.pack.sum(|_| true));
+    let Some(keys) = c.state.soothes_by() else {
         return Ok(false);
     };
-    let turn = s.hero.turn;
-    c.keys(format!("r{l}")).await?;
-    Ok(c.state.hero.turn > turn || c.state.pack.letter(l).is_none())
+    c.keys(keys).await?;
+    Ok(c.state.hero.turn > turn || c.state.pack.sum(|_| true) < count)
 }
 
 /// What a copy made of a pile: where that is in its pack, how many, and how much of the log leads there.
