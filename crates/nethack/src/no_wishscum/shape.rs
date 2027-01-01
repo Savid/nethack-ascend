@@ -1464,7 +1464,7 @@ impl State {
         let form = match self.hero.form {
             _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
-            _ if amulet && self.walled() => Form::Xorn,
+            _ if amulet && (self.walled() || self.pocketed()) => Form::Xorn,
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
@@ -2204,7 +2204,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         }
         Some(Form::Xorn) => Form::Xorn,
         // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
-        _ if s.pack.relics().amulet && s.walled() => Form::Xorn,
+        // So did a Valkyrie for 163 s on the one square of floor in the rock of Baalzebub's lair.
+        _ if s.pack.relics().amulet && (s.walled() || s.pocketed()) => Form::Xorn,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
         // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
         _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
