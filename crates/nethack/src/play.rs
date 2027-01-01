@@ -122,6 +122,8 @@ impl fmt::Display for Halt {
 /// The requests in a row that may change nothing in a copy: it looks about, opens lists and answers questions. In a way through rock one that was played to
 /// its end made 34, each step that came to nothing with a look at the bare map.
 const STILL: u32 = 60;
+/// How one ends that made more.
+pub(crate) const VAIN: &str = "nothing that the copy asks for changes anything";
 
 /// What changes in a game by nearly all that anybody asks of it: the turn, where the hero is, and what it holds and wears. Each move of a fast one changes
 /// one of these, and so does each thing that goes into a bag within a turn.
@@ -330,7 +332,7 @@ impl Game {
         let again = if self.still.0 == stands { self.still.1 + 1 } else { 0 };
         self.still = (stands, again);
         if self.thrown && again > STILL {
-            return Err(Halt::Lost("nothing that the copy asks for changes anything".to_owned()));
+            return Err(Halt::Lost(VAIN.to_owned()));
         }
         self.hear();
         let replies = match self.machine.run(steps.clone()).await {
