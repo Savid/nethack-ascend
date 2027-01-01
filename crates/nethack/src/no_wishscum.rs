@@ -335,7 +335,7 @@ pub struct Notes {
     pub brooded: Option<i64>,
     /// That one of them touched it, and the game asks what it becomes.
     #[serde(skip)]
-    pub touched: bool,
+    pub prodded: bool,
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,

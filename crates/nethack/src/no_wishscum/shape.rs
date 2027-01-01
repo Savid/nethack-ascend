@@ -3,7 +3,7 @@
 
 use super::castle::DOOMED;
 use super::live::shifted;
-use super::{brawl, ink, jump, loot};
+use super::{brawl, ink, jump, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
@@ -1249,31 +1249,35 @@ impl State {
     }
 }
 
-/// Has copies read that scroll and stand among the genetic engineers for some turns, and does so itself where the best of them came out of it in another
-/// body and better than those that only waited. Says whether it did.
+/// Has copies read that scroll, wait for a body among the genetic engineers and go on up in it, and does so itself where the best of them came further or
+/// to more than those that only went on. One touch in five makes a new man of it (`polyself.c`), and a hero whose own HP are few dies of the next claw: in
+/// plain NetHack five that only stood there were dead in 3 to 33 turns. Says whether it did.
 pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    const TURNS: i64 = 6;
+    /// The turns that one waits for a body, and those that it goes on for.
+    const WAITS: i64 = 6;
+    const TURNS: i64 = 20;
     let Some(scroll) = g.state.breeds().filter(|_| !g.copy) else {
         return Ok(false);
     };
-    let (from, here) = (g.state.clone(), g.state.hero.place);
-    let waits = |i: usize| i.is_multiple_of(4);
+    let (from, here, end) = (g.state.clone(), g.state.hero.place, g.state.hero.turn + TURNS);
+    let plain = |i: usize| i.is_multiple_of(4);
     let set = g.copies(COPIES, "bodies by engineers", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            let mut came = 0;
-            if !waits(i) && steer(c).await? {
+            let (mut came, begun, had) = (0, c.state.hero.turn, c.state.found.bred);
+            if !plain(i) && steer(c).await? {
                 c.state.found.breeds = Some(here);
                 c.keys(format!("r{scroll}")).await?;
                 c.answer("type of monster", r"genetic engineer\r").await?;
                 came = c.state.engineers();
+                let changed = |s: &State| s.found.bred > had && s.hero.form.is_some();
+                while !changed(&c.state) && c.state.hero.turn < begun + WAITS {
+                    c.keys("ms").await?;
+                }
             }
-            let end = c.state.hero.turn + TURNS;
-            while c.state.hero.turn < end {
-                c.keys("ms").await?;
-            }
+            past::goes_on(c, i, end).await?;
             Ok(came)
         })
     });
@@ -1283,11 +1287,10 @@ pub async fn breed(g: &mut Game) -> Result<bool, Halt> {
         let (s, bred) = (&t.state, t.state.found.bred > from.found.bred);
         read += usize::from(s.found.breeds == Some(here));
         changed += usize::from(bred);
-        *(if waits(t.index) { &mut idle } else { &mut dead }) += usize::from(t.died());
+        *(if plain(t.index) { &mut idle } else { &mut dead }) += usize::from(t.died());
         match t.out {
-            Ok(_) if !t.died() && (waits(t.index) || bred && s.hero.form.is_some()) => {
-                let light = PIECE * loot::light(s) - s.robbed_of(&from) / 10;
-                Verdict::Worth(i64::from(s.hero.hp) - 5 * i64::from(s.hero.ac) + light)
+            Ok(_) if !t.died() && (plain(t.index) || bred && s.hero.form.is_some()) => {
+                Verdict::Worth(past::stands(s, &from, (0, 0, 0)) - s.robbed_of(&from))
             }
             _ => Verdict::Never,
         }
@@ -1590,8 +1593,8 @@ impl State {
     pub fn rebred(&mut self) -> bool {
         let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
         let felt = self.view.messages.iter().any(|m| m.contains(TOUCHED));
-        let done = self.found.touched && self.view.answered(BECOMES);
-        self.found.touched = asks && (felt || self.found.touched && !done);
+        let done = self.found.prodded && self.view.answered(BECOMES);
+        self.found.prodded = asks && (felt || self.found.prodded && !done);
         done && self.attended()
     }
 
@@ -1627,7 +1630,7 @@ impl State {
             _ if planes => self.suited(),
             _ if self.veiled() => Form::Flayer,
             _ if amulet && (self.walled() || self.pocketed()) => Form::Xorn,
-            _ if amulet && self.attended() => climb::body(self),
+            _ if amulet && self.attended() => self.takes_for(climb::body(self)),
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),

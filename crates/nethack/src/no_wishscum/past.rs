@@ -584,7 +584,7 @@ pub fn stands(s: &State, from: &State, stoned: (usize, usize, usize)) -> i64 {
 }
 
 /// A copy's way on from here till a turn, as it goes on any level, and a fight for the turns that are left.
-async fn goes_on(c: &mut Game, i: usize, end: i64) -> Result<(), Halt> {
+pub async fn goes_on(c: &mut Game, i: usize, end: i64) -> Result<(), Halt> {
     let mut t = Trail::of(c, i);
     match Box::pin(climb::walk_till(c, &mut t, end)).await {
         Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
