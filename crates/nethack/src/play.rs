@@ -51,8 +51,8 @@ pub struct Game {
     still: (Stands, u32),
     /// How many copies it has made since the call began.
     pub(crate) tries: AtomicU64,
-    /// How often its hand has slipped already for what it plays first ([`Game::slipping`]).
-    pub(crate) slipped: u16,
+    /// How often its hand has slipped already for what it plays first, and on the thing of which letter ([`Game::slipping`]).
+    pub(crate) slipped: Option<(u16, char)>,
 }
 
 /// Why a leg cannot play on.
@@ -168,15 +168,15 @@ impl Game {
             idle: (0, 0),
             still: (Stands::default(), 0),
             tries: AtomicU64::new(0),
-            slipped: 0,
+            slipped: None,
         }
     }
 
     /// A copy that stands as this one does and has played the same, on a machine of its own.
-    pub(crate) fn twin(&self, machine: Arc<dyn Machine>, slipped: u16) -> Game {
+    pub(crate) fn twin(&self, machine: Arc<dyn Machine>, slipped: (u16, char)) -> Game {
         Game {
             log: self.log.clone(),
-            slipped,
+            slipped: Some(slipped).filter(|(often, _)| *often > 0),
             ..Game::new(machine, self.clock.clone(), self.state.clone())
         }
     }

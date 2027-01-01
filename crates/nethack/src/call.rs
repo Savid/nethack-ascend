@@ -518,16 +518,16 @@ fn typed(keys: String) -> Step {
 /// Names a thing after the artifact of its kind so often. The game has the hand slip, and scuffs the name by its dice. Says
 /// whether it did. The name is typed only once the game asks for one: at any other prompt, or none, it is commands.
 pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
+    // A blank takes the name off again, so that the next game's question is short.
+    let bare = |letter: char| typed(format!(r"Ci{letter} \r\e\e"));
+    // Another copy of its set did it before it was made of that one. The thing bears a name by now, and may no longer pass for one to slip on.
+    if let Some((_, letter)) = g.slipped.take().filter(|(often, _)| *often == times) {
+        return g.replay(vec![bare(letter)]).await;
+    }
     let Some((letter, name)) = g.state.slips_on() else {
         return Ok(false);
     };
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
-    // A blank takes the name off again, so that the next game's question is short.
-    let bare = typed(format!(r"{open} \r\e\e"));
-    // Another copy of its set did it before it was made of that one.
-    if g.slipped > 0 && std::mem::take(&mut g.slipped) == times {
-        return g.replay(vec![bare]).await;
-    }
     // The slips to a send, of which the reader takes 256 keys at the most. Three of a slip's are written with two characters.
     let send = u16::try_from(256 / (open.len() + named.len() - 3))
         .unwrap_or(1)
@@ -542,7 +542,7 @@ pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
         let n = (times - at).min(send);
         sends.push(typed(format!("{open}{named}").repeat(n.into())));
     }
-    sends.push(bare);
+    sends.push(bare(letter));
     g.replay(sends).await
 }
 
@@ -559,11 +559,9 @@ async fn asks_name(g: &mut Game, open: &str) -> Result<bool, Halt> {
     Ok(said.iter().any(|s| s.contains("want to name this")))
 }
 
-/// Has the hand slip once more that has slipped so `often`, with the same keys as [`slip`] and the name still on. Says whether it did.
-pub(crate) async fn slip_on(g: &mut Game, often: u16) -> Result<bool, Halt> {
-    let Some((letter, name)) = g.state.slips_on() else {
-        return Ok(false);
-    };
+/// Has the hand slip once more that has slipped so `often` on what [`State::slips_on`] said before the first, with the same keys as [`slip`] and the
+/// name still on. Says whether it did.
+pub(crate) async fn slip_on(g: &mut Game, (letter, name): (char, &str), often: u16) -> Result<bool, Halt> {
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
     let keys = if often > 0 {
         open + &named

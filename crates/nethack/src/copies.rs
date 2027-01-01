@@ -141,9 +141,10 @@ impl Game {
         /// How many copies there are ahead of those that have played.
         const AHEAD: usize = 12;
         let room = self.machine().room(why);
-        let able = room > AHEAD && self.state.slips_on().is_some() && self.state.view.prompt.is_none();
+        let able = room > AHEAD && self.state.view.prompt.is_none();
         let n = n.min(room);
-        let Some(lead) = (able && n > 0).then(|| self.machine().leads(n, why)).flatten() else {
+        let on = self.state.slips_on().filter(|_| able && n > 0);
+        let Some((on, lead)) = on.and_then(|on| Some((on, self.machine().leads(n, why)?))) else {
             return self.copies(n, why, leg);
         };
         let slips: Vec<u16> = (0..n).map(slips).collect();
@@ -162,7 +163,7 @@ impl Game {
                         ahead -= 1;
                     }
                     while typed < *often {
-                        if !matches!(crate::call::slip_on(&mut lead, typed).await, Ok(true)) {
+                        if !matches!(crate::call::slip_on(&mut lead, on, typed).await, Ok(true)) {
                             return None;
                         }
                         typed += 1;
@@ -174,7 +175,7 @@ impl Game {
                     }
                     let made = lead.machine().leaves(i).await;
                     ahead += usize::from(made.is_ok());
-                    let _ = to.send(made.map(|machine| lead.twin(machine, typed)));
+                    let _ = to.send(made.map(|machine| lead.twin(machine, (typed, on.0))));
                 }
                 Some(())
             };
@@ -588,6 +589,8 @@ mod tests {
                     .push_str(asked["keys"].as_str().unwrap_or_default());
                 Reply {
                     stdout: json!({"code": 0, "text": asks, "facts": {}}).to_string().into_bytes(),
+                    // Once it bears a name, the sword passes for nothing to slip on.
+                    rows: br#"{"k":"view","t":1,"less":[1]}"#.to_vec(),
                     ..Reply::default()
                 }
             };
