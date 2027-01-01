@@ -472,7 +472,9 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
         K::SCR_FIRE if !slimed => Some(Refusal::FireBurnsPack),
         // Blessed, it reaches the whole open pack, and an uncursed scroll of teleportation leaves no level. But there is no ritual with a cursed relic:
         // for one such leap a Priest's copies made the scroll that freed his Candelabrum 1,781 times in five minutes, and none might read it.
-        K::SCR_REMOVE_CURSE if i.bless == Bless::Blessed && !s.invoked() && s.cursed_relics() == 0 => {
+        K::SCR_REMOVE_CURSE
+            if i.bless == Bless::Blessed && !s.invoked() && !(s.ruleset.finds_gear && s.cursed_relics() > 0) =>
+        {
             let jumps = s.pack.items.iter().any(|p| p.is(K::SCR_TELEPORTATION, Bless::Cursed));
             jumps.then_some(Refusal::UncursesJumps)
         }

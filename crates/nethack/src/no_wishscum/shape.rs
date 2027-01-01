@@ -103,7 +103,8 @@ impl State {
     pub fn chooses(&self) -> bool {
         const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
         let sears = |i: &Item| i.kind == CONTROL && self.sears(i);
-        self.has_say() && (self.pack.wearing(CONTROL) || !self.pack.all().any(sears))
+        let goes_on = !self.ruleset.finds_gear || self.pack.wearing(CONTROL) || !self.pack.all().any(sears);
+        self.has_say() && goes_on
     }
 
     /// The same in any body: whether it has that ring, and nothing cursed keeps it off.
@@ -1487,11 +1488,14 @@ impl State {
         let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
         // An answer to some other question plays nothing there and leaves the words in the prompt alone: 126 of 192 copies that waited for a Tourist's ring of
         // polymorph stood before that map till their turns were over.
-        let said = || {
-            let mut words = self.view.messages.iter().chain(&self.view.prompt);
-            words.any(|m| m.contains(SENSED))
+        let asked = self.view.prompt.iter().filter(|_| self.ruleset.finds_gear);
+        let said = || self.view.messages.iter().chain(asked).any(|m| m.contains(SENSED));
+        let shut = if self.ruleset.finds_gear {
+            !asks && !stock::asked(self)
+        } else {
+            self.view.prompt.is_none()
         };
-        self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
+        shut && said()
     }
 
     /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that. The one that chooses asks it

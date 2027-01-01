@@ -223,12 +223,13 @@ impl State {
         self.pack.find(|i| self.swings(i))?.letter
     }
 
-    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
+    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes, and a Barbarian whose
+    /// sword stuck to her swung hers at one boulder till her time was up.
     fn swings(&self, i: &Item) -> bool {
         if self.ruleset.finds_gear {
             self.digs_with(i)
         } else {
-            i.kind.digs()
+            i.kind.digs() && !self.clings()
         }
     }
 
@@ -1808,7 +1809,7 @@ impl State {
     /// Not toward a trap that it knows: the game asks first whether to step in there, and no turn goes by. A Healer in a room full of webs pulled so at
     /// one after another for 164 s.
     pub fn pulls(&self) -> Option<Dir> {
-        let level = self.level();
+        let level = self.level().filter(|_| self.ruleset.finds_gear);
         let trap = |q: Square| level.and_then(|l| l.trap(q));
         let web = trap(self.hero.at).is_some_and(|t| t.kind == TrapKind::Web);
         let free =

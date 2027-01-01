@@ -9,6 +9,7 @@ use crate::machine::Step;
 use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Form, State};
 use crate::text::{Conditions, Load};
 
@@ -142,15 +143,36 @@ impl State {
             Terrain::Water | Terrain::Raised => !self.hero.floats(),
             _ => false,
         };
-        let wet = self.ruleset.finds_gear && wet;
-        hands && !laden && !wet && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
+        let barred = self.ruleset.finds_gear && (laden || wet);
+        hands && !barred && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
     }
 
     /// Whether somebody holds it, and with that its arms, or it is in lava: it cannot write there (`engrave.c` `can_reach_floor`,
-    /// `u_can_engrave`). All copies of one in an owlbear's hug had the same dice.
+    /// `u_can_engrave`). All copies of one in an owlbear's hug had the same dice, and in 14 of 30 games without armor somebody hugged her.
     fn kept_off(&self) -> bool {
-        let bound = Conditions(Conditions::HELD.0 | Conditions::GRABBED.0 | Conditions::IN_LAVA.0);
-        self.ruleset.finds_gear && self.hero.is(bound)
+        /// Whoever has a hug for an attack (`monsters.h` `AT_HUGS`).
+        const HUGGERS: [&str; 9] = [
+            "couatl",
+            "guardian naga",
+            "python",
+            "owlbear",
+            "carnivorous ape",
+            "rope golem",
+            "pit fiend",
+            "kraken",
+            "salamander",
+        ];
+        let hugs = |m: &Monster| m.species.is_some_and(|s| HUGGERS.contains(&s.info().names[0]));
+        let held = self.hero.is(Conditions(Conditions::HELD.0 | Conditions::GRABBED.0));
+        // A hero that finds its gear has dice of other kinds, and takes whoever holds it for one of these.
+        let arms = held
+            && (self.ruleset.finds_gear
+                || self
+                    .hero
+                    .at
+                    .around()
+                    .any(|(_, at)| self.monster_at(at).is_some_and(hugs)));
+        arms || self.hero.is(Conditions::IN_LAVA)
     }
 
     /// The steps and blows open to a body that cannot write, and none that the game takes no turn and no dice for: an Escape follows each.
@@ -158,15 +180,16 @@ impl State {
         let mut steps = Vec::new();
         // Under too much it strikes at nobody (`uhitm.c` `do_attack`), and under more it takes no step either but over Air (`hack.c`
         // `carrying_too_much`), for no dice and no turn: then it searches.
-        let strikes = self.hero.load < Load::Overtaxed;
-        let walks = self.hero.load < Load::Overloaded || self.in_branch(Branch::Planes);
+        let finds = self.ruleset.finds_gear;
+        let strikes = !finds || self.hero.load < Load::Overtaxed;
+        let walks = !finds || self.hero.load < Load::Overloaded || self.in_branch(Branch::Planes);
         let ground = |at: Square| self.level().map_or(Terrain::Unseen, |l| l.terrain(at));
         let door = |at: Square| matches!(ground(at), Terrain::Door(_));
         // The game asks before one onto a trap that it knows, and the Escape says no. After the ritual fire traps lie all about the new stairs: each third
         // life of a Knight on those was the same.
-        let trapped = |at: Square| self.level().is_some_and(|l| l.trap(at).is_some());
+        let trapped = |at: Square| finds && self.level().is_some_and(|l| l.trap(at).is_some());
         // A step for other dice is none to the next plane: copies that were to wait beside Earth's portal for the Wizard died on Air.
-        let portal = gate(self);
+        let portal = gate(self).filter(|_| finds);
         for (dir, at) in self.hero.at.around().filter(|(_, at)| Some(*at) != portal) {
             let slant = dir.diagonal() && (door(at) || door(self.hero.at));
             // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
@@ -201,7 +224,8 @@ impl State {
         // The reader takes 256 keys at the most. Beside a foe that rock does not keep off there are no turns to lose: lives that began with four more each
         // were over before their first move.
         if steps.is_empty() {
-            let most = if self.pressed(3) && !self.burrows() { 5 } else { 120 };
+            let hurries = self.ruleset.finds_gear && self.pressed(3) && !self.burrows();
+            let most = if hurries { 5 } else { 120 };
             return keys + &SEARCH.repeat((left - 1) % most + 1);
         }
         // One that rests next plays on alike however long it searched, but not once it has moved: a worm in a maze died the same death twenty

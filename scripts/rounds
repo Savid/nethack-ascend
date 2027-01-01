@@ -255,7 +255,7 @@ def reached(versions, told):
             under.append((f'{one["median"]:.0f} s', 'soft', False))
         cells.append(dict(over=[], apart='since' in one, walls=[([(on, 'best'), (got - on, 'good'), (heroes - got, 'rest')], under)]))
         alt.append(f'Version {n}: {got} of {heroes}{", so far" if one.get("playing") else ""}.')
-    for some, one, more in (dropped, 'was dropped early', 'were dropped early'), (begun, 'is being played now', 'are being played now'):
+    for some, one, more in (dropped, 'has too few games to count, or none', 'have too few games to count, or none'), (begun, 'is being played now', 'are being played now'):
         if some:
             notes.append(f'Version{"s" if some[1:] else ""} {listed(some)} {more if some[1:] else one}.')
     if any('heroes' in one and one.get('playing') for one in versions):
@@ -267,14 +267,14 @@ def reached(versions, told):
         wins = won_yet(told)
         says = [f'One square is one hero. {chart["says"]}{"" if wins else " No whole game is won yet."}']
         notes.insert(0, 'Versions with few squares had few games, so their numbers jump about by luck.')
-    more = ('\n## The versions\n\n' + table(['', 'Version', 'What was changed', 'What stopped most heroes'],
+    more = ('\n## The versions\n\n<details>\n<summary><b>What was changed in each, and what stopped most heroes</b></summary>\n\n' + table(['', 'Version', 'What was changed', 'What stopped most heroes'],
                                             [[str(n), commits(one['name']), one['changed'], one.get('stopped', '' if 'heroes' in one and not one.get('playing') else 'playing now')] for n, one in enumerate(versions, 1)])
-            + '\n\n## How far they got\n\nHow many heroes got to each place, from the first to the last.\n\n'
-            + table(['', 'Heroes', *points], [[str(n), *map(str, [one['heroes'], *one['reached']])] for n, one in enumerate(versions, 1) if 'heroes' in one]) + '\n')
+            + '\n\n</details>\n\n<details>\n<summary><b>How many heroes of each got to each place</b></summary>\n\n'
+            + table(['', 'Heroes', *points], [[str(n), *map(str, [one['heroes'], *one['reached']])] for n, one in enumerate(versions, 1) if 'heroes' in one]) + '\n\n</details>\n')
     if 'stretch' in told:
-        more += ('\n## Practice on the later parts\n\nFew heroes get far, so the later parts are also tried with heroes who are put there by hand, strong and with good gear. This shows that a '
-                 'way works, not how often a hero from the first turn gets through.\n\n'
-                 + table(['Part', 'Before', 'Now', 'In version'], [[one['says'], of(one['before']), of(one['now']), commits(one['version'])] for one in told['stretch']]) + '\n')
+        more += ('\n## Trials from saves\n\n**These are not whole games.** Few heroes get far, so the later parts are also played on from saves. Unless it says otherwise, those heroes were put there '
+                 'by hand, strong and with good gear. This shows that a way works, not how often a hero from the first turn gets through.\n\n'
+                 + table(['Part', 'Before', 'After', 'In version'], [[one['says'], of(one['before']), of(one['now']), commits(one['version'])] for one in told['stretch']]) + '\n')
     return title, says, cells, notes, (15, 5), alt, more
 
 

@@ -175,7 +175,14 @@ pub async fn by_potions(g: &mut Game, n: u32) -> Result<(), Halt> {
 
 /// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
 pub async fn rise(g: &mut Game) -> Result<(), Halt> {
-    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    // With both hands cursed to what they hold it opens no bag, and has only those outside of it. A Barbarian with eleven in there for three levels
+    // was sent up by them, set after set, till her time was up: nobody looked for the stairs.
+    let pack = &g.state.pack;
+    let held = if pack.free_hand() {
+        pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+    } else {
+        pack.items.iter().filter(|i| lifts(i)).map(|i| i.count).sum()
+    };
     let left = (g.state.depth() - 1) as u32;
     if held >= left {
         return scout(g, COPIES, "climb", |g, t| Box::pin(to_astral(g, t)))
@@ -646,7 +653,7 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
         }
         // Nor does anybody go up to Medusa with open eyes and a blindfold in the pack: heroes that walked to those stairs and took them in one go were stone
         // 53 times.
-        if up == Some(g.state.hero.at) && g.state.covers_up() {
+        if g.state.ruleset.finds_gear && up == Some(g.state.hero.at) && g.state.covers_up() {
             return Ok(());
         }
         // And its wings on Medusa's shore.
@@ -1336,7 +1343,7 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         g.keys("<").await?;
         // Whoever comes by stairs that somebody stands on is put beside them, and that square passes for them: a Monk tried one 24 times on Dlvl 36, in 49 s,
         // with the stairs beside it.
-        if g.state.finds_none(here) {
+        if g.state.ruleset.finds_gear && g.state.finds_none(here) {
             return Ok(());
         }
         // Asked on Dlvl 1.
@@ -1356,7 +1363,8 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         return map(g).await.map(|_| ());
     }
     // Every other copy looks on another side first, where nothing tells the side.
-    let told = g.state.level().filter(|_| up.is_none()).and_then(Level::upward);
+    let looks = g.state.ruleset.finds_gear && up.is_none();
+    let told = g.state.level().filter(|_| looks).and_then(Level::upward);
     let side = match told {
         Some(x) => Square::new(x, [10, 4, 16][t.index % 3]),
         None => Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10),

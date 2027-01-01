@@ -130,6 +130,8 @@ pub struct Record<'a> {
     lost_on_air: bool,
     /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
     out: bool,
+    /// The points of a hero that had lost much of its armor, once a game from one of them ended badly.
+    flayed: BTreeSet<PointId>,
 }
 
 /// How good a point is, compared in order.
@@ -241,6 +243,7 @@ impl<'a> Record<'a> {
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
             out: run.points.values().any(|p| lives(p) && p.state.came_out()),
+            flayed: BTreeSet::new(),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -357,6 +360,10 @@ impl<'a> Record<'a> {
                 *r.crowd.entry(at).or_default() += 1;
             }
         }
+        let flayed: BTreeSet<PointId> = r.ready().filter(|(_, p)| r.flays(&p.state)).map(|(id, _)| id).collect();
+        if flayed.iter().any(|id| r.failed.get(id).is_some_and(|n| *n > 0)) {
+            r.flayed = flayed;
+        }
         // By their numbers those that a game made come after the one it began from.
         let mut rows: BTreeMap<PointId, usize> = BTreeMap::new();
         for (id, p) in run.points.iter().filter(|(_, p)| p.state.ruleset.finds_gear) {
@@ -402,6 +409,15 @@ impl<'a> Record<'a> {
         let gone = self.bereft >= BEREFT && s.may_miss_bell();
         let spent = self.hunted >= BEREFT && s.hunts_bell() && s.bodies_held() < self.fresh;
         self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
+    }
+
+    /// Whether a hero is much worse off for armor than it was at a point before. A disenchanter in Vlad's Tower took 8 points of a Monk's. All 31
+    /// lines from the saves after that died, most on the Planes, and each from the one before it won within 7 s. Of 150 games two lost so much.
+    fn flays(&self, s: &State) -> bool {
+        const MUCH: i32 = 5;
+        let own = |s: &State| !s.ruleset.finds_gear && !s.swore(Conduct::Nudist) && s.hero.form.is_none();
+        let had = |p: &State| own(p) && p.hero.turn < s.hero.turn && p.hero.ac + MUCH <= s.hero.ac;
+        own(s) && self.ready().any(|(_, p)| had(&p.state))
     }
 
     /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
@@ -835,6 +851,7 @@ impl<'a> Record<'a> {
             worn: Reverse(
                 (p.bare_of_all() || p.poor()) && self.failed.get(&id).is_some_and(|n| *n > 0)
                     || self.tired(p)
+                    || self.flayed.contains(&id)
                     || self.dead_end(id, point),
             ),
             keeps: p.pack.relics().of(due),
@@ -1062,22 +1079,25 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let clean = |p: &Point<State>| {
             record.lost(p) == usize::from(own.is_some() && p.state.amulet_at == own && record.full(&p.state))
         };
-        let ahead = |p: &Point<State>| {
+        let ahead = |id: PointId, p: &Point<State>| {
             ahead(&p.state, &g.state)
                 && (record.won(&p.state) || clean(p))
                 && !p.state.bare_of_all()
                 && !record.tired(&p.state)
+                && !record.flayed.contains(&id)
         };
-        let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
         let ahead =
-            |p: &Point<State>| ahead(p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state));
+            |id, p: &Point<State>| ahead(id, p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead = |id, p: &Point<State>| {
+            ahead(id, p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state))
+        };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
             .ready()
-            .any(|(id, p)| trip::own(trip, id, p) && ahead(p) && due(p));
+            .any(|(id, p)| trip::own(trip, id, p) && ahead(id, p) && due(p));
         let to = record
-            .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
+            .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(id, p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
             .filter(|(id, p)| {
                 !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.poor_up_there(*id, &p.state)
@@ -1089,7 +1109,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
             .filter(|f| f.seat == g.seat && !f.seated && f.stage == Stage::Playing && !f.over);
         let to = to.filter(|(_, p)| forks.all(|f| self::ahead(&p.state, &f.state)));
         if let Some((point, p)) = to {
-            let short = record.short(point, &g.state, |_, p| ahead(p));
+            let short = record.short(point, &g.state, ahead);
             out.push(Move {
                 seat: g.seat,
                 why: format!("another line has gone further: {}", p.state.progress().summary),
@@ -1172,8 +1192,10 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
             state.pack.relics()
         }
     };
-    // What only leads to the same lack again is as good as lost too.
-    let spent = |(id, p): (PointId, &Point<State>)| p.state.pack.relics().cover(held) && record.dead_end(id, p);
+    // What only leads to the same lack again, or was won without the armor for the way on, is as good as lost too.
+    let spent = |(id, p): (PointId, &Point<State>)| {
+        p.state.pack.relics().cover(held) && (record.dead_end(id, p) || record.flayed.contains(&id))
+    };
     if held != Relics::default() && !best.is_some_and(|b| b.pack.relics().cover(held)) && !record.ready().any(spent) {
         return Some("no point of the run holds the relics you do".to_owned());
     }

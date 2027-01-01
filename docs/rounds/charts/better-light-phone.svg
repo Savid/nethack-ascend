@@ -27,8 +27,8 @@
 <text x="82" y="472" fill="#1b2130" font-size="16" font-weight="700">0 of 56 got that far</text>
 <rect x="22" y="478" width="356" height="22" rx="4" fill="#c9cfdd" fill-opacity="0.6"/>
 <text x="22" y="524" fill="#5a6278" font-size="15">now</text>
-<text x="82" y="524" fill="#1b2130" font-size="16" font-weight="700">69 of 76 got that far</text>
+<text x="82" y="524" fill="#1b2130" font-size="16" font-weight="700">52 of 52 got that far</text>
 <rect x="22" y="530" width="356" height="22" rx="4" fill="#c9cfdd" fill-opacity="0.6"/>
-<rect x="22" y="530" width="323.2" height="22" rx="4" fill="#1fb5a8"/>
+<rect x="22" y="530" width="356" height="22" rx="4" fill="#1fb5a8"/>
 <text x="22" y="600" fill="#1b2130" font-size="18" font-weight="700">One life</text>
 <text x="22" y="623" fill="#1b2130" font-size="15">not measured yet</text></svg>

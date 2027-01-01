@@ -137,7 +137,8 @@ impl State {
     /// turned into a werewolf, and the line was given up.
     pub fn sears(&self, i: &Item) -> bool {
         let silver = i.silver_ring() || matches!(i.kind, Kind::SHIELD_OF_REFLECTION | Kind::SILVER_SABER);
-        self.hero.shuns_silver() && silver
+        let shuns = self.hero.lycanthrope || self.ruleset.finds_gear && self.hero.shuns_silver();
+        shuns && silver
     }
 
     /// The armor to put on, or to take off for it.

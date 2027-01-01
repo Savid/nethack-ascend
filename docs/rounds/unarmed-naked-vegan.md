@@ -3,7 +3,9 @@
 
 [All rulesets](../rounds.md)
 
-Copies and wishes as in any%, but the hero never strikes a blow with a weapon, never puts on armor and eats nothing that comes from an animal. NetHack keeps count of all three itself, and a win counts only if its own log says that they were kept.
+**Where it stands: solved, by version 0.18.2.** It won 1,000 of 1,000 games in a row on 27 December 2026, each in less than two minutes. No version after that has played such a count yet. The newest release, 0.19.0, won all 100 of its games, half of them in 18 s and all but one in less than 45 s. That one took 109 s: water had blanked the hero's scrolls before it was saved, and it began again from that save 15 times before it took an earlier one.
+
+Copies and wishes are allowed as in any%, but the hero never strikes a blow with a weapon, never puts on armor and eats nothing that comes from an animal. NetHack keeps count of all three itself, and a win counts only if its own log says that they were kept.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/unarmed-naked-vegan-dark-phone.svg">
@@ -13,6 +15,9 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 </picture>
 
 ## The versions
+
+<details>
+<summary><b>What was changed in each, and what stopped most heroes</b></summary>
 
 |  | Version | What was changed | What stopped most heroes |
 | --- | --- | --- | --- |
@@ -25,9 +30,10 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 | 7 | v0.18.1 | A full pack gets room. A hero without its healing potions goes back to where it had them, and one that keeps failing for the same reason goes back further. | One was lost, which ended this count too. He had the Amulet, forgot that his 57 potions for the way up were cursed, as they have to be, and climbed on foot till his time was up. |
 | 8 | v0.18.2 | A curse that is known stays known. A hero whose potions for the way up are gone, who gets no further for 20 seconds, or whom the Wizard of Yendor hunts again, goes back to before that. | Nothing stopped any of them, and each took less than two minutes. |
 
-## How far they got
+</details>
 
-How many heroes got to each place, from the first to the last.
+<details>
+<summary><b>How many heroes of each got to each place</b></summary>
 
 |  | Heroes | all supplies | the Bell | the Candelabrum | the Book | the Amulet | won |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -40,43 +46,43 @@ How many heroes got to each place, from the first to the last.
 | 7 | 213 | 213 | 213 | 213 | 213 | 213 | 212 |
 | 8 | 1000 | 1000 | 1000 | 1000 | 1000 | 1000 | 1000 |
 
+</details>
+
 ## How a version is judged
 
 Random heroes of all roles play whole games from the first turn, one after another on 4 CPUs, for up to 5 minutes each. How many games there will
 be is set before the first, and every one of them counts. Times are those of the games won.
 
 Versions 6 and 7 were each to play 1,000 games in a row, all won and all within two minutes, and stopped at the first that wasn't. So their numbers
-end with the game that failed. Three more games of version 6 are left out because the machine stood still for 12 seconds to 10 minutes in the
-middle of them. They were won too. **Version 8 is the one that did it.**
+end with the game that failed. Three more games of version 6 are left out because the computer stood still in the middle of them. They were won too.
 
 ## 1,000 games in a row
 
 **Version 0.18.2 won 1,000 of 1,000 games on 27 December 2026, every one within two minutes.** A game that was lost or took longer would have ended
-the run, as it did for 0.17.1 and 0.18.1. How many games and which heroes were set before the first. They were random, 76 or 77 of each role, and
-were shared out over four computers with 4 CPUs each. One warm-up game on each isn't counted. NetHack's own log says of every game that it ascended,
-and that no weapon, armor or animal product was used.
+the run, as it did for 0.17.1 and 0.18.1. The heroes were random, 76 or 77 of each role, and were shared out over four computers with 4 CPUs each.
+NetHack's own log says of every game that it ascended, and that no weapon, armor or animal product was used.
 
-A win took 23.2 s on average, from the start of the program to its end. Eleven took more than a minute, and the slowest, a Tourist's, took 114.5 s. That
-is close to the limit, so another 1,000 may well have a game that takes longer.
+A win took 23.2 s on average, from the start of the program to its end. Eleven took more than a minute, and the slowest took 114.5 s. That is close to
+the limit, so another 1,000 may well have a game that takes longer.
 
-Three of the games had to be played again. The computer had fallen asleep in the middle of each and stood still for about ten minutes. All three were
-won, and so were they when played again. That a game is played again then was the rule from before the first one. One of the three was started a
-third time, because its second try was stopped by mistake after 23 seconds, with nothing decided.
+Three of the games were played again, as the computer had fallen asleep in the middle of each for about ten minutes. That was the rule from before the
+first one. All three were won both times. One of them took a third start, as its second was stopped by mistake after 23 seconds.
 
-NetHack looks at the calendar, and under a full moon every hero has a little more luck. By its reckoning the moon was full from 23 to 26 December
-2026. Versions 1 to 7 were played on those days, and the 1,000 games on the day after, without that luck.
+Under a full moon NetHack gives every hero a little more luck. The moon was full from 23 to 26 December 2026. Versions 1 to 7 were played on those days,
+and the 1,000 games on the day after, without that luck.
+
+## How it wins without armor
 
 Any% stands on armor: it brings the hero to the Amulet with an armor class of -28, and lower is better. Here it stays at 10. In its place come:
 
 - **Another body.** The hero wishes for wands of polymorph and turns into a jabberwock, whose claws need no weapon. While it lasts, its health is
   lost first.
-- **Health.** Some thirty potions of full healing. The last of them cross the Plane of Water in an oilskin sack, where they would be spoiled.
+- **Health.** Some thirty potions of full healing.
 - **Not being seen.** Two blows in three miss a hero who is invisible, if they come from something that can't see that.
 - **Seeing what isn't seen.** The Wizard of Yendor is invisible at times, and steals the Amulet. A potion shows him.
 - **Tools for the last five levels.** Boulders all around keep the crowd off on the first. Wands of teleportation free the hero from what has
   swallowed it on the second. A camera's flash blinds the worst of those on the fifth.
 - **Artifacts of other roles' quests.** Depending on the hero's alignment, one halves what a blow does, or keeps magic off.
-- **Time.** The Quest lets nobody in before turn 2000. In any% the hero waits at its gate, and here on the dungeon's second level, where less bites.
 
 ## Without other things
 

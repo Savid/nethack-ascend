@@ -193,9 +193,10 @@ impl Game {
             let request = Request::answer(PRICE, format!(r"{price}\r")).json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
-        // To whoever has the Amulet the game shows the level every 30 turns or so, and waits with a cursor for what it likes to look at (`detect.c`
-        // `do_vicinity_map`). Steps moved that cursor to the stairs, a Rogue took it for himself 44 times, and no save was made meanwhile.
-        if self.state.browses() && !r.answers() {
+        // To whoever has the Amulet the game shows the level now and then, as inside of what swallowed her or by water, and waits with a cursor for what
+        // she likes to look at (`detect.c` `do_vicinity_map`). It asks nothing then, and took the keys for a potion or a wand for its own: in two
+        // games of three some copy lost a turn of its climb so. Steps moved that cursor to the stairs, and a Rogue took it for himself 44 times.
+        if self.state.browses() && !(self.state.ruleset.finds_gear && r.answers()) {
             let request = Request::keys(r"\e").json();
             self.step(vec![Step { request, expect: None }]).await?;
         }

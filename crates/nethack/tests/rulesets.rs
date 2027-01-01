@@ -1319,11 +1319,13 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
 fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
     let said = |text: &str| vec![text.to_owned()];
     let map = "You sense your surroundings.";
-    for (messages, prompt, first) in [
-        (said(map), None, r"\e"),
+    for (ruleset, messages, prompt, first) in [
+        (&ANY, said(map), None, r"\e"),
+        (&ANY, said("You hear the splashing."), None, "l"),
+        (&NO_WISHSCUM, said(map), None, r"\e"),
         // So it is where an answer to some other question took the words away.
-        (Vec::new(), Some(map.to_owned()), r"\e"),
-        (said("You hear the splashing."), None, "l"),
+        (&NO_WISHSCUM, Vec::new(), Some(map.to_owned()), r"\e"),
+        (&NO_WISHSCUM, said("You hear the splashing."), None, "l"),
     ] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
@@ -1331,7 +1333,7 @@ fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
             copy: false,
         });
         let mut s = State {
-            ruleset: &NO_WISHSCUM,
+            ruleset,
             ..State::default()
         };
         (s.hero.hp, s.hero.hp_max) = (16, 16);

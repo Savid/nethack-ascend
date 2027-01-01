@@ -515,7 +515,9 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
     };
     let rings = g.state.hero.turn;
     let near = g.state.foes_in(2).count();
-    g.keys(format!(r"{light}a{bell}\e\e\e")).await?;
+    let finds = g.state.ruleset.finds_gear;
+    let read = if finds { String::new() } else { format!("r{book}") };
+    g.keys(format!(r"{light}a{bell}\e\e\e{read}")).await?;
     // Here a cursed Bell raises the dead in place of its shrill sound, and does not count as rung (`apply.c` `use_bell`): the Book then finds
     // "something amiss" and names no curse, whichever of 64 copies reads it. One that was thrown off the square hears no shrill sound either.
     let s = &g.state;
@@ -524,7 +526,7 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
         .into_iter()
         .any(says);
     let raised = says("You ring") && !sounds && square(s) == Some(s.hero.at) && s.foes_in(2).count() > near;
-    if s.ruleset.finds_gear && raised {
+    if finds && raised {
         g.state.pack.learn(|i| {
             if i.kind == Kind::BELL_OF_OPENING {
                 i.bless = Bless::Cursed;
@@ -532,7 +534,9 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
         });
         return Err(Stop::Lacks(Kind::SCR_REMOVE_CURSE.to_string()).into());
     }
-    g.keys(format!("r{book}")).await?;
+    if finds {
+        g.keys(format!("r{book}")).await?;
+    }
     // Whatever strikes the hero breaks the reading off, and it reads again while the ring still counts. An Archeologist whom a crowd met on the
     // square read once for each ring, in 64 copies, and none of them did it.
     const RINGS: i64 = 4;
