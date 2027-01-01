@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
@@ -518,6 +519,35 @@ impl<'a> Record<'a> {
         poor && self.richer(p)
     }
 
+    /// Whether a point has lost a relic that its line had and still needs, and an older one holds every one of those. A Barbarian had the Book after 62 s, and
+    /// began 29 lives from saves that had been robbed of the Bell, the Book and the Candelabrum, with 30 that held all three: he had been beaten from those
+    /// more often, and a robbed one counts as far on as they do while the thief may be caught yet. He caught none in 112 s.
+    ///
+    /// One that lies on its own level where the thief fell is a few steps away, and no reason to leave the point.
+    fn robbed(&self, p: &State) -> bool {
+        let (due, has) = (p.relics_due(), p.pack.relics());
+        if !p.ruleset.finds_gear || has.cover(due) {
+            return false;
+        }
+        let near = |h: &&Holder| h.dead && h.at.place == p.hero.place;
+        let lies = |relic: Kind| p.legs.holders.iter().filter(near).any(|h| h.relic == relic);
+        let within = Relics {
+            bell: has.bell || lies(Kind::BELL_OF_OPENING),
+            candelabrum: has.candelabrum || lies(Kind::CANDELABRUM_OF_INVOCATION),
+            book: has.book || lies(Kind::SPE_BOOK_OF_THE_DEAD),
+            amulet: has.amulet || lies(Kind::AMULET_OF_YENDOR),
+        };
+        let holds = |(id, point): (PointId, &Point<State>)| {
+            let q = &point.state;
+            q.pack.relics().cover(due)
+                && q.hero.turn < p.hero.turn
+                && q.hero.wishes >= p.hero.wishes
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+        };
+        !within.cover(due) && self.ready().any(holds)
+    }
+
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
     /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
     /// or that is left for any other ([`Self::shut`]).
@@ -696,6 +726,7 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
+                        || self.robbed(p)
                         || self.poor_up_there(id, p)
                         || self.thin_on_fire(p)
                         || self.dazed(p),
@@ -868,7 +899,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    let leads = |p: &Point<State>| {
+        let s = &p.state;
+        !record.hopeless(s) && !record.stuck(s) && !record.robbed(s)
+    };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))

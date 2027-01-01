@@ -2630,6 +2630,88 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");
 }
 
+/// A Barbarian with the Book began 29 lives from saves that had been robbed of his relics, with 30 that held all three.
+#[test]
+fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
+    const RELICS: [Kind; 3] = [
+        Kind::BELL_OF_OPENING,
+        Kind::CANDELABRUM_OF_INVOCATION,
+        Kind::SPE_BOOK_OF_THE_DEAD,
+    ];
+    let stood = |level: u8, turn: i64, holds: &[Kind]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let depth = 27 + level;
+        s.take(view(
+            turn,
+            &format!(r#""hero":{{"x":20,"y":8,"dn":1,"dl":{level},"dep":{depth}}}"#),
+        ));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (100, 100, 20);
+        s.reached
+            .extend([Goal::Wand, Goal::Bell, Goal::Valley, Goal::Candelabrum, Goal::Book]);
+        for relic in holds {
+            s.pack.items.push(item(*relic, 1, Bless::Uncursed));
+        }
+        // Whoever took one may be caught yet.
+        for relic in RELICS.into_iter().filter(|r| !holds.contains(r)) {
+            s.legs.holders.push(Holder {
+                relic,
+                species: Species::WIZARD_OF_YENDOR,
+                at: Spot {
+                    place: s.hero.place,
+                    at: Square::new(30, 8),
+                },
+                stolen: true,
+                dead: false,
+            });
+        }
+        s
+    };
+    // Which save the next life begins from after so many that began from the first and ended 30 s on.
+    let next = |lives: u32, saves: &[&State]| {
+        let line = |n| {
+            let mut line = game(saves[0].clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(1),
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            (GameId(n), line)
+        };
+        let point = |s: &&State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new((*s).clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(line).collect(),
+            points: (1..).map(PointId).zip(saves.iter().map(point)).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let whole = stood(15, 1000, &RELICS);
+    let robbed = stood(16, 1100, &RELICS[1..2]);
+    for lives in [1, 6, 7, 12, 13, 30] {
+        assert_eq!(next(lives, &[&whole, &robbed]), 1, "{lives} lives lost");
+    }
+    assert_eq!(next(1, &[&robbed]), 1, "no other");
+    let bare = stood(15, 1000, &RELICS[..1]);
+    assert_eq!(next(7, &[&bare, &robbed]), 2, "robbed as well");
+    // What fell with its thief on that level is a few steps away.
+    let mut near = robbed.clone();
+    near.legs.holders.iter_mut().for_each(|h| h.dead = true);
+    assert_eq!(next(13, &[&whole, &near]), 2);
+}
+
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
 /// seventeen seconds before.
 #[test]
