@@ -527,7 +527,7 @@ impl Eyes {
         });
         let stands = stairs
             .filter(|_| new_level && self.open)
-            .and_then(|up| self.stands(peek, !up));
+            .and_then(|up| self.on_stairs(peek, !up));
         peek.close();
         let mut news = News::default();
         let mut ground = self
@@ -578,7 +578,7 @@ impl Eyes {
         if let Some((up, ladder)) = late
             .messages
             .iter()
-            .filter_map(steps_told)
+            .filter_map(|m| steps_told(m))
             .next_back()
             .filter(|_| !sent)
         {
@@ -881,14 +881,14 @@ impl Eyes {
 
     /// Whether the hero, who came by stairs, stands on their other end, which go `up` or down: a look at what is under it takes no time, but for a
     /// blind one. `None` where it need not ask or cannot tell.
-    fn stands<W: Wire>(&self, peek: &mut Peek<W>, up: bool) -> Option<bool> {
+    fn on_stairs<W: Wire>(&self, peek: &mut Peek<W>, up: bool) -> Option<bool> {
         let known = self.levels.get(&self.place).and_then(|g| g.stair(self.now.at));
         if known.is_some_and(|w| w.up == up) || self.now.swallowed || peek.view().cond.contains(BLIND) {
             return None;
         }
         let said = peek.read(b":");
         let told = said.iter().any(|m| m.contains(" here"));
-        told.then(|| said.iter().filter_map(steps_told).any(|(is, _)| is == up))
+        told.then(|| said.iter().filter_map(|m| steps_told(m)).any(|(is, _)| is == up))
     }
 
     /// The hero has come to a level: by stairs it stands on their other end.
@@ -960,7 +960,7 @@ impl Eyes {
 }
 
 /// The stairs or the ladder that the game says the hero stands on, whether those go up, and whether it is a ladder.
-fn steps_told(said: &String) -> Option<(bool, bool)> {
+fn steps_told(said: &str) -> Option<(bool, bool)> {
     let ladder = said.contains(" ladder ");
     let is = |way: &str| said.contains("There is a") && (ladder || said.contains(" staircase ")) && said.contains(way);
     let up = is("case up") || is("ladder up");
@@ -1155,7 +1155,7 @@ mod tests {
             if let Some(known) = known {
                 ground.came_by(&mut News::default(), known, false, false, None);
             }
-            let stands = (!said.is_empty()).then(|| steps_told(&said.to_owned()) == Some((false, false)));
+            let stands = (!said.is_empty()).then(|| steps_told(said) == Some((false, false)));
             let came = Came {
                 from: below,
                 at: Square::new(41, 13),

@@ -2015,7 +2015,7 @@ mod tests {
         dungeon.levels.insert(place, Arc::new(level));
         dungeon.stands(place, up, false);
         dungeon.look(place, |l| l.leads(up, below));
-        assert_eq!(dungeon.level(place).and_then(Level::up), None);
+        assert_eq!(dungeon.level(place).and_then(|l| l.up()), None);
         dungeon.stands(place, up, true);
         dungeon.stands(place, down, false);
         dungeon.look(place, |l| l.leads(down, below));
