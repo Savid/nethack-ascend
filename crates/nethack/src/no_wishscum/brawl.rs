@@ -510,7 +510,14 @@ fn slips(s: &State, index: usize) -> u16 {
 /// One copy's bout, of so many turns.
 pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
-    let (life, often) = (usize::from(c.state.course.dice % 64), slips(&c.state, index));
+    let life = usize::from(c.state.course.dice % 64);
+    // What was typed for it already counts, whatever that left on the screen: some of a set went without the blank after it, and fought as if they had
+    // not slipped.
+    let often = if c.slipped > 0 {
+        c.slipped
+    } else {
+        slips(&c.state, index)
+    };
     let mut draw = ((index + 64 * life) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
