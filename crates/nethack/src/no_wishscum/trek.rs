@@ -100,6 +100,9 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
 async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
     /// The turns till it is asked for its leap again.
     const AGAIN: i64 = 20;
+    /// The ways dug in a row that led to none it knows of, after which another level, wings or a xorn's body get their turn. A Barbarian dug 57 in 57 s on
+    /// foot for stairs beyond a field of lava, with four charges in hand, and six of 104 games lost up to a minute so.
+    const DIGS: usize = 4;
     let place = g.state.hero.place;
     let asked = g.state.hero.turn;
     // A worm that swallowed the Wizard zaps and reads nothing.
@@ -107,7 +110,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
     let bound = g.state.pack.relics().book && !g.state.invoked() && !g.copy && !hands(&g.state);
     let (mut stood, mut read) = (0, false);
     // The crossings in a row that showed no more of the level, no way on known.
-    let (mut dry, mut swam) = (0, 0);
+    let (mut dry, mut swam, mut vain_digs) = (0, 0, 0);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
@@ -198,6 +201,9 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         // Copies that all stay where they are found no way either, though none says so: a Rogue stood by a river of lava for 90 s.
         let unmoved = from == (g.state.hero.place, g.state.hero.at) && stood > 0;
         let barred = left.is_none_or(|n| n >= UNSEEN);
+        if !barred {
+            vain_digs = 0;
+        }
         dry = if barred && g.state.mapped() < seen + 5 {
             dry + 1
         } else {
@@ -221,7 +227,8 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
-            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if vain_digs < DIGS && bore(g, aim).await? => vain_digs += 1,
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
