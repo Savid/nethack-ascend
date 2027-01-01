@@ -6529,3 +6529,44 @@ fn a_crowd_in_orcus_town_is_calmed_by_taming_read_in_confusion() {
     s.hero.conditions = Conditions::CONFUSED;
     assert_eq!(s.soothes_by(), None);
 }
+
+/// An uncursed Book of the Dead does nothing off the vibrating square, and a cursed one raises more of them.
+#[test]
+fn a_blessed_book_of_the_dead_is_read_to_the_undead_of_orcus_town() {
+    let reads = |who: Species, far: u8, bless: Bless, town: u8| {
+        let mut s = in_his_town(&[(who, far)]);
+        s.found.town = Some(town);
+        s.pack.items.push(Item {
+            letter: Some('b'),
+            ..item(Kind::SPE_BOOK_OF_THE_DEAD, 1, bless)
+        });
+        s.recites().is_some()
+    };
+    assert!(reads(Species::SHADE, 1, Bless::Blessed, 10));
+    assert!(
+        reads(Species::FOG_CLOUD, 1, Bless::Blessed, 10),
+        "a vampire, as like as not"
+    );
+    assert!(!reads(Species::SHADE, 1, Bless::Uncursed, 10));
+    assert!(!reads(Species::SHADE, 1, Bless::Cursed, 10));
+    assert!(
+        !reads(Species::SHADE, 4, Bless::Blessed, 10),
+        "too far to be seen in the dark"
+    );
+    assert!(!reads(Species::ORCUS, 1, Bless::Blessed, 10), "a demon");
+    assert!(!reads(Species::SHADE, 1, Bless::Blessed, 11), "on another level");
+}
+
+/// A hero of a trial laid his blessed Book down as of no more use, two levels below the town where he was to read it.
+#[test]
+fn a_blessed_book_of_the_dead_is_kept_till_orcus_town_is_past() {
+    let done = |level: u8, bless: Bless| {
+        let mut s = in_his_town(&[]);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.place.level = level;
+        s.is_done_with(&item(Kind::SPE_BOOK_OF_THE_DEAD, 1, bless))
+    };
+    assert!(!done(12, Bless::Blessed) && !done(10, Bless::Blessed));
+    assert!(done(9, Bless::Blessed), "above the town");
+    assert!(done(12, Bless::Uncursed), "it does nothing there");
+}
