@@ -841,7 +841,11 @@ impl State {
         let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
         // That is for the way down to Vlad. The ritual takes the Candelabrum out of the pack, and with the Amulet 14 of a Samurai's 30 lives were ended so:
         // a cursed ring held the hand, and the save that each began from was no better.
-        let deep = quest || self.in_branch(Branch::Gehennom) && !self.reached.contains(&Goal::Candelabrum);
+        let lit = match self.ruleset.finds_gear {
+            true => self.reached.contains(&Goal::Candelabrum),
+            false => r.candelabrum,
+        };
+        let deep = quest || self.in_branch(Branch::Gehennom) && !lit;
         let deep = deep && self.alters();
         if self.course.ringed && deep && !self.has_say() {
             return Some("robbed of the ring for its other bodies".to_owned());

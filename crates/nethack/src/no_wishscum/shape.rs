@@ -81,7 +81,8 @@ impl State {
     pub fn chooses(&self) -> bool {
         const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
         let sears = |i: &Item| i.kind == CONTROL && self.sears(i);
-        self.has_say() && (self.pack.wearing(CONTROL) || !self.pack.all().any(sears))
+        let goes_on = !self.ruleset.finds_gear || self.pack.wearing(CONTROL) || !self.pack.all().any(sears);
+        self.has_say() && goes_on
     }
 
     /// The same in any body: whether it has that ring, and nothing cursed keeps it off.

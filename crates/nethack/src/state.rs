@@ -436,10 +436,6 @@ impl State {
 
     /// A scroll lifted the curses of the open pack, or, not blessed, of what is worn and wielded.
     fn uncursed(&mut self) {
-        // A cursed one says the same and does nothing (`read.c` `seffect_remove_curse`).
-        if self.view.messages.iter().any(|m| m.contains("scroll disintegrates")) {
-            return;
-        }
         let Some(all) = self.used.iter().find_map(|u| match u.how {
             Use::Lift { all } => Some(all),
             _ => None,

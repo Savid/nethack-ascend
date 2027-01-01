@@ -180,15 +180,16 @@ impl State {
         let mut steps = Vec::new();
         // Under too much it strikes at nobody (`uhitm.c` `do_attack`), and under more it takes no step either but over Air (`hack.c`
         // `carrying_too_much`), for no dice and no turn: then it searches.
-        let strikes = self.hero.load < Load::Overtaxed;
-        let walks = self.hero.load < Load::Overloaded || self.in_branch(Branch::Planes);
+        let finds = self.ruleset.finds_gear;
+        let strikes = !finds || self.hero.load < Load::Overtaxed;
+        let walks = !finds || self.hero.load < Load::Overloaded || self.in_branch(Branch::Planes);
         let ground = |at: Square| self.level().map_or(Terrain::Unseen, |l| l.terrain(at));
         let door = |at: Square| matches!(ground(at), Terrain::Door(_));
         // The game asks before one onto a trap that it knows, and the Escape says no. After the ritual fire traps lie all about the new stairs: each third
         // life of a Knight on those was the same.
-        let trapped = |at: Square| self.level().is_some_and(|l| l.trap(at).is_some());
+        let trapped = |at: Square| finds && self.level().is_some_and(|l| l.trap(at).is_some());
         // A step for other dice is none to the next plane: copies that were to wait beside Earth's portal for the Wizard died on Air.
-        let portal = gate(self);
+        let portal = gate(self).filter(|_| finds);
         for (dir, at) in self.hero.at.around().filter(|(_, at)| Some(*at) != portal) {
             let slant = dir.diagonal() && (door(at) || door(self.hero.at));
             // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
@@ -223,7 +224,8 @@ impl State {
         // The reader takes 256 keys at the most. Beside a foe that rock does not keep off there are no turns to lose: lives that began with four more each
         // were over before their first move.
         if steps.is_empty() {
-            let most = if self.pressed(3) && !self.burrows() { 5 } else { 120 };
+            let hurries = self.ruleset.finds_gear && self.pressed(3) && !self.burrows();
+            let most = if hurries { 5 } else { 120 };
             return keys + &SEARCH.repeat((left - 1) % most + 1);
         }
         // One that rests next plays on alike however long it searched, but not once it has moved: a worm in a maze died the same death twenty
