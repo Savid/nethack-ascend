@@ -667,7 +667,7 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
             continue;
         }
         // Beside his ghosts a hero lives for some turns, and three copies in four calm them first: the one that is played is the one that got further.
-        let calms = g.copy && t.index % 4 > 0 && g.state.pack.relics().amulet && in_town(&g.state);
+        let calms = g.copy && !t.index.is_multiple_of(4) && g.state.pack.relics().amulet && in_town(&g.state);
         if calms && !asked && flee::quiet(g, &mut read).await? {
             continue;
         }
