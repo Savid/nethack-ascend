@@ -186,12 +186,20 @@ pub async fn peeks(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.peeked.push((id, to));
         let went = over(g, to).await;
         tracing::info!(?to, ?went, sent, turns = g.state.hero.turn - turn, seen = g.state.mapped() - had, at = ?g.state.hero.at, text = %g.state.progress().summary, "a look where nobody has looked");
-        match went {
-            Err(Halt::Stopped(_)) | Ok(()) => {}
-            went => went?,
-        }
         if g.state.hero.turn > turn || g.state.hero.place != place {
-            return Ok(true);
+            return match went {
+                Err(Halt::Stopped(_)) | Ok(()) => Ok(true),
+                Err(halt) => Err(halt),
+            };
+        }
+        match went {
+            Ok(()) | Err(Halt::Stopped(Stop::NoWay(_))) => {}
+            // No copy got through the crowd to it, nor will one to the next. A Wizard used up all his looks so within ten seconds on one square, and the
+            // level with the tower's stairs was struck off unseen.
+            Err(halt) => {
+                g.state.found.peeked.pop();
+                return Err(halt);
+            }
         }
     }
 }
