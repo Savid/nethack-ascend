@@ -268,13 +268,22 @@ impl State {
     /// teleports, on the way up through Gehennom. The eighth charge bursts each of them (`read.c` `recharge`).
     pub fn chargeable(&self) -> Option<char> {
         let up = self.pack.relics().amulet;
-        let picks = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
-        let digs = self.reached.contains(&Goal::Wand) && !up && !picks;
         // One charge makes the scroll, and with fewer than two left none goes into that wand (`past.rs`).
         let hops = up && self.in_gehennom() && self.pack.charges(Kind::WAN_POLYMORPH) > 2;
         self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX)
-            .or_else(|| self.takes_charge(Kind::WAN_DIGGING, 0).filter(|_| digs))
+            .or_else(|| self.takes_charge(Kind::WAN_DIGGING, 0).filter(|_| self.bores_out()))
             .or_else(|| self.takes_charge(Kind::WAN_TELEPORTATION, 0).filter(|_| hops))
+    }
+
+    /// Whether a scroll of charging is for its empty wand of digging, from the Castle's wand to the Amulet: eight bodies for eight holes. On the way down
+    /// through Gehennom heroes with ten bodies or more took 2.0 s for a floor with such a wand, and 2.5 on foot. So while a wand of polymorph takes the
+    /// scroll only a level that shuts it in gets that, where it has neither a pick-axe nor a leap that it would read there.
+    pub fn bores_out(&self) -> bool {
+        let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
+        let picks = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
+        let leaps = self.leaps_held() > 0 && !self.keeps_leap();
+        let shut = self.found.penned == Some(self.hero.place) && !leaps;
+        bound && !picks && (shut || self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_none())
     }
 
     /// Of its wands of a kind with `most` charges or fewer the one that the next goes to: one that does not burst for certain, first of those that are as
@@ -3322,11 +3331,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     } else {
         low(Kind::WAN_POLYMORPH, 0).filter(|_| s.shifter().is_none() && s.charges())
     };
-    let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
-    // On the way up none is read into that wand: a Wizard's held eight charges at the Castle that he never used, and both of his wands of polymorph none.
-    let bores = !digs && !s.pack.relics().amulet && spare;
-    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
+    let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| spare && s.bores_out());
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
     let second = || {
