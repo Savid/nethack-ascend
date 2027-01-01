@@ -503,7 +503,7 @@ impl State {
     }
 
     /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
-    fn frees(&self) -> bool {
+    pub fn frees(&self) -> bool {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 

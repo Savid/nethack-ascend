@@ -294,6 +294,8 @@ impl State {
             });
         }
         self.reach();
+        let whole = !self.ruleset.finds_gear || self.pack.relics().cover(self.relics_due());
+        self.legs.robbed_at = self.legs.robbed_at.or(Some(self.hero.turn)).filter(|_| !whole);
     }
 
     /// What a replay compares with the copy it replays, `None` when a menu or a prompt hides the hero's HP.

@@ -2670,7 +2670,7 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
         s
     };
     // Which save the next life begins from after so many that began from the first and ended 30 s on.
-    let next = |lives: u32, saves: &[&State]| {
+    let ended = |lives: u32, why: Option<&str>, saves: &[&State]| {
         let line = |n| {
             let mut line = game(saves[0].clone(), 1, 1);
             line.origin = Origin::Restored {
@@ -2678,6 +2678,9 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
                 after: None,
             };
             line.ended = Some(Duration::from_secs(30));
+            if let Some(why) = why {
+                line.end = Some(End::Restore(why.to_owned()));
+            }
             (GameId(n), line)
         };
         let point = |s: &&State| Point {
@@ -2698,6 +2701,7 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
         };
         race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
     };
+    let next = |lives, saves: &[&State]| ended(lives, None, saves);
     let whole = stood(15, 1000, &RELICS);
     let robbed = stood(16, 1100, &RELICS[1..2]);
     for lives in [1, 6, 7, 12, 13, 30] {
@@ -2719,6 +2723,21 @@ fn no_life_begins_from_a_save_that_was_robbed_of_a_relic() {
     for lives in [1, 7, 13, 30] {
         assert_eq!(next(lives, &[&before, &robbed]), 1, "{lives} lives lost");
     }
+    // A Barbarian's scrolls of remove curse were washed blank, and of his 301 lives 283 began from saves without one.
+    let lit = |level, turn| {
+        let mut s = stood(level, turn, &RELICS);
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s
+    };
+    let (washed, later) = (lit(14, 1000), lit(16, 1100));
+    let mut cured = lit(13, 900);
+    cured.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    let curse = Some("it lacks what lifts the curse of a relic");
+    for lives in [3, 7, 20] {
+        assert_eq!(ended(lives, curse, &[&washed, &cured, &later]), 2, "{lives} ends");
+    }
+    let dark = stood(16, 1100, &RELICS);
+    assert_eq!(ended(3, Some("it lacks seven candles"), &[&dark, &washed]), 2);
 }
 
 /// A Monk came to the Plane of Earth with 4 HP of his own and began ten lives with as few there and on Air, and none from Dlvl 10, where he had had 165
@@ -3029,6 +3048,13 @@ fn each_relic_that_is_stolen_or_left_is_asked_for_by_itself() {
     assert!(ends(&robbed).contains("Candelabrum"), "{}", ends(&robbed));
     robbed.legs.holders.push(thief(BOTH[1]));
     assert_eq!((ends(&robbed), robbed.bereft()), (String::new(), None));
+    // Without them for so long it is given up.
+    robbed.legs.robbed_at = Some(9001);
+    robbed.hero.turn = 9301;
+    assert_eq!(robbed.bereft(), None);
+    robbed.hero.turn = 9302;
+    assert!(robbed.bereft().is_some() && !ends(&robbed).is_empty());
+    (robbed.legs.robbed_at, robbed.hero.turn) = (None, 9001);
     // He fell, and may have had them on him. They lay nowhere there, and another of him may have them while he is about.
     robbed.kills.push(Kill {
         species: WIZARD,
