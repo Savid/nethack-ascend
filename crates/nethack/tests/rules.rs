@@ -3216,9 +3216,22 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         s.molts()
     };
     assert!(failed(&mut s, 71), "by her stairs");
+    // So a xorn in her house goes to the strip of land before it, and not under the sea.
+    form(&mut s, Form::Xorn, 71);
+    let land = climb::landing(&s).expect("dry land");
+    assert_eq!(land.x, 62);
+    s.hero.at = land;
+    assert_eq!((climb::landing(&s), climb::soars(&s)), (None, true));
+    form(&mut s, Form::Xorn, 20);
+    assert_eq!(climb::landing(&s), None, "near the stairs");
+    form(&mut s, Form::Vampire, 58);
+    assert_eq!(climb::landing(&s), None, "on wings");
+    form(&mut s, Form::Vampire, 62);
     assert!(!failed(&mut s, 61), "on the shore itself");
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!failed(&mut s, 71), "on the way down");
+    form(&mut s, Form::Xorn, 71);
+    assert_eq!(climb::landing(&s), None);
 }
 
 /// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a

@@ -470,18 +470,56 @@ pub fn by_medusa(s: &State) -> bool {
     s.ruleset.finds_gear && s.pack.relics().amulet && s.dungeon.special("medusa") == Some(s.hero.place)
 }
 
+/// The squares to the stairs up of Medusa's level that are worth another body.
+const SEA: u8 = 15;
+
+/// The dry square by Medusa's sea where a xorn is to take wings, by what the way there and the flight from it cost together, and that cost. In her house with
+/// walls all about the stairs down the shortest way leads through the rock and the wall straight under the sea: a Priest with both rings on waded in so in
+/// 312 legs, never stood on the strip of land before the house, and was on her level for 170 s in each of three games.
+fn lands(s: &State) -> Option<(Square, u32)> {
+    let level = s.level().filter(|_| by_medusa(s) && s.burrows() && s.morphs())?;
+    let at = s.hero.at;
+    let up = level.up().or_else(|| level.shores().first().copied())?;
+    if up.dist(at) <= SEA {
+        return None;
+    }
+    let wet = |q: Square| level.terrain(q) == Terrain::Water;
+    let held = s.boulders();
+    // One that is in the water already may wade to the next land.
+    let feet = Way {
+        wet: wet(at),
+        ..s.gait(&held)
+    };
+    let wings = Way {
+        floats: true,
+        phases: false,
+        wet: false,
+        secrets: true,
+        ..feet
+    };
+    let (feet, wings) = (Reach::new(level, at, &feet), Reach::new(level, up, &wings));
+    let free = |q: Square| q == at || s.monster_at(q).is_none();
+    let shore = |q: &Square| q.around().any(|(_, n)| wet(n)) && free(*q) && s.molts_at(*q);
+    let all = level.squares(Terrain::Floor).filter(shore);
+    let costs = all.filter_map(|q| Some((feet.cost(q)? + wings.cost(q)?, q)));
+    costs.min().map(|(cost, q)| (q, cost))
+}
+
+/// The same while it is on its way there.
+pub fn landing(s: &State) -> Option<Square> {
+    lands(s).map(|(q, _)| q).filter(|q| *q != s.hero.at)
+}
+
 /// Whether it goes over Medusa's sea on wings, or is on them there. On the sea's bottom a xorn makes two squares in five turns, among eels and
 /// trolls: on the level whose stairs up are behind a hidden door, where no way for wings was known, 6 of 76 lines came to them, and on one as
 /// wide 19 of 66, 16 of them on wings. She turns a vampire to stone, so it takes them on the shore, out of her sight.
 pub fn soars(s: &State) -> bool {
-    /// The squares that are worth another body.
-    const FAR: u8 = 15;
     let Some(level) = s.level().filter(|_| by_medusa(s) && s.chooses()) else {
         return false;
     };
     let at = s.hero.at;
     let up = level.up().or_else(|| level.shores().first().copied());
-    let far = up.is_some_and(|up| up.dist(at) > FAR);
+    let far = up.is_some_and(|up| up.dist(at) > SEA);
     let solid = matches!(level.terrain(at), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
     let wet = |q: Square| level.terrain(q) == Terrain::Water;
     let shore = !solid && !wet(at) && at.around().any(|(_, q)| wet(q));
@@ -517,6 +555,9 @@ fn way_up(s: &State, index: usize) -> Option<Square> {
 
 /// How far it is to a square. In a maze the way there may begin away from it.
 fn left(s: &State, to: Square) -> u32 {
+    if let Some((_, cost)) = lands(s) {
+        return cost.min(200);
+    }
     let straight = u32::from(s.hero.at.dist(to));
     if !s.ruleset.finds_gear {
         return straight;
@@ -1325,6 +1366,17 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         (Some(_), _) => round,
         _ => plain,
     };
+    // Over Medusa's sea it goes on wings, which it takes on dry land.
+    if let Some(shore) = landing(&g.state) {
+        let dry = Way {
+            wet: g.state.underfoot() == Terrain::Water,
+            ..way
+        };
+        match advance(g, shore, dry, t.idle).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) => {}
+            went => return went,
+        }
+    }
     let Err(halt) = advance(g, up, way, t.idle).await else {
         return Ok(());
     };

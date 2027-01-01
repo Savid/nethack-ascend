@@ -151,15 +151,20 @@ impl State {
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
     pub fn molts(&self) -> bool {
-        self.morphs() && !self.stiffened(AGAIN)
+        self.molts_at(self.hero.at)
+    }
+
+    /// The same for when it stands on another square of its level.
+    pub fn molts_at(&self, at: Square) -> bool {
+        self.morphs() && !self.stiffened(at, AGAIN)
     }
 
     /// Whether no copy that wore it was changed in the last `turns`. On the shore of Medusa's sea what failed elsewhere does not count: beside her at the
     /// stairs every copy of a Samurai died that waited for it, and the next ones waded in as a xorn and never came out.
-    fn stiffened(&self, turns: i64) -> bool {
+    fn stiffened(&self, at: Square, turns: i64) -> bool {
         /// The squares within which the same foes are about.
         const SAME: u8 = 3;
-        let here = |s: Spot| s.place == self.hero.place && s.at.dist(self.hero.at) <= SAME;
+        let here = |s: Spot| s.place == self.hero.place && s.at.dist(at) <= SAME;
         let elsewhere = climb::by_medusa(self) && self.found.stiff_at.is_some_and(|s| !here(s));
         (self.found.stiff..self.found.stiff + turns).contains(&self.hero.turn) && !elsewhere
     }
@@ -1109,7 +1114,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let planes = g.state.in_branch(Branch::Planes);
     let falls = planes && form == Form::Air && !g.state.hero.floats();
     let again = if falls { SOON } else { AGAIN };
-    if !g.state.morphs() || g.state.stiffened(again) {
+    if !g.state.morphs() || g.state.stiffened(g.state.hero.at, again) {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
