@@ -5623,10 +5623,12 @@ fn a_hero_in_the_rock_becomes_what_goes_through_it() {
         ..State::default()
     };
     let hero = r#"{"x":47,"y":6,"dn":1,"dl":10,"dep":37}"#;
-    let floor = Square::new(50, 6);
+    // A floor that may lead on, and a square of one that the rock shuts in.
+    let (floor, pocket) = (Square::new(50, 6), Square::new(60, 6));
+    let land = [floor, Square::new(51, 6), pocket].map(|q| format!("[{},{FLOOR}]", q.cell()));
     s.take(view(
         5,
-        &format!(r#""whole":1,"hero":{hero},"land":[[{},{FLOOR}]]"#, floor.cell()),
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
     ));
     let on = |kind| Item {
         worn: Worn::LEFT_RING,
@@ -5644,6 +5646,10 @@ fn a_hero_in_the_rock_becomes_what_goes_through_it() {
     assert!(becomes(&s).contains("xorn"));
     s.hero.at = floor;
     assert!(!s.walled() && becomes(&s).contains("arch-lich"));
+    s.hero.at = pocket;
+    assert!(s.pocketed() && becomes(&s).contains("xorn"));
+    s.pack.items.pop();
+    assert!(becomes(&s).contains("arch-lich"), "without the Amulet");
 }
 
 /// A Priest zapped his nemesis into a lich, who fled with the Bell, and each of 14 lives began from a save made after that.

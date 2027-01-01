@@ -1073,7 +1073,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Baalzebub's lair has walls all about the stairs that lead there from below.
     // And a maze with walls of lava none that a xorn goes through.
     let fiery = g.state.level().is_some_and(Level::fiery);
-    let walled = g.state.found.walled == Some(g.state.hero.place) && !fiery;
+    let walled = (g.state.found.walled == Some(g.state.hero.place) || g.state.pocketed()) && !fiery;
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -1647,6 +1647,31 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
 impl State {
     pub fn walled(&self) -> bool {
         matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
+    }
+
+    /// Whether it stands on a few squares that rock shuts in, where a xorn came and nobody else gets out. Baalzebub's lair has two such, of one square each
+    /// (`baalz.lua`). What is dark beside it is rock, or it would see the floor there.
+    pub fn pocketed(&self) -> bool {
+        const FEW: usize = 8;
+        let at = self.hero.at;
+        let Some(level) = self.level().filter(|_| !self.hero.is(Conditions::BLIND)) else {
+            return false;
+        };
+        let way = Way {
+            phases: false,
+            secrets: true,
+            ..self.gait(&[])
+        };
+        let reach = Reach::new(level, at, &way);
+        let within = |q: &Square| reach.cost(*q).is_some();
+        let pocket: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(within).take(FEW + 1).collect();
+        let shuts = |q: Square| match level.terrain(q) {
+            Terrain::Rock | Terrain::Wall => true,
+            Terrain::Unseen => q.dist(at) <= 1,
+            _ => false,
+        };
+        let shut = |q: &Square| q.around().all(|(_, n)| within(&n) || shuts(n));
+        !self.walled() && pocket.len() <= FEW && pocket.iter().all(shut) && !level.ups().iter().any(within)
     }
 
     /// Whether it is in rock where nothing that stands on a floor comes beside it.
