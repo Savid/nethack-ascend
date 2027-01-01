@@ -682,6 +682,8 @@ pub async fn unshut(g: &mut Game) -> Result<bool, Halt> {
 /// Has the Amulet from the stairs above, by copies that go down first, each to a Sanctum of its own ([`leads`](crate::guard::leads)), and see it
 /// through: teleport to the temple as an arch-lich, or get there on foot, and take it off the high priest. All or nothing, so the hero stands above
 /// till one of them did. Says whether it did.
+///
+/// Of 27 times that one did in two trials 26 came within six sets, and 166 runs that came to nothing took 2,000 s and more in up to twelve.
 pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 6;
     const COPIES: usize = 64;
@@ -734,9 +736,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     };
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
-    // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
-    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
-    for n in 0..if jumps { 2 * SETS } else { SETS } {
+    for n in 0..SETS {
         sets += 1;
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
             Box::pin(async move {
