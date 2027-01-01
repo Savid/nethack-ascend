@@ -1248,17 +1248,18 @@ impl State {
     /// The one of the two scrolls of its way up that it makes next of one old sheet, by a zap each, where [`haul`] found them not in one. A leap of its
     /// own costs two sheets and two charges, and the wish that it saves brings two scrolls that charge on the average.
     pub fn makes_leap(&self) -> Option<Kind> {
-        /// With fewer sheets those that charge are worth as much as the wish, where it lacks both.
+        /// With fewer sheets, and fewer than two scrolls that charge, those are worth as much as the wish where it lacks both.
         const SHEETS: u32 = 4;
         /// What the zaps leave it: a body to read in, and one more.
         const LEFT: u32 = 2;
         const TRIES: u8 = 2;
         let lacks: Vec<Kind> = PAIR.into_iter().filter(|k| !self.pack.holds(*k)).collect();
-        let paper = if lacks.len() > 1 { SHEETS } else { 1 };
+        let n = lacks.len() as u32;
+        let paper = if n > 1 && self.fills() < LEAST { SHEETS } else { n };
         // One of them goes into the wand of wishing.
         let fills = self.fills().saturating_sub(u32::from(self.recharges()));
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH) + EACH_FILL * fills;
-        let able = self.shifter().is_some() && bodies >= lacks.len() as u32 + LEFT;
+        let able = self.shifter().is_some() && bodies >= n + LEFT;
         let vain = self.found.flown.max(self.found.brewed) >= TRIES;
         let due = self.strands() && !self.bears_up() && self.pile() >= paper && able && !vain;
         lacks.first().copied().filter(|_| due)

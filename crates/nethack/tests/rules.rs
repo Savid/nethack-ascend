@@ -2286,6 +2286,11 @@ fn a_hero_that_makes_its_own_leap_wishes_for_charges() {
     assert!(s.asks_leap() && s.makes_leap().is_none(), "no paper");
     assert_eq!(with(&[(blank, 3)]).makes_leap(), None, "they are worth the wish");
     assert_eq!(with(&[(blank, 4)]).makes_leap(), Some(daze));
+    assert_eq!(
+        with(&[(blank, 2), (Kind::SCR_CHARGING, 2)]).makes_leap(),
+        Some(daze),
+        "those are kept for a leap as it is"
+    );
     assert_eq!(with(&[(blank, 1), (daze, 1)]).makes_leap(), Some(leap));
     let mut poor = with(&[(blank, 4)]);
     poor.pack.items[0] = wand(3);
