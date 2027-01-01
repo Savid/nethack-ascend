@@ -514,6 +514,13 @@ impl Dungeon {
     /// Names a level by NetHack's own maps, once what was seen of it fits one that may be there. `code` is the role's, by which
     /// the Quest's go.
     pub(crate) fn fits(&mut self, place: Place, code: &str) {
+        // The Castle is the level above the Valley (`dungeon.lua`), whatever else was noted of it. Whoever came back up from there had stairs down in
+        // its notes, and forgot the name: with that went where the stairs up and the trap doors are, and that a xorn wades the moat.
+        let valley = self.first.iter().find(|f| f.0 == Branch::Gehennom).map(|f| f.1);
+        if place.branch == Branch::Doom && valley == Some(self.depth(place) + 1) {
+            self.names(place, "castle");
+            return;
+        }
         let goal = format!("{code}-goal");
         let may: &[&str] = match (place.branch, place.level) {
             // The Castle ends the Dungeons, on their 25th level at the highest (`dungeon.lua`). A maze above that looked like it, and a
@@ -2053,6 +2060,31 @@ mod tests {
             let mut level = Level::blank(entry, 39, "a level".to_owned());
             level.special = name.to_owned();
             assert_eq!(level.upward(), column, "{name} {x}");
+        }
+    }
+
+    /// Heroes with the Amulet who came up from the Valley took the Castle for a maze, as its notes had stairs down then.
+    #[test]
+    fn the_level_above_the_valley_is_the_castle() {
+        let place = Place::new(Branch::Doom, 27);
+        for (valley, name) in [(28, "castle"), (30, "")] {
+            for had in ["castle", ""] {
+                let entry = Spot {
+                    place,
+                    at: Square::new(75, 9),
+                };
+                let mut level = Level::blank(entry, 27, "a level".to_owned());
+                level.special = had.to_owned();
+                let mut dungeon = Dungeon::new("a dungeon".to_owned());
+                dungeon.enter(place, 27);
+                dungeon.levels.insert(place, Arc::new(level));
+                dungeon.look(place, |_| {});
+                dungeon.enter(Place::new(Branch::Gehennom, 1), valley);
+                dungeon.stands(place, Square::new(73, 15), false);
+                dungeon.fits(place, "Bar");
+                assert_eq!(dungeon.level(place).map(|l| l.special.as_str()), Some(name), "{had:?}");
+                assert_eq!(dungeon.special("castle"), (!name.is_empty()).then_some(place));
+            }
         }
     }
 

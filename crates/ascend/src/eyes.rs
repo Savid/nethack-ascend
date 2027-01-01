@@ -885,7 +885,10 @@ impl Eyes {
             return;
         };
         let ladder = || self.levels.get(&came.from)?.stair(came.at).map(|w| w.ladder);
-        if let Some(up) = came.stairs.filter(|_| !came.sent) {
+        // The stairs up out of the Valley end anywhere on the Castle's level, which has none down (`do.c` `goto_level`, `castle.lua`). Taken for some they made
+        // another maze of it, and its stairs up and its trap doors were forgotten.
+        let bare = came.from.branch == Branch::Gehennom && self.place.branch == Branch::Doom;
+        if let Some(up) = came.stairs.filter(|_| !came.sent && !bare) {
             // Who comes to stairs that a monster stands on may end up beside them.
             let known = g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at);
             g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
@@ -1076,6 +1079,33 @@ mod tests {
         };
         assert!(land(["---", ".@.", "---"]), "a hall");
         assert!(!land(["/-\\", "|@|", "\\-/"]), "a stomach");
+    }
+
+    /// It took the square that it landed on for stairs down.
+    #[test]
+    fn nobody_comes_out_of_the_valley_on_stairs() {
+        let stairs = |from: Place, to: Place, up: bool| {
+            let mut eyes = Eyes::new(Memory::default(), false);
+            (eyes.place, eyes.now.at, eyes.now.turn) = (to, Square::new(5, 14), 900);
+            let mut ground = Ground::new(to);
+            let came = Came {
+                from,
+                at: Square::new(69, 18),
+                stairs: Some(up),
+                dug: false,
+                sent: false,
+            };
+            eyes.arrive(&mut ground, &mut News::default(), Some(came));
+            ground.stair(eyes.now.at).map(|w| w.up)
+        };
+        let (castle, valley) = (Place::new(Branch::Doom, 27), Place::new(Branch::Gehennom, 1));
+        assert_eq!(stairs(valley, castle, true), None);
+        assert_eq!(stairs(Place::new(Branch::Gehennom, 2), valley, true), Some(false));
+        assert_eq!(
+            stairs(Place::new(Branch::Mines, 1), Place::new(Branch::Doom, 2), true),
+            Some(false)
+        );
+        assert_eq!(stairs(castle, Place::new(Branch::Doom, 26), true), Some(false));
     }
 
     /// What the program knew of a saved game comes back from its record. Three games played on without that were all lost.
