@@ -1715,7 +1715,10 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         // in six sets of copies, and none of them had it open. But each kick breaks a wand of glass or crystal in there two times in three (`dokick.c`
         // `container_impact_dmg`), and what is blunt smashes one chest in three: it kicks after a try with a blade, if it has one.
         let role = g.state.hero.role;
-        let arm = |i: &Item| i.kind.class() == Class::Weapon && blade(role, i.kind) > 0;
+        // No lock is forced with a flail (`lock.c` `u_have_forceable_weapon`): a Ranger stood on the chest for 65 s with one in hand and a pick-axe in her pack.
+        let arm = |i: &Item| {
+            i.kind.class() == Class::Weapon && !i.kind.info().name.contains("flail") && blade(role, i.kind) > 0
+        };
         let edged = |i: &Item| arm(i) && !i.kind.digs() && SHARP.iter().any(|w| i.kind.info().name.contains(w));
         let pries = n == 0 && g.state.pack.all().any(|i| edged(i) && !i.cursed());
         kicked = !kicked
