@@ -5287,6 +5287,25 @@ fn a_hero_of_its_own_body_carries_its_suit_out_of_the_sanctum() {
     assert!(!carries(&NO_WISHSCUM_OWN, banded, false) && !carries(&NO_WISHSCUM, banded, true));
 }
 
+/// Juiblex swallows all that is not huge, and no armor but a green dragon's keeps his illness off: in its own body it comes up to him as a titan too.
+#[test]
+fn a_hero_of_its_own_body_is_too_large_for_the_swamp() {
+    let wades = |ruleset, level, charges, form| {
+        let mut s = changer(ruleset);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.hero.form = form;
+        s.pack.items[0].spe = charges;
+        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        climb::wades(&s)
+    };
+    for ruleset in [&NO_WISHSCUM_OWN, &NO_WISHSCUM] {
+        assert!(wades(ruleset, 6, 1, None) && wades(ruleset, 6, 1, Some(Form::Lich)));
+        assert!(!wades(ruleset, 6, 0, None), "with no charge left");
+        assert!(!wades(ruleset, 6, 1, Some(Form::Titan)) && !wades(ruleset, 12, 1, None));
+    }
+}
+
 /// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
 #[test]
 fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {

@@ -112,6 +112,13 @@ pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
         }
     }
     if g.state.view.engulfed {
+        // Juiblex makes whoever is in him ill again with each of his moves, one in four of the hero's, and is done with it in some five. A Healer had a horn
+        // in the pack in all of 13 lives that ended so.
+        let ill = g.state.ruleset.finds_gear && g.state.hero.is(Conditions::SICK) && g.state.view.prompt.is_none();
+        if let Some(horn) = g.state.horn().filter(|_| ill) {
+            g.keys(format!("a{horn}")).await?;
+            return Ok(true);
+        }
         // Swallowed again and again over Air, she fainted for want of food in what held her.
         let starves = g.state.swore(Conduct::Nudist) && g.state.hero.hunger >= Hunger::Weak;
         if !(starves && fed(eat(g).await)?) {

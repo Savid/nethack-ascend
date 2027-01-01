@@ -1377,6 +1377,8 @@ impl State {
             Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial() || self.sheds_suits(),
             Slot::Shield => self.two_handed() || self.martial(),
             Slot::Gloves => self.pack.wielded().is_some_and(Item::cursed),
+            // In a body that wears no suit it has one in the pack for later, which goes on under the cloak.
+            Slot::Cloak => !whole && self.pack.items.iter().any(|i| self.redresses(i)),
             _ => false,
         };
         let best = |slot: &Slot| {

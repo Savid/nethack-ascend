@@ -1336,6 +1336,16 @@ pub fn through_rock(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     })
 }
 
+/// Takes the huge body that Juiblex swallows none of, for a hero that stays in its own ([`climb::wades`]). Says whether it did.
+pub async fn wade(g: &mut Game, body: Form) -> Result<bool, Halt> {
+    if g.copy || !g.state.stays() || !climb::wades(&g.state) {
+        return Ok(false);
+    }
+    let went = freely(g, |g| Box::pin(turn_for(g, body))).await?;
+    tracing::info!(went, form = ?g.state.hero.form, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a body too large for the swamp");
+    Ok(went)
+}
+
 async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
     refill(g).await?;
     // Whoever becomes a vampire drops the silver that it holds (`artifact.c` `retouch_equipment`), and keeps what lies in the pack.
@@ -2630,7 +2640,9 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
     // Nor does a cursed coat keep one from a body so small that it falls off.
     let falls = |s: &State| form == Form::Tengu && !s.bares();
-    let ready = form.dresses() || falls(&g.state) || g.state.pack.relics().amulet && form != Form::Xorn;
+    // But a hero of its own body climbs in its suit, and lays that by where nobody strikes it meanwhile.
+    let keeps = form == Form::Xorn || g.state.ruleset.own_body && !g.state.pressed(1);
+    let ready = form.dresses() || falls(&g.state) || g.state.pack.relics().amulet && !keeps;
     // That it is cursed shows as it is taken off: 64 copies of a Healer in plate mail gave their leap up there, nine times over.
     if !ready && !undress(g).await? && !falls(&g.state) {
         return Ok(false);
