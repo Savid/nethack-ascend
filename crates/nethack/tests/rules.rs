@@ -3905,7 +3905,7 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
     for (place, ring, amulet, means, saves, lost) in [
         (above, false, true, &empty[..], true, 1000),
         (below, true, true, &empty, true, 1000),
-        (below, false, true, &empty, true, 1000),
+        (below, false, true, &empty, false, 300),
         (above, false, false, &empty, false, 0),
         (above, false, true, &two, false, 1000),
         (above, false, true, &[(leap, 0, plain)], true, 1000),
@@ -3921,6 +3921,8 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
     ] {
         let s = holds(place, ring, amulet, means);
         assert_eq!(s.saves_blink(), saves, "{place:?} {ring} {means:?}");
+        let wand = means.iter().any(|(k, spe, _)| *k == wand && *spe >= 0);
+        assert_eq!(s.saves_wand(), wand && lost == 1000, "paper is no wand: {means:?}");
         assert_eq!(holds(place, ring, amulet, &[]).blinks_lost(&s), lost);
         assert_eq!(holds(place, ring, amulet, &empty).blinks_lost(&s), 0);
     }

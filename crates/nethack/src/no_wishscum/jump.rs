@@ -55,9 +55,14 @@ impl State {
         !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
     }
 
-    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 55 heroes there 47 had one, or the power
-    /// of their own, and 45 of them won, but 4 of the 8 with nothing. A Rogue with no ring for other bodies had wrested his in Gehennom.
+    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
+    /// 70 seconds on the average, and the 8 without in 493, or not at all. Without a body of its own choosing it may need it to come out of
+    /// Gehennom.
     fn hoards_blink(&self) -> bool {
+        self.wants_blink() && (!self.in_gehennom() || self.morphs())
+    }
+
+    fn wants_blink(&self) -> bool {
         self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
     }
 
@@ -80,6 +85,13 @@ impl State {
             .letter
     }
 
+    /// Whether it has one wand for that and no more, which scrolls don't stand in for: a Rogue wrested his on Dlvl 37 with a scroll in hand, and that was
+    /// washed blank on the Plane of Water.
+    pub fn saves_wand(&self) -> bool {
+        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.blinks();
+        self.hoards_blink() && self.pack.sum(wand) == 1
+    }
+
     /// Whether what it has is that last one.
     pub fn saves_blink(&self) -> bool {
         self.hoards_blink() && self.pack.sum(Item::blinks) == 1
@@ -89,10 +101,10 @@ impl State {
     /// loss too, and one that its last charge was zapped from is none.
     pub fn blinks_lost(&self, from: &State) -> i64 {
         let has = |s: &State| s.pack.sum(Item::blinks) > 0;
-        if from.hoards_blink() && has(from) && !has(self) {
-            1000
-        } else {
-            0
+        match from.wants_blink() && has(from) && !has(self) {
+            true if from.hoards_blink() => 1000,
+            true => 300,
+            false => 0,
         }
     }
 

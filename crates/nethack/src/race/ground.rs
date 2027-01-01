@@ -691,7 +691,7 @@ impl<'a> Record<'a> {
 
     /// Whether a point with the Amulet has nothing to teleport by, lives have ended on the Astral Plane for that, and another has. An arch-lich teleports
     /// to its altar there, and on foot hardly anybody comes through the crowd: 2 of 256 lives from saves on the Planes with nothing won, and 39 of 258 with
-    /// a scroll, a wand, be it an empty one, or the power. A Samurai lost 78 lives there in 94 s, and his save on the plane before had a scroll. For
+    /// a scroll, a wand, be it an empty one, or the power. A Rogue lost 68 lives there in 49 s, and his save on Fire had a scroll. For
     /// one with something a hero goes back into Gehennom too.
     fn empty_handed(&self, p: &State) -> bool {
         self.bare_aloft && p.pack.relics().amulet && !p.transports()
