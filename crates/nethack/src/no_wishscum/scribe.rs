@@ -2241,6 +2241,9 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // What each of these does is worth more than what a zap may make of it.
     let holes = s.pack.all().filter(|i| s.digs_with(i)).count();
+    // An empty one gives a last charge to who wrests it, and that takes an arch-lich over the Astral Plane: a Valkyrie laid two down here, and
+    // stood there for 184 s with nothing to teleport by.
+    let hop = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION).map(|i| i.id);
     let kept = |i: &Item| match i.kind {
         Kind::WAN_POLYMORPH
         | Kind::WAN_WISHING
@@ -2248,7 +2251,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_SLEEP
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
-        Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::WAN_TELEPORTATION => i.spe != 0 || hop == Some(i.id),
+        Kind::WAN_DIGGING | Kind::WAN_LIGHTNING => i.spe != 0,
         Kind::WAN_SPEED_MONSTER => s.hastens_by(i),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
