@@ -2970,16 +2970,31 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
             assert_eq!(after(lives, &rich, &[&rich]), 1, "no other");
         }
     }
-    // Nobody who is out of Gehennom goes back to before that, however often a poor save from after it came to nothing: neither into it nor to the Castle.
+    // Nobody who came to the Plane of Air goes back into Gehennom, however often a poor save from there came to nothing, nor to the Castle.
     let mut castle = stood(doom(26), 300, 170, 20);
     castle.pack.items.remove(0);
     castle.reached.remove(&Goal::Amulet);
-    for last in [&worn, &earth, &air] {
-        for lives in [1, 6, 7, 12, 13, 30] {
-            assert_eq!(after(lives, last, &[&castle, &valley, last]), 3, "{lives} lives lost");
-        }
-        assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
+    for lives in [1, 6, 7, 12, 13, 30] {
+        assert_eq!(after(lives, &air, &[&castle, &valley, &air]), 3, "{lives} lives lost");
     }
+    assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
+    // From below it he does once twenty-five lives in a row have come no higher, to the last save there with a body in hand.
+    for (lives, to) in [(1, 4), (24, 3), (25, 2), (40, 2)] {
+        assert_eq!(
+            after(lives, &worn, &[&castle, &valley, &deep, &worn]),
+            to,
+            "{lives} lives lost"
+        );
+    }
+    assert_eq!(after(24, &earth, &[&castle, &valley, &earth]), 3, "on Earth");
+    assert_eq!(after(25, &earth, &[&castle, &valley, &earth]), 2, "on Earth");
+    let up = stood(doom(2), 1150, 4, 0);
+    assert_eq!(
+        after(25, &up, &[&castle, &valley, &worn]),
+        3,
+        "the first of them came higher"
+    );
+    assert_eq!(after(30, &worn, &[&castle, &worn]), 2, "none to go back to");
     // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
     let body = |turn: i64, hp: i32| {
         let mut s = stood(plane(-3), turn, 11, 0);

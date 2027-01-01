@@ -47,6 +47,9 @@ const BARREN: usize = 2;
 const WEAK: i32 = 30;
 const HALE: i32 = 65;
 const SOUND: i32 = 100;
+/// Lives in a row from the saves of one way out of Gehennom with the Amulet that ended no higher up, after which an older save with another body
+/// comes first.
+const STRANDED: usize = 25;
 /// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
 const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
@@ -129,7 +132,9 @@ pub struct Record<'a> {
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
-    /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
+    /// The points left for an older one in Gehennom, as all lives from where the hero came out of it with the Amulet led nowhere ([`Record::strand`]).
+    behind: BTreeSet<PointId>,
+    /// Whether another point is ready from after that.
     out: bool,
 }
 
@@ -247,7 +252,8 @@ impl<'a> Record<'a> {
                 .games
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
-            out: run.points.values().any(|p| lives(p) && p.state.came_out()),
+            behind: BTreeSet::new(),
+            out: false,
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -388,12 +394,72 @@ impl<'a> Record<'a> {
             let bell = s.reached.contains(&Goal::Bell) || s.pack.relics().bell;
             s.reached.contains(&Goal::Wand) && !bell && !s.hunts_bell()
         };
+        r.strand();
         let last = r
             .ready()
             .filter(|(id, p)| before(&p.state) && !r.shut.contains(id))
             .max_by_key(|(id, p)| (p.state.hero.turn, *id));
         r.fresh = last.map_or(0, |(_, p)| p.state.bodies_held());
         r
+    }
+
+    /// Finds the points that are left for an older one in Gehennom, and whether another is ready from after the hero came out of it with the Amulet.
+    ///
+    /// An Archeologist began 1,339 lives in 84 s from his one save out there, stunned and with 3 HP of his own, where he had five bodies fifteen seconds
+    /// before. A Valkyrie stood by the water of Medusa's level for 93 s with nothing to cross it. Of 237 recorded games that came out, lives after twelve
+    /// such ones in a row came higher within 10 s in 30 of 100, and after twenty-five in 9: on Earth in none of 12. Who has come to Air stays up there, as 7
+    /// of 20 such rows ended in a win.
+    fn strand(&mut self) {
+        // The life that came out, for every save since.
+        let mut ways: BTreeMap<PointId, GameId> = BTreeMap::new();
+        for (id, p) in self.run.points.iter().filter(|(_, p)| p.state.came_out()) {
+            let mut life = p.game;
+            while let Some(line) = self.run.games.get(&life) {
+                life = match &line.origin {
+                    Origin::Fork { of, .. } => *of,
+                    Origin::Restored { point, .. } if ways.contains_key(point) => ways[point],
+                    _ => break,
+                };
+            }
+            ways.insert(*id, life);
+        }
+        // How high each has come, and its lives in a row since that ended no higher.
+        let mut rows: BTreeMap<GameId, (i16, usize)> = BTreeMap::new();
+        for g in self.run.games.values().filter(|g| g.end.as_ref().is_some_and(bad)) {
+            let Origin::Restored { point, .. } = g.origin else {
+                continue;
+            };
+            let (Some(way), Some(from)) = (ways.get(&point), self.run.points.get(&point)) else {
+                continue;
+            };
+            let (best, row) = rows.entry(*way).or_insert((from.state.depth(), 0));
+            let high = g.state.depth().min(from.state.depth());
+            (*best, *row) = if high < *best { (high, 0) } else { (*best, *row + 1) };
+        }
+        for (way, _) in rows.iter().filter(|(_, (best, row))| *best > AIR && *row >= STRANDED) {
+            let mine = || ways.iter().filter(|(_, w)| *w == way).map(|(id, _)| *id);
+            let (Some(first), Some(last)) = (mine().next(), mine().next_back()) else {
+                continue;
+            };
+            let record = &*self;
+            let holds = |least| {
+                let below = move |(id, p): &(&PointId, &Point<State>)| {
+                    let s = &p.state;
+                    let climbs = s.in_gehennom() && s.pack.relics().amulet && s.bodies_held() >= least;
+                    let spent = record.spent.get(id).is_some_and(|n| *n >= SPENT);
+                    **id < first && lives(p) && climbs && !spent && !record.hopeless(s)
+                };
+                record.run.points.iter().rfind(below)
+            };
+            // The newest with any holds one, in the middle of 45 such games, and the newest with three is a second older.
+            let rich = (1..=SPARE).rev().find_map(holds).map(|(id, _)| *id);
+            if let Some(rich) = rich {
+                self.behind
+                    .extend(self.run.points.range(rich..=last).skip(1).map(|(id, _)| *id));
+            }
+        }
+        let on = |(id, p): (&PointId, &Point<State>)| lives(p) && p.state.came_out() && !self.behind.contains(id);
+        self.out = self.run.points.iter().any(on);
     }
 
     /// Whether a point is left for any other: it leads to nothing but an end that comes again, or would give back a wish that such a one had been granted. An
@@ -412,11 +478,11 @@ impl<'a> Record<'a> {
     }
 
     /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
-    /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
+    /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom. Unless they all led nowhere
+    /// ([`Self::strand`]).
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
-        let out = self.out;
-        let may = move |p: &Point<State>| lives(p) && (!out || p.state.came_out());
-        let kept = self.run.points.iter().filter(move |(_, p)| may(p));
+        let may = |id, p: &Point<State>| lives(p) && (!self.out || p.state.came_out()) && !self.behind.contains(id);
+        let kept = self.run.points.iter().filter(move |(id, p)| may(*id, p));
         kept.map(|(id, p)| (*id, p))
     }
 
