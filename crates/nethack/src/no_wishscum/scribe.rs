@@ -596,6 +596,37 @@ impl State {
         Some((paper, kind))
     }
 
+    /// Whether it makes the scroll that frees a relic in Gehennom, where it has none and has yet to take the Book. Flames, water and curses take the one
+    /// that it made above the Valley: of 134 heroes 99 came there with one, 70 had the Candelabrum with one and 57 the Book. Nearly all lives that were
+    /// given up at the square for a cursed relic were of those without.
+    pub fn cures_below(&self) -> bool {
+        const LEAP: u32 = 2;
+        let relics = self.pack.relics();
+        let due = self.in_gehennom() && self.reached.contains(&Goal::Wand) && !relics.book && !self.invoked();
+        // Its next leap comes first, and with the Candelabrum it makes that of the same sheets ([`State::provides`]).
+        let leaps = match self.leaps_held() {
+            0 if relics.candelabrum => self.provides().is_none(),
+            0 => self.pile() == 0 || self.pile() > LEAP,
+            _ => true,
+        };
+        due && leaps && !self.frees() && (self.writes(Kind::SCR_REMOVE_CURSE) || self.cure_paper().is_some())
+    }
+
+    /// What a zap makes that scroll of: an old or blank sheet, or else a map, what its next leap leaves of the two scrolls for that, or the one that
+    /// shows it the vibrating square, which most find without.
+    fn cure_paper(&self) -> Option<Is> {
+        /// The charges that it has still to have then: one swallows the Wizard, and one is for the body after that.
+        const KEPT: u32 = 2;
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH) + EACH_FILL * self.fills();
+        let able = self.shifter().is_some() && charges > KEPT && self.found.brewed < VAIN;
+        let daze: Is = |i| i.kind == DAZE && i.spare();
+        let leap: Is = |i| i.kind == Kind::SCR_TELEPORTATION && i.spare();
+        let gold: Is = |i| i.kind == TRAPS && i.spare();
+        let all: [(Is, u32); 5] = [(Item::sound, 0), (Item::map, 0), (daze, 1), (leap, 1), (gold, 0)];
+        let over = |(is, kept): &(Is, u32)| self.pack.sum(*is) > *kept;
+        all.into_iter().find(over).map(|(is, _)| is).filter(|_| able)
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -788,6 +819,21 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     if let Some((kind, n)) = g.state.barters(leap) {
         return change(g, Item::sound, n, kind).await;
+    }
+    if g.state.cures_below() && !g.copy {
+        let charges = g.state.pack.charges(Kind::WAN_POLYMORPH);
+        let writes = g.state.writes(Kind::SCR_REMOVE_CURSE);
+        let did = match g.state.cure_paper() {
+            _ if writes => ink::write(g, Kind::SCR_REMOVE_CURSE).await?,
+            Some(is) => change(g, is, 1, Kind::SCR_REMOVE_CURSE).await?,
+            None => false,
+        };
+        if g.state.frees() {
+            tracing::info!(writes, charges, text = %g.state.progress().summary, "a scroll for its relics before the Book");
+        }
+        if did {
+            return Ok(true);
+        }
     }
     if let Some((is, kind)) = g.state.provides() {
         return change(g, is, 1, kind).await;

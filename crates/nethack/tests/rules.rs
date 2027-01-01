@@ -1959,6 +1959,51 @@ fn armor_leaves_two_sheets_for_what_frees_a_relic() {
     assert_eq!(s.withholds(), 0, "those that charge are paper enough");
 }
 
+/// Fire, water and curses take the scroll that it made above the Valley, and with a relic cursed there is no ritual.
+#[test]
+fn a_hero_in_gehennom_makes_the_scroll_that_frees_a_relic_before_the_book() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let wand = |spe| Item {
+        letter: Some('p'),
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.reached.insert(Goal::Wand);
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    s.pack.items = vec![wand(3), item(Kind::SCR_BLANK_PAPER, 3, Bless::Uncursed)];
+    assert!(s.cures_below());
+    s.pack.items[1].count = 2;
+    assert!(!s.cures_below(), "two are for its next leap");
+    s.pack.items.push(item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed));
+    assert!(s.cures_below(), "it holds that leap");
+    s.pack.items[0] = wand(2);
+    assert!(!s.cures_below(), "its last charges are for the Wizard and for a body");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 1, Bless::Uncursed));
+    assert!(s.cures_below());
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Cursed));
+    assert!(s.cures_below(), "a cursed one frees nothing");
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert!(!s.cures_below());
+    // Of the two scrolls for its leaps one of each stays.
+    s.pack.items = vec![
+        wand(8),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Uncursed),
+        item(Kind::SCR_CONFUSE_MONSTER, 1, Bless::Uncursed),
+    ];
+    assert!(!s.cures_below());
+    s.pack.items[2].count = 2;
+    assert!(s.cures_below());
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert!(!s.cures_below());
+    // Above Gehennom other rules make it.
+    s.pack.items.pop();
+    s.hero.place = Place::new(Branch::Doom, 12);
+    assert!(!s.cures_below());
+}
+
 /// A Samurai with a sword for both hands came to the Valley with a shield in the pack.
 #[test]
 fn a_light_shield_goes_before_a_weapon_for_both_hands_with_the_wand() {
