@@ -3019,7 +3019,14 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         });
         s
     };
-    let astral = stood(plane(-5), 1500, 120, 3);
+    let mut astral = stood(plane(-5), 1500, 120, 3);
+    let floor = Square::new(21, 8).cell();
+    let seen = format!(r#""hero":{{"x":20,"y":8,"dn":7,"dl":1,"dep":-5}},"land":[[{floor},{FLOOR}]]"#);
+    astral.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(1500, &seen)],
+    });
     assert!(astral.at_special("astral"));
     let scroll = with(stood(plane(-4), 1450, 120, 0), Kind::SCR_TELEPORTATION, 0);
     let dust = with(stood(plane(-4), 1450, 120, 0), Kind::WAN_TELEPORTATION, -1);
