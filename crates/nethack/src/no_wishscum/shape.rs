@@ -1211,8 +1211,15 @@ impl State {
         let solid = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
         let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire))
             || self.hero.form == Some(Form::Xorn) && !solid;
+        // The one that waded the swamp carries its suit in the pack till it ends, and its last charge is for that.
+        let waded = self.hero.form == Some(Form::Titan) && !self.below_swamp() && !self.may_be_swamp();
+        let borrowed = borrowed || waded;
         // The Quest's nemesis takes some.
-        let least = if self.saves_charges() { KEPT } else { 1 };
+        let least = match () {
+            () if waded => 0,
+            () if self.saves_charges() => KEPT,
+            () => 1,
+        };
         let spare = self.pack.charges(Kind::WAN_POLYMORPH) > least || self.charges();
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
         let due = self.found.bared.is_none_or(|t| self.hero.turn >= t + AGAIN);
@@ -1366,6 +1373,16 @@ pub fn through_rock(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
         tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a xorn for the rock");
         Ok(went)
     })
+}
+
+/// Takes the huge body that Juiblex swallows none of, for a hero that stays in its own ([`climb::wades`]). Says whether it did.
+pub async fn wade(g: &mut Game, body: Form) -> Result<bool, Halt> {
+    if g.copy || !g.state.stays() || !climb::wades(&g.state) {
+        return Ok(false);
+    }
+    let went = freely(g, |g| Box::pin(turn_for(g, body))).await?;
+    tracing::info!(went, form = ?g.state.hero.form, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a body too large for the swamp");
+    Ok(went)
 }
 
 async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
@@ -2759,7 +2776,9 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
     // Nor does a cursed coat keep one from a body so small that it falls off.
     let falls = |s: &State| form == Form::Tengu && !s.bares();
-    let ready = form.dresses() || falls(&g.state) || g.state.pack.relics().amulet && form != Form::Xorn;
+    // But a hero of its own body climbs in its suit, and lays that by where nobody strikes it meanwhile.
+    let keeps = form == Form::Xorn || g.state.ruleset.own_body && !g.state.pressed(1);
+    let ready = form.dresses() || falls(&g.state) || g.state.pack.relics().amulet && !keeps;
     // That it is cursed shows as it is taken off: 64 copies of a Healer in plate mail gave their leap up there, nine times over.
     if !ready && !undress(g).await? && !falls(&g.state) {
         return Ok(false);
