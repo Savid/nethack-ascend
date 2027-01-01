@@ -52,7 +52,9 @@ impl State {
     /// ended there stood on it for the rest of the game.
     pub fn strands(&self) -> bool {
         let isle = || self.reached.contains(&Goal::Wand) && self.level().is_some_and(|l| l.isles());
-        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
+        // Nobody that went down past her saw her level: a Caveman walked up the stairs into her gaze 1,112 times, with three leaps in his pack.
+        let gaze = || self.reached.contains(&Goal::Wand) && climb::beneath_medusa(self);
+        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle() || gaze())
     }
 
     /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
