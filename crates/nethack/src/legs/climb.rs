@@ -192,6 +192,12 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
     // She came down by holes and jumps, and has seen few stairs.
     if !shored(&g.state) {
         let known = |s: &State| s.level().and_then(Level::up).is_some();
+        // Nobody looks about from inside of what swallowed him, or while somebody holds him: a Priest and a Tourist stood so for 40 s each.
+        let s = &g.state;
+        let held = s.view.engulfed || s.around.holder().is_some();
+        if s.ruleset.finds_gear && held && !known(s) && care(g, LOW).await? {
+            return Ok(());
+        }
         Box::pin(look_about(g, "the stairs up", known)).await?;
     }
     let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
