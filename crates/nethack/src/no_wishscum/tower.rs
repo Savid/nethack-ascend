@@ -138,6 +138,10 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
     g.keys(":").await?;
     if !g.state.lying().is_empty() {
         g.state.found.sits += 3;
+        // With a charge of teleportation it is sent away. Without one there is no more sitting here.
+        if g.state.lies_stony() && g.state.pack.charges(Kind::WAN_TELEPORTATION) == 0 {
+            g.state.found.sits = MOST;
+        }
         stock::clear(g).await?;
         return Ok(true);
     }

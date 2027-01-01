@@ -154,6 +154,27 @@ fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
     assert!(run(8, 10) && run(28, 14) && !run(6, 10));
 }
 
+/// A cockatrice had died on Vlad's throne, and a Priest took its corpse up with bare hands in six lives in a row.
+#[test]
+fn bare_hands_leave_a_cockatrices_corpse_on_a_throne() {
+    let lies = |here: &str, gloves: bool| {
+        let mut s = State::default();
+        s.view.here = Some(here.to_owned());
+        if gloves {
+            s.pack.items.push(Item {
+                worn: Worn(0x10),
+                ..item(Kind::GAUNTLETS_OF_POWER, 1, Bless::Uncursed)
+            });
+        }
+        s.lies_stony()
+    };
+    let throne = |what: &str| format!("There is an opulent throne here; {what}");
+    assert!(lies(&throne("a cockatrice corpse"), false));
+    assert!(lies(&throne("an arrow; 2 chickatrice corpses"), false));
+    assert!(!lies(&throne("a cockatrice corpse"), true));
+    assert!(!lies(&throne("a cockatrice egg; a newt corpse"), false));
+}
+
 /// A Valkyrie's Amulet left two squares of Earth for the portal. Both had been ticked off, one by a copy that stood on the portal and was not taken
 /// through, and nobody went back.
 #[test]

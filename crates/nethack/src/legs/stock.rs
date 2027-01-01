@@ -7,7 +7,7 @@ use futures::channel::oneshot;
 use futures::{FutureExt, StreamExt, stream};
 
 use crate::copies::{Harm, Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::dice;
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
@@ -241,6 +241,12 @@ impl State {
         let bare = |t: &&str| t.starts_with("There is") || !t.starts_with(char::is_alphanumeric);
         here.split("; ").filter(|t| !bare(t)).collect()
     }
+
+    /// Whether a corpse lies there that turns bare hands to stone. Six of a Priest's lives in a row took a cockatrice's up from Vlad's throne.
+    pub fn lies_stony(&self) -> bool {
+        let stony = |t: &&str| t.contains("cockatrice corpse") || t.contains("chickatrice corpse");
+        self.pack.armor(Slot::Gloves).is_none() && self.lying().iter().any(stony)
+    }
 }
 
 /// Clears a throne of what lies on it, which the hero would sit on instead.
@@ -256,6 +262,9 @@ pub async fn clear(g: &mut Game) -> Result<(), Halt> {
         g.keys(format!("z{w}>")).await?;
         // What it sent away is still said to lie there until the hero looks: 19 thrones of six races were left so with wishes in them.
         g.keys(":").await?;
+    } else if g.state.lies_stony() {
+        give_up(&mut g.state, at);
+        return Ok(());
     } else {
         let mut had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
         g.keys(",").await?;
