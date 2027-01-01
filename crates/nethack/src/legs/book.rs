@@ -206,9 +206,16 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     let tells = |d: i16| firsts.iter().filter(|f| (**f..**f + 3).contains(&d)).count();
     // This one counts like those: a Monk who could leap ranked each of two levels before the one he stood on, and walked up and down between them
     // 59,750 times, for six minutes.
+    // What was seen comes before the way there: a Knight had seen 63 squares of the tower on Dlvl 39 to 41 and none against it, and looked for the
+    // Wizard on the four levels below them for 155 s.
+    let speaks = |d: i16| {
+        let first = g.state.dungeon.first_towers();
+        let mut first = first.filter(|l| g.state.dungeon.depth(Place::new(Branch::Gehennom, *l)) == d);
+        first.next().map_or(0, |l| g.state.dungeon.speaks_for_tower(l))
+    };
     let order = |d: &i16| match *d == here || g.state.leaps(*d) {
-        true => (usize::MAX - tells(*d), false, d.abs_diff(here)),
-        false => (usize::MAX, *d < here, d.abs_diff(here)),
+        true => (-speaks(*d), usize::MAX - tells(*d), false, d.abs_diff(here)),
+        false => (-speaks(*d), usize::MAX, *d < here, d.abs_diff(here)),
     };
     let Some(depth) = left.min_by_key(order) else {
         // The blasts that failed may have been the dice's fault.

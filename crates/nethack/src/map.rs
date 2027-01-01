@@ -470,6 +470,21 @@ impl Dungeon {
         })
     }
 
+    /// How much what was seen speaks for a level as the first of them: the squares on it and on the two below it that are as the tower has them, less those
+    /// against it, each of which counts for eight. Less than one look shows is no word for it or against it.
+    pub fn speaks_for_tower(&self, first: u8) -> i64 {
+        const LOOK: i64 = 20;
+        let three = self
+            .met
+            .iter()
+            .filter(|m| m.place.branch == Branch::Gehennom && (first..first + 3).contains(&m.place.level));
+        let seen = three.flat_map(|m| m.outlines.values());
+        let told: i64 = seen
+            .map(|(fits, against)| i64::from(*fits) - 8 * i64::from(*against))
+            .sum();
+        if told.abs() < LOOK { 0 } else { told }
+    }
+
     /// Whether a level may be one of those three, whose floors nothing opens, for all that is known of them.
     pub fn may_be_tower(&self, place: Place) -> bool {
         place.branch == Branch::Gehennom && self.first_towers().any(|f| (f..f + 3).contains(&place.level))
