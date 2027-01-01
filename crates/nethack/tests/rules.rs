@@ -5133,7 +5133,9 @@ fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
     };
     assert_eq!(on(4, -2, true), Form::Dragon);
     assert_eq!(on(4, -2, false), Form::Air);
-    assert_eq!(on(3, -3, true), Form::Air, "on Fire");
+    assert_eq!(on(3, -3, true), Form::Dragon, "on Fire");
+    assert_eq!(on(3, -3, false), Form::Air);
+    assert_eq!(on(2, -4, true), Form::Air, "on Water");
 }
 
 /// A Samurai stood four looks long on one square of Air as a dragon, with somebody turned to dust in each, and his life was ended as one shut in.

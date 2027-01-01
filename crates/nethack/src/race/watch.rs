@@ -14,7 +14,7 @@ use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
 use crate::legs::climb;
-use crate::legs::planes::AIR;
+use crate::legs::planes::flown;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::map::route::Reach;
@@ -388,12 +388,12 @@ impl Course {
 }
 
 impl Course {
-    /// How many looks in a row for the way over a plane have left it where it `stood`, after one more in which its body went from `was` to `now`. On Air one
-    /// that stands in another body than an air elemental's, or in which somebody `fell`, is none in vain, and with a new body they begin anew: of 82 lives
+    /// How many looks in a row for the way over a plane have left it where it `stood`, after one more in which its body went from `was` to `now`. Where it flies, on
+    /// Air and Fire, one that stands in another body than an air elemental's, or in which somebody `fell`, is none in vain, and with a new body they begin anew: of 82 lives
     /// that ended shut in there 65 were a dragon's, which breathes from where it stands, and half of them had just killed.
-    pub fn shut_after(&self, air: bool, stood: bool, (was, now): (Option<Form>, Option<Form>), fell: bool) -> u16 {
+    pub fn shut_after(&self, flies: bool, stood: bool, (was, now): (Option<Form>, Option<Form>), fell: bool) -> u16 {
         let other = now.is_some_and(|f| f != Form::Air);
-        let fights = air && (fell || other || was != now);
+        let fights = flies && (fell || other || was != now);
         if stood && !fights { self.shut + 1 } else { 0 }
     }
 }
@@ -632,8 +632,8 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (seated && after.course.failed >= TRIED)
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
-    // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
-    let looks = if after.ruleset.finds_gear && after.depth() == AIR {
+    // Whoever is ringed in over Air or Fire as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
+    let looks = if after.ruleset.finds_gear && flown(after.depth()) {
         PENNED
     } else {
         SHUT
