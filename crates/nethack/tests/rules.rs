@@ -4013,6 +4013,30 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     );
 }
 
+/// A Samurai that had fallen past the town knew no stairs up there. No copy looked who stood by its stairs down, and he went up to Orcus 81 times.
+#[test]
+fn a_hero_with_no_potion_stops_below_orcus_wherever_his_stairs_up_are() {
+    assert!(climb::halts(&below_the_town(14, 0)), "right below the town");
+    assert!(
+        !climb::halts(&below_the_town(14, 1)),
+        "with a potion that lifts it over"
+    );
+    assert!(!climb::halts(&below_the_town(15, 0)), "a level further down");
+    let mut s = below_the_town(14, 0);
+    s.found.lorded = Some((s.hero.place, false));
+    assert!(!climb::halts(&s), "once copies have looked");
+    let mut s = below_the_town(14, 0);
+    s.kills.push(Kill {
+        species: Species::ORCUS,
+        turn: 1,
+        at: Spot {
+            place: Place::new(Branch::Gehennom, 13),
+            at: Square::new(66, 18),
+        },
+    });
+    assert!(!climb::halts(&s), "with him dead");
+}
+
 /// A Samurai stood on one level for 170 s with his last potion kept for the town, life after life.
 #[test]
 fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
