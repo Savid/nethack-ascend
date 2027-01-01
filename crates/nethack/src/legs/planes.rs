@@ -393,10 +393,10 @@ struct Hedge {
 }
 
 /// One move of a blind air elemental that a step did not take on. Air keeps no mark of who was not seen (`mkmaze.c` `fixup_special`, `movebubbles`), so
-/// the next step there is no blow as elsewhere but the first one once more: copies of a Tourist took 24,000 such turns on one square. It strikes once
+/// the next step there is no blow as elsewhere but the first one once more: copies of a Tourist took 24,000 such turns on one square. Some strike once
 /// where a step ended. Who is not huge it engulfs or misses, and the game says so; of the others it says nothing, and the square is shut. With all of
 /// them shut it waits for its ring of polymorph, which changes it once in a hundred turns: nobody there can hurt it, and as a dragon it breaks out.
-async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
+async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square, probes: bool) -> Result<(), Halt> {
     /// The moves of a wait, three to a turn, how many such waits it looks round again after, and how many a copy makes with that ring and without.
     const MOVES: u16 = 24;
     const AGAIN: u16 = 3;
@@ -410,8 +410,8 @@ async fn hems(g: &mut Game, hedge: &mut Hedge, to: Square) -> Result<(), Halt> {
             if g.state.hero.at != at || !bumped(&g.state) || g.state.view.prompt.is_some() {
                 return Ok(());
             }
-            // A blow at an energy vortex costs it a fifth of its HP, so there is none at a square that it came back to.
-            if hedge.waits == 0 {
+            // A blow at an energy vortex costs it a fifth of its HP: one copy in four makes any, and none at a square that it came back to.
+            if probes && hedge.waits == 0 {
                 lunge(g, dir, 1).await?;
                 let gives = |m: &String| {
                     ["You engulf", "You miss", "You kill", "You destroy"]
@@ -753,7 +753,8 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                     shut: Vec::new(),
                     waits: 0,
                 };
-                hems(g, hedge.get_or_insert_with(found), to).await?;
+                let probes = t.index.is_multiple_of(4);
+                hems(g, hedge.get_or_insert_with(found), to, probes).await?;
                 continue;
             }
         }
