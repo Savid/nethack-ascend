@@ -1518,7 +1518,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    let wand = s.shifter().or_else(|| s.strains()).is_some();
+    // The ring changes what has no hands too, but no wand does: a Monk tried his as a cockatrice, 96 copies for each turn, and stood for 93 s.
+    let zaps = s.hero.form.is_none_or(Form::hands);
+    let wand = zaps && s.shifter().or_else(|| s.strains()).is_some();
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();

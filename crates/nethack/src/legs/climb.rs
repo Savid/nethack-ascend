@@ -1341,8 +1341,9 @@ async fn hop(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let near = |s: &State| s.level().and_then(Level::up).is_none_or(|at| at.dist(s.hero.at) < 8);
     let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
-    let Some(wand) = wand.filter(|_| !s.barred.contains(&s.hero.place) && !near(s) && s.underfoot() != Terrain::Stairs)
-    else {
+    // What has no hands zaps nothing, and it has to walk: a Wizard tried it 143 times as a worm, and swayed between two squares for 84 and 111 s.
+    let able = s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place);
+    let Some(wand) = wand.filter(|_| able && !near(s) && s.underfoot() != Terrain::Stairs) else {
         return Ok(false);
     };
     if !s.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
