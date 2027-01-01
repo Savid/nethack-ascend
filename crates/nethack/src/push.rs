@@ -14,7 +14,7 @@ use crate::legs::planes::EARTH;
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Level, Terrain};
-use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
+use crate::moves::{balks, beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
 use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -335,6 +335,11 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
+    // Past the edge of NetHack's own map the rock lets no xorn through, and says nothing: one took four keys for each square along it, and all 64 copies had
+    // made their last move six squares from the stairs.
+    if cross.phases && g.state.ruleset.finds_gear && balks(g, (place, at, turn), next) {
+        return Ok(());
+    }
     // Elsewhere the game marks the square of who is not seen, and the next step at it is a blow. Air and Water keep no marks (`mkmaze.c` `movebubbles`).
     let told = |m: &String| m.contains("something there you can't see");
     let markless = ["air", "water"].iter().any(|p| g.state.at_special(p));
