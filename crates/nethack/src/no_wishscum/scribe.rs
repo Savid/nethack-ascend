@@ -431,9 +431,9 @@ impl State {
     }
 
     /// The empty wand of polymorph of an arch-lich that has no charge for it and nothing to teleport by on its way to the Amulet. One zap in 121 has a
-    /// last charge (`zap.c` `zappable`), and where it is calm copies have the turns to look for it. Of 1,772 s that heroes without a change of body stood
-    /// between the ritual and the Amulet nearly all held such a wand and two old ones or more with a charge, and had the Amulet once in 354 s, where a
-    /// charged wand of teleportation brings it in 13.
+    /// last charge (`zap.c` `zappable`), and where it is calm, as in half of the times that copies went down in vain, others have the turns to look for
+    /// it. In three rounds of recorded games 40 lives of such arch-liches stood between the ritual and the Amulet for 1,132 s, and three had it. Those
+    /// that made a wand of teleportation there had it in 32 lives of 63, in 1,216 s.
     pub fn last_of_wand(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let bound = (self.pack.relics().book || self.invoked()) && !self.pack.relics().amulet;
