@@ -337,6 +337,18 @@ pub fn beneath_orcus(s: &State) -> bool {
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
+impl State {
+    /// Whether it has the Amulet and all of Orcus' town before it, or is in the midst of that.
+    pub fn below_town(&self) -> bool {
+        self.pack.relics().amulet && beneath_orcus(self)
+    }
+
+    /// The potions that it has for a level each.
+    pub fn lifts_held(&self) -> u32 {
+        self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+    }
+}
+
 /// Whether the rock shuts it in on all sides in a body that does not go through it.
 fn walled_up(s: &State) -> bool {
     let solid = |q| {
