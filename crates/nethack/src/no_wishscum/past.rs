@@ -1026,6 +1026,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if last && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
         g.state.found.drunk = false;
     }
+    if Box::pin(flee::hush(g)).await? {
+        return Ok(true);
+    }
     if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);
     }

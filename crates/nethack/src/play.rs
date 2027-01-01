@@ -8,11 +8,11 @@ use std::time::Duration;
 use crate::copies::Fared;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::{self, Refusal};
-use crate::legs::planes;
 use crate::legs::stock::asked;
+use crate::legs::{climb, planes};
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
-use crate::no_wishscum::jump;
+use crate::no_wishscum::{flee, jump};
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
 use crate::proto::{Answer, Outcome, PRICE, Request, Unread};
@@ -49,6 +49,8 @@ pub struct Game {
     idle: (i64, u32),
     /// What it stood as before its last steps, and how many times in a row it has asked since with nothing changed.
     still: (Stands, u32),
+    /// How many foes stood within five squares before its last step that answered no question.
+    crowd: usize,
     /// How many copies it has made since the call began.
     pub(crate) tries: AtomicU64,
 }
@@ -163,6 +165,7 @@ impl Game {
             brink: None,
             lifts: false,
             strayed: false,
+            crowd: 0,
             idle: (0, 0),
             still: (Stands::default(), 0),
             tries: AtomicU64::new(0),
@@ -382,7 +385,15 @@ impl Game {
             let stands = (self.state.hero.place, self.state.hero.at);
             // Asked what to become it changes before anybody else moves.
             let asked = self.state.view.prompt.is_some();
+            if self.state.view.prompt.is_none() {
+                self.crowd = self.state.foes_in(5).count();
+            }
             self.state.read(answer);
+            let told = flee::calmed(&self.state).filter(|_| !self.copy && climb::in_town(&self.state));
+            if let Some(by) = told {
+                let s = &self.state;
+                tracing::info!(by, near = self.crowd, left = s.foes_in(5).count(), foes = %s.about(), hp = s.hero.hp, text = %s.progress().summary, "the crowd of Orcus' town calmed");
+            }
             // What it felt on its way off a plane says nothing of the next.
             if self.state.hero.place == from {
                 planes::warms(&mut self.state, off);

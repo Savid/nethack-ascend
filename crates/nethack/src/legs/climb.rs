@@ -415,7 +415,7 @@ pub fn spots_town(s: &mut State) {
 }
 
 /// Whether it stands in Orcus' town.
-fn in_town(s: &State) -> bool {
+pub fn in_town(s: &State) -> bool {
     s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
 }
 
@@ -658,6 +658,11 @@ pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         spots_town(&mut g.state);
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
+            continue;
+        }
+        // Beside his ghosts a hero lives for some turns, and three copies in four calm them first: the one that is played is the one that got further.
+        let calms = g.copy && t.index % 4 > 0 && g.state.pack.relics().amulet && in_town(&g.state);
+        if calms && !asked && flee::quiet(g).await? {
             continue;
         }
         if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {

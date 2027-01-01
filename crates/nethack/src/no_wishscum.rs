@@ -299,6 +299,9 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// The turn till which no copies calm a crowd of Orcus' town again.
+    #[serde(skip)]
+    pub hushed: i64,
     /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
     #[serde(skip)]
     pub slips: bool,
