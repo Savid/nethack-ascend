@@ -721,6 +721,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if first && wand::wish(g).await? {
         return Ok(());
     }
+    // Where nobody is near it takes up a bugle a few steps off, before it leaps away from the Castle for good.
+    let s = &g.state;
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.below(40);
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    if calm && hands && s.mute() && s.fallen().is_some() && loot::gather(g).await? {
+        return Ok(());
+    }
     // It leaves the army behind before it fights what comes to the chest.
     let leaves = g.state.grants() && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if leaves && jump::up(g).await? {
@@ -762,8 +769,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let handy = s.gears_up() && s.hero.form.is_some_and(Form::hands) && !s.pressed(4) && !s.view.engulfed;
     let gears = (calm || handy) && s.wants_gear();
-    let blows = (calm || handy) && s.mute() && s.fallen().is_some();
-    if (gears || blows || calm && (s.fallen().is_some() || s.wants_paper())) && loot::gather(g).await? {
+    if (gears || calm && (s.fallen().is_some() || s.wants_paper())) && loot::gather(g).await? {
         return Ok(());
     }
     // Before it digs on or goes into the Castle: two heroes stood there with such scrolls and never came to read them.
