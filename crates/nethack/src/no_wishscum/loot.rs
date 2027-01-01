@@ -796,12 +796,16 @@ async fn pick_up(g: &mut Game) -> Result<(), Halt> {
         .map(|(k, n)| (k, n.to_owned()))
         .collect();
     if !menu.is_empty() {
+        // A heap has pages, of which the first is read here, and tools come last. The list's own search marks a bugle on any of them, and unmarks what
+        // was marked.
+        let mute = g.state.mute();
         let keys: String = menu
             .iter()
-            .filter(|(_, n)| g.state.wants_name(n))
+            .filter(|(_, n)| g.state.wants_name(n) && !(mute && n.contains("bugle")))
             .map(|(k, _)| *k)
             .collect();
-        g.keys(format!(r"{keys}\r")).await?;
+        let seeks = if mute { r":bugle\r" } else { "" };
+        g.keys(format!(r"{keys}{seeks}\r")).await?;
     }
     if g.state.view.prompt.is_some() {
         g.keys(r"\e").await?;
