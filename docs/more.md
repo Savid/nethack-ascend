@@ -118,9 +118,9 @@ is never the one that goes on. A win tells of the sword: "with Excalibur from th
 A line that begins again from a save knows what the lines before it, and their copies, saw of the levels in that save. A win tells on how many of
 them it knew stairs by that alone: "by stairs that only a line before it had found".
 
-**Three heroes have won a whole game that way so far,** the quickest in two and a half hours. Most get to the Castle and take its wand of wishing, and some come back with
-the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for each save:
-one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.
+**Most games are still not won.** In ten minutes, on one CPU each, 20 of 26 heroes failed to win and 6 won, the quickest in 4 minutes and 25 seconds.
+[All the numbers](rounds/no-wishscum.md) say what stops them. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for
+each save: one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.
 
 ## When a game gets stuck
 

@@ -3,7 +3,9 @@
 
 [All rulesets](../rounds.md)
 
-**Where it stands: 3 wins in about 930 whole games,** the newest and quickest on 27 December 2026, in two and a half hours. Most heroes now get nearly all the way down. What stops them most is the way back up. The newest version is 56. Within an hour 28 of its 43 heroes had the Book, 20 had done the ritual and 14 had the Amulet. One of them won.
+**Where it stands: most games are still not won.** Of 26 heroes of the newest version, 58, 20 failed to win within ten minutes. The version before it played the same 26 heroes, and failed with 25. Six heroes of version 58 won, each from the first turn on. The quickest took 4 minutes and 25 seconds, and the next 4 minutes and 53 seconds. Up to version 56 it was 3 wins in about 930 whole games, and none of them in less than two and a half hours.
+
+**What stops them now:** six of the 20 were lost on the Plane of Air, the second of the last five levels. Five never did the ritual, three never got from it to the Amulet, three were stopped by the town of the demon Orcus, deep in hell, and three between that town and the way out of the dungeon.
 
 There is one rule: no fishing for wishes. A hero has only the wishes that the game hands over: the Castle's wand with its one recharge, Vlad's throne, a magic lamp that it finds, and the Amulet. It may still use copies of the game, and their luck, for everything else. For example, up to 512 copies zap a pile of old scrolls, and the game goes on as the one that made the best new ones. [The rules](../more.md#no-wishscum) say it in full.
 
@@ -13,7 +15,7 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="25 of 48 heroes now get the Book in time. Version 1: 0 of 23. Version 2: 0 of 11. Version 3: 0 of 22. Version 4: 0 of 17. Version 5: 0 of 7. Version 6: 0 of 7. Version 7: 0 of 22. Version 8: 0 of 25. Version 9: 0 of 11. Version 10: 0 of 26. Version 11: 0 of 27. Version 12: 0 of 18. Version 13: 0 of 25. Version 15: 0 of 36. Version 16: 0 of 17. Version 17: 0 of 13. Version 18: 0 of 32. Version 19: 1 of 17. Version 20: 0 of 6. Version 21: 0 of 30. Version 22: 0 of 30. Version 23: 0 of 16. Version 24: 0 of 10. Version 25: 0 of 9. Version 26: 1 of 34. Version 27: 8 of 30. Version 28: 7 of 28. Version 29: 11 of 29. Version 30: 2 of 13. Version 31: 1 of 25. Version 32: 3 of 15. Version 33: 0 of 5. Version 34: 2 of 4. Version 35: 2 of 9. Version 37: 1 of 3. Version 41: 13 of 29. Version 42: 6 of 17. Version 46: 24 of 38. Version 48: 8 of 9. Version 49: 12 of 29. Version 51: 35 of 48. Version 52: 7 of 11. Version 53: 10 of 17. Version 56: 25 of 48.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="24 of 26 heroes now get the Book in time. Version 1: 0 of 23. Version 2: 0 of 11. Version 3: 0 of 22. Version 4: 0 of 17. Version 5: 0 of 7. Version 6: 0 of 7. Version 7: 0 of 22. Version 8: 0 of 25. Version 9: 0 of 11. Version 10: 0 of 26. Version 11: 0 of 27. Version 12: 0 of 18. Version 13: 0 of 25. Version 15: 0 of 36. Version 16: 0 of 17. Version 17: 0 of 13. Version 18: 0 of 32. Version 19: 1 of 17. Version 20: 0 of 6. Version 21: 0 of 30. Version 22: 0 of 30. Version 23: 0 of 16. Version 24: 0 of 10. Version 25: 0 of 9. Version 26: 1 of 34. Version 27: 8 of 30. Version 28: 7 of 28. Version 29: 11 of 29. Version 30: 2 of 13. Version 31: 1 of 25. Version 32: 3 of 15. Version 33: 0 of 5. Version 34: 2 of 4. Version 35: 2 of 9. Version 37: 1 of 3. Version 41: 13 of 29. Version 42: 6 of 17. Version 46: 24 of 38. Version 48: 8 of 9. Version 49: 12 of 29. Version 51: 35 of 48. Version 52: 7 of 11. Version 53: 10 of 17. Version 56: 25 of 48. Version 57: 22 of 26. Version 58: 24 of 26.">
 </picture>
 
 ## The versions
@@ -79,6 +81,8 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | 54 | [d713c3b](https://github.com/Savid/nethack-ascend/commit/d713c3b) | A hero that lacks what the ritual takes, such as candles, goes back to a save that has it. It lightens its pack before a leap, and the ordinary stairs are no longer taken for those to Vlad's Tower. Games of 739dda3, in which only the Castle's own wand may be used for wishes, count here too. | One game, as the machines were switched off. |
 | 55 | [1e7d512](https://github.com/Savid/nethack-ascend/commit/1e7d512) | After the ritual copies go to the Amulet's floor first, each to one of its own, and the hero follows the one that took the Amulet. An arch-lich teleports to the temple there at will, which a win tells of. A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. Heroes that don't breathe walk through walls of water to where the ritual is done. A life that plays 500 times on one turn ends. | No whole games, as version 56 came soon. |
 | 56 | [f911040](https://github.com/Savid/nethack-ascend/commit/f911040) | A hero no longer plays a way again that just failed from the same spot, and doesn't stand on one turn for minutes where every move looks deadly. In a new life, on other dice, it does try that way again. | The climb back up with the Amulet. Some weak heroes, such as Healers, didn't grow strong enough on the first levels in time. |
+| 57 | [2bea511](https://github.com/Savid/nethack-ascend/commit/2bea511) | A hero wears a ring of polymorph, which gives it one new body after the other for no charge. On the last five levels it wears the Amulet, which is warm near the way on, and its copies tell each other where they have looked. It dips a long sword for Excalibur, keeps its scrolls dry and uncursed, and when a life is given up is told by the copies it made, not by the clock. About two hundred small changes in all. | Orcus' town in hell, on the way back up: ten of the 25 that didn't win were lost there. Nine didn't get as far as the ritual. |
+| 58 | [d88c1c3](https://github.com/Savid/nethack-ascend/commit/d88c1c3) | A hero wishes for speed boots, keeps a cursed potion of gain level to rise over Orcus' town with, and teleports out of crowds on its Quest. In a new life it knows the stairs that its earlier lives had seen, and it begins no life again from a save that only led to the same end. Some 270 small changes in all. | The Plane of Air, the second of the last five levels: six of the 20 that didn't win were lost there. Five didn't get as far as the ritual. |
 
 </details>
 
@@ -131,6 +135,8 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | 52 | 11 | 11 | 11 | 11 | 11 | 11 | 10 | 10 | 10 | 8 | 7 | 1 | 0 |
 | 53 | 17 | 17 | 16 | 17 | 17 | 17 | 15 | 14 | 13 | 13 | 10 | 2 | 0 |
 | 56 | 48 | 48 | 37 | 48 | 39 | 39 | 36 | 33 | 32 | 29 | 25 | 3 | 0 |
+| 57 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 25 | 22 | 16 | 1 |
+| 58 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 26 | 24 | 24 | 18 | 6 |
 
 </details>
 
@@ -146,7 +152,27 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | The Book of the Dead | 0 of 10 | 5 of 7 | 5 ([4351305](https://github.com/Savid/nethack-ascend/commit/4351305)) |
 | The ritual | 0 of 10 | 9 of 9 | 5 ([4351305](https://github.com/Savid/nethack-ascend/commit/4351305)) |
 
-## The three wins
+## The six wins of version 58
+
+| | Time | Turns | Had the Amulet after | Lives lost on the way |
+| --- | --- | --- | --- | --- |
+| A gnome Archeologist | 4:25 | 9,365 | 2:10 | 36 |
+| A human Caveman | 4:53 | 8,423 | 2:19 | 15 |
+| An orc Rogue | 5:09 | 16,051 | 2:39 | 48 |
+| An orc Rogue | 7:23 | 20,489 | 4:14 | 43 |
+| A dwarf Caveman | 7:30 | 21,940 | 2:49 | 21 |
+| A human Healer | 7:33 | 20,730 | 4:46 | 23 |
+
+Times are in minutes and seconds. Each was one game from its first turn to the win, and went back only to saves that it had made itself. They had four or five wishes each: two or three from the Castle's wand, one from Vlad's throne and one from the Amulet.
+
+These wins used more of what copies and lives can do than the first three did, and the record of each win says so:
+
+- **A hero uses stairs that its earlier lives had seen.** When it goes back to a save, it knows what the lives before it saw of the levels in that save. All six did, on one to eight levels.
+- Copies wore a ring of polymorph till it gave them the body they wanted, and the game went on as one of those, some 90 to 140 times in each game.
+- From the ritual on copies went first onto new levels, and the hero followed the best of them, 5 to 19 times.
+- All six teleported as an arch-lich on the Amulet's floor, where only certain monsters can, and four of them on the last level as well.
+
+## The first three wins
 
 | | A gnome Healer | A dwarf Archeologist | A human Tourist |
 | --- | --- | --- | --- |
@@ -164,9 +190,22 @@ copies waited for that. The Tourist had copies wait for it four times.
 
 A dwarf Valkyrie ascended before all of them, but several versions had played her on from save to save. So she doesn't count.
 
+## Version 57 and 58 side by side
+
+Each played the same 26 heroes, two of each class, for ten minutes. The games went on at the same time, on the same computers.
+
+| Version | Heroes | the Book | the ritual | the Amulet | past Orcus' town | out of hell | past the Plane of Air | won | not won |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 57 | 26 | 22 | 17 | 16 | 6 | 5 | 1 | 1 | **25** |
+| 58 | 26 | 24 | 21 | 18 | 15 | 13 | 6 | 6 | **20** |
+
+**Whoever got past the Plane of Air won.** In all its games, those of other rounds too, version 57 won 11 of 211 within ten minutes. Version 58 has played only these 26, so its share of wins may be luck in part. How many it wins with more time isn't measured.
+
+About a dozen versions between 56 and 58 played whole games too, and some of those won. They aren't in the tables, as they were tried and left, or went into version 58.
+
 ## After the first hour
 
-The table of all versions ends after 18 minutes, when few have done the ritual yet. This is how far heroes got in their first hour, in the versions since 41
+The table of all versions ends after 18 minutes, when few have done the ritual yet. This is how far heroes got in their first hour, in the versions from 41 to 56
 that had 25 games or more. Games that we ended sooner ourselves are left out.
 
 | Version | Heroes | the Book | the ritual | the Amulet |
@@ -177,8 +216,8 @@ that had 25 games or more. Games that we ended sooner ourselves are left out.
 | 51 | 48 | 42 | 26 | 10 |
 | 56 | 43 | 28 | 20 | 14 |
 
-**What stops the most is the climb out of hell,** and after it the first of the last five levels. In version 51 the way from the ritual to the Amulet, one floor further
-down, took more time than anything else. Now copies find that way first. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by
+**What stopped the most was the climb out of hell,** and after it the first of the last five levels. In version 51 the way from the ritual to the Amulet, one floor further
+down, took more time than anything else. Since version 55 copies find that way first. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by
 then, and none won. Of version 56 it was 15 of 34, and one won.
 
 Fewer heroes of version 56 got through the first levels. In replays from the same first turns it did as well as the version before. The games of version 51 were played
@@ -190,6 +229,8 @@ Random heroes play whole games from the first turn, on 2 of a computer's 4 CPUs.
 reached in the first 18 minutes. Up to version 12 it was 30 minutes, as the program was slower then. A hero that is far along may play on for
 hours, but the charts and the table of all versions don't count what it reaches later.
 
+From version 57 on it is ten minutes, and each game has one CPU. The heroes are two of each class, drawn before the round, and each game begins before their first move.
+
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
-The newest release, 0.18.7, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 56 isn't released yet.
+The newest release, 0.19.0, plays by the rules of version 58.
