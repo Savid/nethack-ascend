@@ -652,6 +652,9 @@ pub struct Vlad {
 pub struct Book {
     /// The level the drum of earthquake was last played on. On the Wizard's first it wakes him for good.
     pub drummed: Option<Place>,
+    /// Whether no way led to where a blast reaches him, on the last level left that may be his.
+    #[serde(default)]
+    pub cut_off: bool,
     /// Where the Wizard or a double of his fell, and what he had was looked for.
     #[serde(default)]
     pub searched: Vec<Spot>,

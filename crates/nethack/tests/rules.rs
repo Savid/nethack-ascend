@@ -15,6 +15,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::Holder;
+use nethack::legs::book::{BEDS, reaches, vantage};
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
@@ -6569,4 +6570,50 @@ fn a_blessed_book_of_the_dead_is_kept_till_orcus_town_is_past() {
     assert!(!done(12, Bless::Blessed) && !done(10, Bless::Blessed));
     assert!(done(9, Bless::Blessed), "above the town");
     assert!(done(12, Bless::Uncursed), "it does nothing there");
+}
+
+/// On a Monk's level all four squares from which two blasts reach the Wizard however it is turned were lava, and he asked for them 416 times.
+#[test]
+fn a_blast_goes_out_from_either_side_of_the_tower_where_lava_lies_on_the_best_squares() {
+    const LAVA: u8 = 40;
+    let stood = |lava: &[(u8, u8)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let strips = (30..=50).flat_map(|x| [4, 18].map(|y| (x, y)));
+        let land: Vec<String> = strips
+            .map(|(x, y)| {
+                let what = if lava.contains(&(x, y)) { LAVA } else { FLOOR };
+                format!("[{},{what}]", Square::new(x, y).cell())
+            })
+            .collect();
+        let hero = r#"{"x":30,"y":4,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    // The squares it goes to one after another, till each bed was reached.
+    let goes = |s: &State, missed: &[Square]| {
+        let (mut beds, mut been) = (BEDS.to_vec(), Vec::new());
+        while let Some(at) = vantage(s, &beds, &been, missed) {
+            beds.retain(|b| !reaches(at, *b));
+            been.push(at);
+        }
+        (been, beds.is_empty())
+    };
+    let squares = |all: &[(u8, u8)]| all.iter().map(|(x, y)| Square::new(*x, *y)).collect::<Vec<_>>();
+    let best = [(39, 4), (41, 4), (39, 18), (41, 18)];
+    assert_eq!(goes(&stood(&[]), &[]), (squares(&best[..2]), true), "two of one side");
+    let shut = stood(&best);
+    assert_eq!(shut.level().map(|l| l.terrain(Square::new(39, 4))), Some(Terrain::Lava));
+    assert_eq!(goes(&shut, &[]), (squares(&[(36, 4), (36, 18)]), true), "one of either");
+    let missed = squares(&[(36, 4), (36, 4)]);
+    assert_eq!(
+        goes(&shut, &missed).0[0],
+        Square::new(37, 4),
+        "past one that no way leads to"
+    );
 }

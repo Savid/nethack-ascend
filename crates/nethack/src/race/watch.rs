@@ -589,6 +589,9 @@ pub fn moment(s: &State, kind: &str) -> Offer {
     }
 }
 
+/// Why a life ends that comes to no square from which a blast reaches the Wizard.
+pub const CUT_OFF: &str = "no way to where the Wizard sleeps";
+
 /// Why the seat had better go on from a point, though the hero lives. The engine keeps a game that is `seated` for as long as no
 /// point holds the relics it does, and no other.
 pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Option<String> {
@@ -951,6 +954,9 @@ impl State {
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
         if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
             return Some("driven off a level again and again".to_owned());
+        }
+        if self.legs.book.cut_off && !r.book {
+            return Some(CUT_OFF.to_owned());
         }
         // Its keeper stands in the one door till he is paid.
         if self.found.debt == Some(h.place) && self.in_shop() {
