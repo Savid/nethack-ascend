@@ -588,8 +588,10 @@ impl<'a> Record<'a> {
                     && relics.cover(q.relics_due())
                     && q.hero.turn < p.hero.turn
                     && q.hero.wishes >= p.hero.wishes
+                    && self.spent.get(&id).is_none_or(|n| *n < SPENT)
                     && !self.hopeless(q)
                     && !self.shut(id, q)
+                    && !self.stuck(q)
             };
             !has(p) && self.ready().any(older)
         };
@@ -612,6 +614,8 @@ impl<'a> Record<'a> {
             && lives >= LIVES
             && p.below_town()
             && p.lifts_held() == 0
+            // One that drank it as nothing else led on is further than the save before that.
+            && !p.found.drunk
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
                 q.amulet_at == p.amulet_at
@@ -622,6 +626,7 @@ impl<'a> Record<'a> {
                     && self.failed.get(&id).is_none_or(|n| *n < TRIED)
                     && !self.hopeless(q)
                     && !self.shut(id, q)
+                    && !self.stuck(q)
                     && !self.robbed(q)
             })
     }

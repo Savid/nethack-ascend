@@ -426,7 +426,8 @@ fn in_town(s: &State) -> bool {
 ///
 /// It goes in the end: a few came out no other way, and a Valkyrie stood in the crowd there for 170 s and lost no life.
 pub fn spares(s: &State) -> bool {
-    const LIVES: usize = 10;
+    // After six lives a save counts a goal less, and one from before the Amulet is next.
+    const LIVES: usize = 5;
     const SETS: u8 = 8;
     let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
     let stuck = (s.course.fruitless).is_some_and(|(place, lives)| place == s.hero.place && lives >= LIVES);

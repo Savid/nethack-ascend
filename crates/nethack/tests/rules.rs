@@ -2717,6 +2717,9 @@ fn a_save_below_orcus_town_without_a_potion_gives_way_to_one_that_has_it() {
     ] {
         assert_eq!(next(&lives, &[&has, &lacks]), begins, "{lives:?}");
     }
+    let mut drank = lacks.clone();
+    drank.found.drunk = true;
+    assert_eq!(next(&[0, 3], &[&has, &drank]), 2, "it drank it as nothing else led on");
     // Past the town it has no use for one, and the potion of another climb is none of its own.
     assert_eq!(next(&[0, 3], &[&has, &bodied(9, 1300)]), 2);
     let mut other = has.clone();
@@ -3636,9 +3639,9 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
     let mut s = below_the_town(20, 1);
     assert!(climb::spares(&s), "where the Amulet was lifted");
-    s.course.fruitless = Some((s.hero.place, 9));
-    assert!(climb::spares(&s), "with nine lives lost there");
-    s.course.fruitless = Some((s.hero.place, 10));
+    s.course.fruitless = Some((s.hero.place, 4));
+    assert!(climb::spares(&s), "with four lives lost there");
+    s.course.fruitless = Some((s.hero.place, 5));
     assert!(!climb::spares(&s), "where life after life comes to nothing");
     s.hero.place.level = 19;
     assert!(climb::spares(&s), "on another level");

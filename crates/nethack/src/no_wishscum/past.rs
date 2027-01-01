@@ -1073,8 +1073,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // The last one is worth more in Orcus' town than any wait below it, but for who has nothing else: a Rogue stood whole before lava for 48 s with one.
     let marooned = climb::marooned(&g.state);
     let spare = held > last || marooned || !climb::beneath_orcus(&g.state);
+    let parts = marooned && held == 1 && climb::beneath_orcus(&g.state);
+    g.state.found.drunk |= parts;
     if spare && (climb::by_medusa(&g.state) || marooned || !open(&g.state)) && lift(g, 1).await? {
         return Ok(true);
+    }
+    if parts && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
+        g.state.found.drunk = false;
     }
     let deep = g.state.in_gehennom() && open(&g.state);
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
