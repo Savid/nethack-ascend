@@ -444,7 +444,10 @@ fn aside(s: &State) -> bool {
 /// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
 /// has swallowed is dead of it in thirty turns.
 pub fn wades(s: &State) -> bool {
-    let able = s.chooses() && (s.remakes() > 0 || s.charger().is_some());
+    // For one that stays in its own body he is a place that it cannot pass otherwise: no armor keeps his illness off but a green dragon's. A Healer with three
+    // charges and a Valkyrie with four went up to him as they were, and 23 of their 39 lives ended so.
+    let holds = s.remakes() > 0 || s.stays() && s.shifter().is_some();
+    let able = (s.chooses() || s.stays() && s.has_say()) && (holds || s.charger().is_some());
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
 }
 
