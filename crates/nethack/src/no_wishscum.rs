@@ -147,6 +147,9 @@ pub struct Notes {
     /// How often it came back there for candles.
     #[serde(default)]
     pub refetched: u8,
+    /// The squares from which it went to see what nobody has seen of a level, by that level's own name.
+    #[serde(default)]
+    pub peeked: Vec<(String, Square)>,
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,

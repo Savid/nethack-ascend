@@ -96,6 +96,155 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
     cross(g, Aim::At(at), None).await
 }
 
+/// The squares of a level beside one that nobody has seen, and the steps there from any of these. One of rock or wall shows nothing behind it.
+fn gaps(level: &Level, from: &[Square], way: &Way) -> Vec<(u32, Square)> {
+    let blank = |(_, q): (Dir, Square)| level.terrain(q) == Terrain::Unseen;
+    let open = |q: &Square| {
+        matches!(
+            level.terrain(*q),
+            Terrain::Floor | Terrain::Stairs | Terrain::Door(_) | Terrain::Ice
+        )
+    };
+    let edge: Vec<Square> = level.known().filter(|q| open(q) && q.around().any(blank)).collect();
+    if edge.is_empty() {
+        return Vec::new();
+    }
+    let ways: Vec<Reach> = from.iter().map(|q| Reach::new(level, *q, way)).collect();
+    let near = |q: Square| ways.iter().filter_map(|r| r.cost(q)).min();
+    edge.into_iter().filter_map(|q| Some((near(q)?, q))).collect()
+}
+
+impl State {
+    /// Whether it may come over lava or water to what lies behind: by a body with wings, or as cold makes floor of it.
+    fn spans(&self) -> bool {
+        self.chooses() && (self.alters() || self.charges()) || self.frost().is_some()
+    }
+
+    /// The wand whose ray freezes what it goes over, for a hero with hands.
+    fn frost(&self) -> Option<char> {
+        let cold = |i: &Item| i.kind == Kind::WAN_COLD && i.spe > 0;
+        let wand = self.pack.find(cold).and_then(|i| i.letter);
+        wand.filter(|_| self.hero.form.is_none_or(Form::hands))
+    }
+
+    /// The nearest square of a level from which something may show that nobody has seen, on foot before any other, but for those that it has been sent to.
+    pub fn gap(&self, place: Place) -> Option<Square> {
+        let level = self.dungeon.level(place)?;
+        let from: Vec<Square> = if place == self.hero.place {
+            vec![self.hero.at]
+        } else {
+            level.stairs.iter().map(|w| w.at).chain([level.entry]).collect()
+        };
+        let been = |q: Square| self.found.peeked.iter().any(|(l, p)| *l == level.id && *p == q);
+        let feet = Way {
+            secrets: true,
+            ..self.way(&[])
+        };
+        let wings = Way { floats: true, ..feet };
+        let nearest = |way: &Way| {
+            let all = gaps(level, &from, way)
+                .into_iter()
+                .filter(|(cost, q)| *cost > 0 && !been(*q));
+            all.min_by_key(|(cost, q)| (*cost, q.cell())).map(|(_, q)| q)
+        };
+        nearest(&feet).or_else(|| nearest(&wings).filter(|_| self.spans()))
+    }
+
+    /// Whether a level has such a square. One that it was not on yet has.
+    pub fn has_gaps(&self, place: Place) -> bool {
+        self.dungeon.level(place).is_none() || self.gap(place).is_some()
+    }
+
+    /// The same of the level of Gehennom that lies so deep.
+    pub fn gaps_at(&self, depth: i16) -> bool {
+        let here = self
+            .dungeon
+            .levels()
+            .find(|l| l.place.branch == Branch::Gehennom && l.depth == depth);
+        here.is_none_or(|l| self.has_gaps(l.place))
+    }
+}
+
+/// Goes to see what lies where nobody has seen it, for a hero that looks for stairs: a walk about the level breaks off at the first foe, and a crossing
+/// gets through a crowd. Says whether it got on with that.
+pub async fn peeks(g: &mut Game) -> Result<bool, Halt> {
+    /// The squares of one level that it goes to, till all the others were looked over too.
+    const MOST: usize = 16;
+    let place = g.state.hero.place;
+    loop {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let Some(level) = s.level().filter(|_| shown && !g.copy) else {
+            return Ok(false);
+        };
+        let id = level.id.clone();
+        let sent = s.found.peeked.iter().filter(|(l, _)| *l == id).count();
+        let Some(to) = s.gap(place).filter(|_| sent < MOST) else {
+            return Ok(false);
+        };
+        let (turn, had) = (s.hero.turn, s.mapped());
+        g.state.found.peeked.push((id, to));
+        let went = over(g, to).await;
+        tracing::info!(?to, ?went, sent, turns = g.state.hero.turn - turn, seen = g.state.mapped() - had, at = ?g.state.hero.at, text = %g.state.progress().summary, "a look where nobody has looked");
+        match went {
+            Err(Halt::Stopped(_)) | Ok(()) => {}
+            went => went?,
+        }
+        if g.state.hero.turn > turn || g.state.hero.place != place {
+            return Ok(true);
+        }
+    }
+}
+
+/// Freezes the lava or the water that lies on its way, where nothing else leads on: the ray makes floor of lava and ice of water (`zap.c` `zap_over_floor`).
+/// A Monk looked for the stairs to Vlad's Tower for 390 s with that wand in the pack, and two squares of lava lay before the part that nobody had seen.
+/// Says whether a square of it is frozen.
+async fn freezes(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+    /// The squares that are worth it: a ray goes over some three.
+    const MOST: usize = 6;
+    let s = &g.state;
+    let Some(wand) = s
+        .frost()
+        .filter(|_| !g.copy && s.ruleset.finds_gear && !s.hero.floats())
+    else {
+        return Ok(false);
+    };
+    let Some(level) = s.level().filter(|_| !s.in_branch(Branch::Planes)) else {
+        return Ok(false);
+    };
+    let wings = Way {
+        floats: true,
+        secrets: true,
+        ..s.way(&[])
+    };
+    let wet = |l: &Level, q: Square| matches!(l.terrain(q), Terrain::Water | Terrain::Lava);
+    let to = ways(s, aim);
+    let paths = to.iter().filter_map(|to| route(level, s.hero.at, *to, &wings));
+    let Some(path) = paths.min_by_key(Vec::len) else {
+        return Ok(false);
+    };
+    let first = path.iter().position(|(_, q)| wet(level, *q));
+    let over = path.iter().filter(|(_, q)| wet(level, *q)).count();
+    let Some(first) = first.filter(|_| over <= MOST) else {
+        return Ok(false);
+    };
+    let (dir, edge) = path[first];
+    let (place, stand) = (s.hero.place, edge.step(dir, -1));
+    if let Some(stand) = stand.filter(|q| *q != s.hero.at) {
+        Box::pin(cross(g, Aim::At(stand), None)).await?;
+        if g.state.hero.place != place || g.state.hero.at != stand {
+            return Ok(false);
+        }
+    }
+    match g.keys(format!("z{wand}{}", dir.key())).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        zapped => zapped?,
+    }
+    let froze = g.state.hero.place == place && g.state.level().is_some_and(|l| !wet(l, edge));
+    tracing::info!(froze, ?edge, over, said = ?g.state.view.messages, text = %g.state.progress().summary, "a way over by cold");
+    Ok(froze)
+}
+
 /// Goes there or to the next level, and ends once it had better be asked again how it goes on: `leap` is the depth that it would leap to.
 async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
     /// The turns till it is asked for its leap again.
@@ -221,6 +370,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if freezes(g, aim).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
