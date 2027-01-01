@@ -5139,6 +5139,19 @@ fn a_hero_that_stumbles_knows_its_gloves() {
     assert!(s.hampered().is_none());
 }
 
+/// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
+#[test]
+fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {
+    let asks = |prompt: &str| {
+        let mut s = State::default();
+        s.view.prompt = Some(prompt.to_owned());
+        s.asks_level()
+    };
+    assert!(asks("To what level do you want to teleport?"));
+    assert!(!asks("Where do you want to be teleported?"));
+    assert!(!State::default().asks_level());
+}
+
 /// A part of a level that is solid rock shows no floor to whoever stands in it.
 #[test]
 fn a_hero_looks_at_each_part_of_a_level_before_it_comes_to_one_again() {

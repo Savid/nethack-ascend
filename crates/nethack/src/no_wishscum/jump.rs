@@ -395,6 +395,14 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// Whether the game asks to what level, as it does whoever has teleport control and reads a cursed scroll. Nothing has moved by then: three such scrolls
+    /// of a Valkyrie with that ring on passed for sound in all of her copies.
+    pub fn asks_level(&self) -> bool {
+        self.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS))
+    }
+}
+
 /// Sees in copies whether a scroll that it holds is cursed: no other leaves a level that nobody teleports on. Says whether one is.
 pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
     const FEW: usize = 8;
@@ -411,7 +419,7 @@ pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
             shifted(c, i).await?;
             match c.keys(format!("r{l}")).await {
                 Err(Halt::Refused(Refusal::Fishes)) => Ok(true),
-                read => read.map(|()| c.state.hero.place != from),
+                read => read.map(|()| c.state.hero.place != from || c.state.asks_level()),
             }
         })
     });
