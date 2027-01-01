@@ -910,7 +910,7 @@ pub async fn light(g: &mut Game) -> Result<bool, Halt> {
 /// Writes a scroll that charges its wand for the Planes and reads it, on a sheet that it dips blank for that in a fountain where it has none. A Samurai went
 /// up with ink for two of them, two empty wands and four old scrolls, and a Tourist with ink for four, three wands and five scrolls.
 ///
-/// The Wizard had cursed 12 of 17 such markers by then, ten of them unseen, and what those write empties a wand: the Samurai wrote three. One dip in seven
+/// The Wizard had cursed 12 of 18 such markers by then, nine of them unseen, and what those write empties a wand: the Samurai wrote three. One dip in seven
 /// lifts a curse (`fountain.c` `dipfountain`), and water does nothing to a marker. So each copy goes the whole way, and only one whose wand took the charge is
 /// played. Says whether it did something.
 pub async fn ink_change(g: &mut Game) -> Result<bool, Halt> {
