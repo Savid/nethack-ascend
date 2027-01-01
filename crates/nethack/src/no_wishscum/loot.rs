@@ -1403,6 +1403,18 @@ impl State {
 }
 
 impl State {
+    /// Whether that is the suit that a hero of its own body has in the pack with the Amulet and puts on again for the climb. A Valkyrie brought her banded
+    /// mail out of the Sanctum and laid it down for its weight before she had hands to wear it. One of splint or plate weighs more than it is worth there.
+    pub fn redresses(&self, i: &Item) -> bool {
+        const MOST: u32 = 250;
+        let suit =
+            |i: &Item| i.slot() == Some(Slot::Suit) && !i.on() && !i.cursed() && i.ac() > 0 && i.weight() <= MOST;
+        let better = |o: &Item| suit(o) && (o.shields_magic(), o.ac(), i.id) > (i.shields_magic(), i.ac(), o.id);
+        let bare = self.pack.armor(Slot::Suit).is_none() && !self.martial();
+        let climbs = self.ruleset.own_body && self.pack.relics().amulet;
+        climbs && bare && suit(i) && !self.pack.items.iter().any(better)
+    }
+
     /// Its suits, which no way up is worth the turns for.
     fn suits(&self) -> Vec<u32> {
         let suits = self.pack.items.iter().filter(|i| i.slot() == Some(Slot::Suit));
@@ -2162,6 +2174,7 @@ impl State {
             || plays(i)
             || i.candle()
             || self.lifts_hand(i)
+            || self.redresses(i)
         {
             return 0;
         }
@@ -2313,6 +2326,7 @@ impl State {
         let idle = |i: &&Item| {
             let free = !i.on() && !i.worn.has(Worn::WIELDED) && !i.cursed() && !i.name.contains("unpaid");
             let mine = own == Some(i.id) || self.shoots(i.kind) || i.smoky() || i.artifact.is_some() || kept(self, i);
+            let mine = mine || self.redresses(i);
             let spare = match i.kind.class() {
                 _ if i.kind.digs() => digs > 1,
                 _ if self.tool(i) => false,

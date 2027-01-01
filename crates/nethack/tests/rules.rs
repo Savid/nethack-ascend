@@ -5265,6 +5265,28 @@ fn a_hero_of_its_own_body_lays_its_suit_by_for_the_amulet() {
     assert!(!lays(&NO_WISHSCUM_OWN, cursed, sound, false) && !lays(&NO_WISHSCUM_OWN, sound, cursed, false));
 }
 
+/// That suit stays in the pack till it has hands to put it on again.
+#[test]
+fn a_hero_of_its_own_body_carries_its_suit_out_of_the_sanctum() {
+    let carries = |ruleset, suit: Kind, amulet: bool| {
+        let mut s = changer(ruleset);
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        let suit = Item {
+            id: 9,
+            ..item(suit, 1, Bless::Uncursed)
+        };
+        s.pack.items.push(suit.clone());
+        s.redresses(&suit)
+    };
+    let (banded, plate) = (Kind::named("banded mail"), Kind::named("plate mail"));
+    let (banded, plate) = (banded.expect("a kind"), plate.expect("a kind"));
+    assert!(carries(&NO_WISHSCUM_OWN, banded, true) && carries(&NO_WISHSCUM_OWN, Kind::GRAY_DRAGON_SCALE_MAIL, true));
+    assert!(!carries(&NO_WISHSCUM_OWN, plate, true), "450 on the way up");
+    assert!(!carries(&NO_WISHSCUM_OWN, banded, false) && !carries(&NO_WISHSCUM, banded, true));
+}
+
 /// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
 #[test]
 fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {
