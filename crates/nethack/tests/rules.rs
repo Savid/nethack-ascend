@@ -3801,6 +3801,10 @@ fn a_hero_with_ink_and_no_change_of_body_left_writes_one_above_medusas_sea() {
     let with = |change: &dyn Fn(&mut State)| writes(&NO_WISHSCUM, 20, change);
     assert!(with(&|_| {}));
     assert!(with(&|s| s.pack.items[2].spe = 1), "its last one");
+    assert!(
+        with(&|s| s.pack.items[1].bless = Bless::Cursed),
+        "a fountain may lift that"
+    );
     assert!(!with(&|s| s.pack.items[2].spe = 2));
     assert!(!with(&|s| s.pack.items.push(item(
         Kind::SCR_CHARGING,

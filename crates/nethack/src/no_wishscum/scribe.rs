@@ -832,7 +832,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
 
 impl State {
     /// Whether the last water on its way up lies behind it: the moat of the Castle and Medusa's sea.
-    fn past_sea(&self) -> bool {
+    pub fn past_sea(&self) -> bool {
         /// Medusa lives no higher (`dungeon.lua`).
         const HIGHEST: u8 = 21;
         let medusa = self.dungeon.special("medusa").map_or(HIGHEST, |p| p.level);
@@ -844,7 +844,7 @@ impl State {
     pub fn inks_change(&self) -> bool {
         let up = self.ruleset.finds_gear && self.pack.relics().amulet && self.past_sea();
         let poor = self.pack.charges(Kind::WAN_POLYMORPH) <= 1 && self.fills() == 0;
-        up && poor && self.takes_charge(Kind::WAN_POLYMORPH, 1).is_some() && self.inks(Kind::SCR_CHARGING)
+        up && poor && self.takes_charge(Kind::WAN_POLYMORPH, 1).is_some() && self.inked(Kind::SCR_CHARGING)
     }
 
     /// Whether its last charge goes into a scroll that it has other use for, as it holds no old one: a scroll that charges is four to eight changes of body
@@ -902,46 +902,138 @@ pub async fn light(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     match s.lights().filter(|_| !g.copy && s.brews()) {
         Some(kind) if s.blanks() > 0 => ink::write(g, kind).await,
-        Some(_) => rinse(g, false).await,
+        Some(_) => rinse(g).await,
         None => Ok(false),
     }
 }
 
-/// Writes a scroll that charges its wand for the Planes, on a sheet that it dips blank for it where it has none. A Samurai went up with ink for two of
-/// them, two empty wands and four old scrolls, and a Tourist with ink for four, three wands and five scrolls: paper was dipped for [`light`] alone. Says
-/// whether it did something.
+/// Writes a scroll that charges its wand for the Planes and reads it, on a sheet that it dips blank for that in a fountain where it has none. A Samurai went
+/// up with ink for two of them, two empty wands and four old scrolls, and a Tourist with ink for four, three wands and five scrolls.
+///
+/// The Wizard had cursed 12 of 17 such markers by then, ten of them unseen, and what those write empties a wand: the Samurai wrote three. One dip in seven
+/// lifts a curse (`fountain.c` `dipfountain`), and water does nothing to a marker. So each copy goes the whole way, and only one whose wand took the charge is
+/// played. Says whether it did something.
 pub async fn ink_change(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 2;
+    /// The squares that it goes aside for a fountain.
+    const FAR: u32 = 25;
     let s = &g.state;
-    if g.copy || !s.inks_change() || !s.brews() {
+    if g.copy || !s.inks_change() || !s.brews() || s.found.uninked == Some(s.hero.place) {
         return Ok(false);
     }
-    // What is written on cursed paper empties a wand.
-    if s.pack.sum(|i| i.blank() && !i.cursed()) > 0 {
-        return ink::write(g, Kind::SCR_CHARGING).await;
+    let font = s.font(FAR);
+    let clean = s.pack.sum(|i| i.blank() && !i.cursed()) > 0;
+    let paper = |i: &&Item| {
+        let used = i.blank() || i.charges() || [TRAPS, DAZE].contains(&i.kind);
+        i.kind.class() == Class::Scroll && !used && !i.cursed() && !i.name.contains("unpaid")
+    };
+    let mut papers: Vec<&Item> = s.pack.items.iter().filter(paper).collect();
+    papers.sort_by_key(|i| !i.old());
+    let papers: Vec<char> = papers.iter().filter_map(|i| i.letter).collect();
+    let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER);
+    let sound = pen.is_some_and(|i| !i.cursed());
+    let (Some(pen), Some(wand)) = (pen.and_then(|i| i.letter), s.takes_charge(Kind::WAN_POLYMORPH, 1)) else {
+        return Ok(false);
+    };
+    if !clean && papers.is_empty() || font.is_none() && !(clean && sound) {
+        return Ok(false);
     }
-    rinse(g, true).await
+    let (place, form) = (s.hero.place, s.hero.form);
+    let mut judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let came = matches!(t.out, Ok(true)) && !t.died() && s.view.prompt.is_none() && s.hero.place == place;
+        match shape::fills_by(s) {
+            Some(full) if came && s.pack.relics().amulet && s.hero.form == form => {
+                Verdict::Worth(i64::from(s.hero.hp) + if full { 1000 } else { 0 })
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let papers = papers.clone();
+        let set = g.copies_from(n, COPIES, "a charge by ink", move |i, c| {
+            let papers = papers.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let nth = i / 4;
+                if let Some(at) = font {
+                    walk(c, at, "a fountain").await?;
+                    let sheet = papers.get(nth % papers.len().max(1)).filter(|_| !clean || nth % 2 == 1);
+                    if let Some(sheet) = sheet {
+                        dip(c, *sheet).await?;
+                    }
+                    for _ in 0..i % 4 {
+                        dip(c, pen).await?;
+                        if c.state.view.messages.iter().any(|m| m.contains(" glows for a moment")) {
+                            break;
+                        }
+                    }
+                    c.state.pack.learn(|i| {
+                        if i.kind == Kind::MAGIC_MARKER {
+                            i.bless = Bless::Uncursed;
+                        }
+                    });
+                }
+                let Some(scroll) = ink::scribe(c, Kind::SCR_CHARGING, nth).await? else {
+                    return Ok(false);
+                };
+                shape::read(c, scroll, wand).await?;
+                Ok(true)
+            })
+        });
+        best = set.best(&mut judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let wrote = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        shape::filled(g, wand);
+        // What it wrote was no cursed one.
+        g.state.pack.learn(|i| {
+            if i.kind == Kind::MAGIC_MARKER {
+                i.bless = Bless::Uncursed;
+            }
+        });
+    } else {
+        g.state.found.uninked = Some(place);
+    }
+    tracing::info!(wrote, ?font, clean, sheets = papers.len(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a charge by ink");
+    Ok(wrote)
+}
+
+/// A copy's dip of one thing into the fountain that it stands at, where that has not dried up.
+async fn dip(c: &mut Game, what: char) -> Result<(), Halt> {
+    c.keys(r"#dip\r").await?;
+    c.answer("want to dip?", what).await?;
+    c.answer(" into the fountain", "y").await?;
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(())
 }
 
 /// Dips a scroll that it can do without into a fountain by the way, which leaves it blank whatever its Luck (`fountain.c` `dipfountain`). Copies
-/// go there and dip first, as something may come out of the water. For a scroll that charges the sheet has to be `sound`, and it goes farther. Says
-/// whether it has paper of it.
-async fn rinse(g: &mut Game, sound: bool) -> Result<bool, Halt> {
+/// go there and dip first, as something may come out of the water. Says whether it has paper of it.
+async fn rinse(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
-    /// The squares that it goes aside for a fountain, and for one that gives it a change of body.
+    /// The squares that it goes aside for one.
     const ASIDE: u32 = 4;
-    const FAR: u32 = 25;
     let s = &g.state;
     let spare = |i: &&Item| {
         let used = i.blank() || i.charges() || [TRAPS, DAZE].contains(&i.kind);
-        i.kind.class() == Class::Scroll && !used && !(sound && i.cursed()) && !i.name.contains("unpaid")
+        i.kind.class() == Class::Scroll && !used && !i.name.contains("unpaid")
     };
     // On cursed paper it writes one that wants no confused reader.
     let scroll = s.pack.items.iter().filter(spare).max_by_key(|i| (i.cursed(), i.old()));
-    let font = s.font(if sound { FAR } else { ASIDE });
-    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(font) else {
+    let Some((scroll, at)) = scroll.and_then(|i| i.letter).zip(s.font(ASIDE)) else {
         return Ok(false);
     };
-    let (place, form, had) = (s.hero.place, s.hero.form, s.blanks());
+    let (place, form) = (s.hero.place, s.hero.form);
     let set = g.copies(COPIES, "a fountain", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -956,7 +1048,7 @@ async fn rinse(g: &mut Game, sound: bool) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let s = &t.state;
         let came = t.out.is_ok() && !t.died() && s.view.prompt.is_none() && s.hero.place == place;
-        if came && s.blanks() > had && s.pack.relics().amulet && s.hero.form == form {
+        if came && s.blanks() > 0 && s.pack.relics().amulet && s.hero.form == form {
             Verdict::Worth(s.hero.hp.into())
         } else {
             Verdict::Never
@@ -965,7 +1057,7 @@ async fn rinse(g: &mut Game, sound: bool) -> Result<bool, Halt> {
     if let Some(best) = set.best(judge).await {
         g.replay(best.log).await?;
     }
-    let washed = g.state.blanks() > had;
+    let washed = g.state.blanks() > 0;
     if !washed {
         g.state.found.waters.push((place, at));
     }
