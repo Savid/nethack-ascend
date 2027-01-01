@@ -6853,39 +6853,42 @@ fn no_last_charge_is_wrested_into_a_floor_that_may_be_the_towers() {
     }
 }
 
+/// With the Amulet at the far end of the Valley, in a body, with the two rings that change it or without them.
+fn in_the_valley(energy: u32, form: Form, rings: bool) -> State {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let land: Vec<_> = (3..=68u8)
+        .map(|x| format!("[{},{FLOOR}]", Square::new(x, 10).cell()))
+        .collect();
+    let seen = format!(
+        r#""whole":1,"hero":{{"x":4,"y":10,"dn":1,"dl":1,"dep":26}},"land":[{}],"ways":[{{"i":{},"up":1}}]"#,
+        land.join(","),
+        Square::new(68, 10).cell()
+    );
+    let row = view(5, &seen);
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![row],
+    });
+    s.view.text = format!("St:18 Dx:9 Co:11 Pw:{energy}(95)");
+    s.hero.form = Some(form);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+    s.pack
+        .items
+        .extend(both.iter().filter(|_| rings).map(|k| item(*k, 1, Bless::Uncursed)));
+    assert!(s.at_special("valley"));
+    s
+}
+
 /// What covets a relic teleports where a level bars that to others (`teleport.c` `noteleport_level`), and an arch-lich covets the Book. Only a lord of
 /// demons on the level keeps it from that.
 #[test]
 fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich() {
-    let stands = |energy: u32, form: Form, rings: bool| {
-        let mut s = State {
-            ruleset: &NO_WISHSCUM,
-            ..State::default()
-        };
-        let land: Vec<_> = (3..=68u8)
-            .map(|x| format!("[{},{FLOOR}]", Square::new(x, 10).cell()))
-            .collect();
-        let seen = format!(
-            r#""whole":1,"hero":{{"x":4,"y":10,"dn":1,"dl":1,"dep":26}},"land":[{}],"ways":[{{"i":{},"up":1}}]"#,
-            land.join(","),
-            Square::new(68, 10).cell()
-        );
-        let row = view(5, &seen);
-        s.read(Answer {
-            outcome: Outcome::Done,
-            view: View::default(),
-            rows: vec![row],
-        });
-        s.view.text = format!("St:18 Dx:9 Co:11 Pw:{energy}(95)");
-        s.hero.form = Some(form);
-        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
-        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
-        s.pack
-            .items
-            .extend(both.iter().filter(|_| rings).map(|k| item(*k, 1, Bless::Uncursed)));
-        assert!(s.at_special("valley"));
-        s
-    };
+    let stands = in_the_valley;
     let vaults = |s: &State| jump::vaults(s);
     let mut s = stands(60, Form::Lich, false);
     assert!(!vaults(&s), "nobody knows of the power");
@@ -6919,4 +6922,50 @@ fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich
     s.hero.at = Square::new(4, 10);
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
     assert!(!vaults(&s), "on the way down");
+}
+
+/// A Wizard came up out of his tower by three scrolls of teleportation as an arch-lich, and others with charges in the wand walked there for minutes.
+#[test]
+fn an_arch_lich_teleports_up_by_what_it_can_spare_where_it_has_no_power_of_its_own() {
+    let with = |form: Form, rings: bool, scrolls: u32, charges: i16| {
+        let mut s = in_the_valley(60, form, rings);
+        s.found.power = Some(false);
+        let scroll = Item {
+            letter: Some('s'),
+            ..item(Kind::SCR_TELEPORTATION, scrolls, Bless::Uncursed)
+        };
+        let wand = Item {
+            letter: Some('w'),
+            spe: charges,
+            ..item(Kind::WAN_TELEPORTATION, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend([scroll, wand].into_iter().filter(|i| i.count > 0));
+        s
+    };
+    for (form, rings, scrolls, charges, goes, why) in [
+        (Form::Lich, false, 2, 0, true, "one of two scrolls"),
+        (Form::Lich, false, 0, 2, true, "one of two charges"),
+        (Form::Lich, false, 1, 1, true, "one of the two"),
+        (Form::Lich, false, 1, 0, false, "the last is for the Astral Plane"),
+        (Form::Lich, false, 0, 1, false, "the last charge too"),
+        (
+            Form::Xorn,
+            true,
+            0,
+            2,
+            true,
+            "the ring of polymorph changes it for nothing",
+        ),
+        (Form::Xorn, false, 0, 2, false, "no charge of polymorph goes for that"),
+    ] {
+        assert_eq!(jump::vaults(&with(form, rings, scrolls, charges)), goes, "{why}");
+    }
+    let mut s = with(Form::Lich, false, 3, 0);
+    for i in &mut s.pack.items {
+        i.bless = Bless::Cursed;
+    }
+    assert!(!jump::vaults(&s), "cursed ones leave the level, or nothing happens");
+    let mut s = with(Form::Lich, false, 3, 0);
+    s.hero.conditions = Conditions::BLIND;
+    assert!(!jump::vaults(&s), "it reads nothing");
 }

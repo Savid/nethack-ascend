@@ -550,28 +550,36 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
 pub(super) const WHERE: &str = "Where do you want to be teleported";
 const AIM: &str = "In what direction";
 
+/// The keys that zap its wand of teleportation at itself, and those that read a scroll of it that is not cursed.
+fn things(s: &State) -> [Option<String>; 2] {
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
+    let (wand, scroll) = (wand.and_then(|i| i.letter), scroll.and_then(|i| i.letter));
+    [wand.map(|l| format!("z{l}.")), scroll.map(|l| format!("r{l}"))]
+}
+
+/// How many teleports it has in scrolls and in charges.
+fn stock(s: &State) -> u32 {
+    s.pack.sum(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed()) + s.pack.charges(Kind::WAN_TELEPORTATION)
+}
+
 /// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed, unless
-/// that is the last thing for the Astral Plane.
+/// that is the last thing for the Astral Plane. On its way up the scrolls go before the wand, which no curse takes, and one teleport of them all stays:
+/// each of twelve heroes that came to the Astral Plane with something to teleport by won there.
 fn slips(s: &State) -> Vec<String> {
     let power = s.wills() && s.found.power != Some(false);
     let power = power.then(|| r"#teleport\r".to_owned());
-    // The wand and the scrolls are for the Planes, and for levels that let everybody teleport.
+    let [wand, scroll] = things(s);
+    let reads = !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0));
     if bars(s) {
-        return power.into_iter().collect();
+        let spare = scroll.filter(|_| reads).or(wand).filter(|_| stock(s) > 1);
+        return power.into_iter().chain(spare).collect();
     }
-    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
-    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
-    let scroll =
-        scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
-    power
-        .into_iter()
-        .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
-        .chain(scroll.and_then(|i| i.letter).map(|l| format!("r{l}")))
-        .collect()
+    let scroll = scroll.filter(|_| !s.saves_blink() && reads);
+    power.into_iter().chain(wand).chain(scroll).collect()
 }
 
-/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, in the Sanctum, and for one with a power of its
-/// own on the way up.
+/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, in the Sanctum, and on the way up.
 fn covets(s: &State) -> bool {
     let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) && !climb::hunted(s);
     s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && (bottom || s.at_special("astral") || rises(s))
@@ -587,11 +595,11 @@ pub fn bars(s: &State) -> bool {
     s.ruleset.finds_gear && s.pack.relics().amulet && here()
 }
 
-/// Whether it may teleport there as an arch-lich, by a power of its own. That bar is for who covets no relic (`teleport.c` `noteleport_level`: "natural
+/// Whether it may teleport there as an arch-lich. That bar is for who covets no relic (`teleport.c` `noteleport_level`: "natural
 /// no-teleport level; covetous monsters can bypass these"), and an arch-lich covets the Book (`monsters.h` `M3_WANTSBOOK`). What stops it all the same is
 /// a lord of demons anywhere on the level: once it was refused it asks there no more.
 fn rises(s: &State) -> bool {
-    bars(s) && s.found.power == Some(true) && s.found.refused != Some(s.hero.place) && !climb::hunted(s)
+    bars(s) && s.found.refused != Some(s.hero.place) && !climb::hunted(s)
 }
 
 /// The steps from the stairs up that it walks.
@@ -615,18 +623,26 @@ fn nears(s: &State, to: Square) -> bool {
     }
 }
 
-/// Whether it teleports up there next, and is or becomes an arch-lich for it: it has the power and the energy, a way to go, and no set of copies came to
-/// nothing there a moment ago. Another body is worth the last charge of its wand more than that.
+/// Whether it teleports up there next, and is or becomes an arch-lich for it: it has the power and the energy, or what it can spare, a way to go, and no
+/// set of copies came to nothing there a moment ago. Another body is worth the last charge of its wand more than that, and for a teleport that costs
+/// something too it changes by the ring alone.
 pub fn vaults(s: &State) -> bool {
     let vain = (s.found.grounded).is_some_and(|(p, t)| p == s.hero.place && s.hero.turn < t);
     let far = aims(s).is_some_and(|to| !nears(s, to));
-    let body = s.hero.form == Some(Form::Lich) || s.chooses() && (s.morphs() || s.remakes() > 1) && !climb::entombed(s);
-    rises(s) && s.wills() && far && !vain && body
+    let power = s.found.power == Some(true) && s.wills();
+    let changes = s.chooses() && (s.morphs() || power && s.remakes() > 1) && !climb::entombed(s);
+    let body = s.hero.form == Some(Form::Lich) || changes;
+    rises(s) && (power || slips(s).iter().any(|k| !k.starts_with('#'))) && far && !vain && body
 }
 
 /// Has a copy ask for a teleport, where nobody knows whether the hero has the power: who has none is told so and loses no turn (`teleport.c` `dotele`).
-/// The power is for good, so it asks once. A tengu has it by its body, which tells nothing of the hero.
+/// The power is for good, so it asks once. A tengu has it by its body, which tells nothing of the hero. And it has the charges of its wands counted,
+/// each once.
 pub async fn learns(g: &mut Game) -> Result<(), Halt> {
+    const WANDS: usize = 4;
+    for _ in 0..if !g.copy && bars(&g.state) { WANDS } else { 0 } {
+        shape::sound(g).await?;
+    }
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     if g.copy || !shown || !bars(s) || s.found.power.is_some() || s.hero.form == Some(Form::Tengu) {
@@ -682,7 +698,9 @@ pub fn blinking(s: &State, request: &str) -> bool {
     let aims = |p: &str| p.contains(AIM) && s.pack.holds(Kind::WAN_TELEPORTATION);
     let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE) || aims(p));
     let lich = covets(s);
-    lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
+    // On the way up copies that walk use the last of them too.
+    let spends = || bars(s) && things(s).iter().flatten().any(|k| request.contains(k));
+    lich && (asked || spends() || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
 }
 
 /// Whether it stands as an arch-lich where the level bars teleports to others (`noteleport` in the levels' own files). One that teleports now and
@@ -823,10 +841,18 @@ pub async fn land(
     const COPIES: usize = 128;
     /// How often a copy tries, as long as what it teleports by lasts.
     const TRIES: usize = 4;
+    /// The HP that a scroll or a charge is worth on the way up.
+    const PRICE: i64 = 25;
     let s = &g.state;
     let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
     let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
     let own = bars(s);
+    let had = (
+        s.pack.count(Kind::SCR_TELEPORTATION),
+        s.pack.charges(Kind::WAN_TELEPORTATION),
+    );
+    let price = if own { PRICE } else { 0 };
+    let stocked = stock(s);
     // Copies that all stood where they were had no such power, nor a wand or a scroll.
     if g.copy || vain || !own && s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
         return Ok(false);
@@ -873,7 +899,8 @@ pub async fn land(
             };
             *ends.entry(end).or_insert(0u32) += 1;
             if there && !t.died() && s.pack.relics().amulet == amulet {
-                Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64)
+                let spent = price * i64::from(stocked.saturating_sub(stock(s)));
+                Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64 - spent)
             } else {
                 Verdict::Never
             }
@@ -895,7 +922,11 @@ pub async fn land(
     } else {
         g.state.found.grounded = Some((place, turn + 40));
     }
-    tracing::info!(went, refused, blinks = g.state.found.blinks, vaulted = g.state.found.vaulted, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
+    let left = (
+        g.state.pack.count(Kind::SCR_TELEPORTATION),
+        g.state.pack.charges(Kind::WAN_TELEPORTATION),
+    );
+    tracing::info!(went, refused, ?had, ?left, blinks = g.state.found.blinks, vaulted = g.state.found.vaulted, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
     Ok(went)
 }
 

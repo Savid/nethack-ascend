@@ -3105,7 +3105,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const COPIES: usize = 64;
     /// One scroll in forty that is not blessed fills such a wand.
     const SETS: usize = 4;
-    /// What a wand of polymorph or of digging holds then.
+    /// What a wand of polymorph, of digging or of teleportation holds then.
     const FULL: i16 = 8;
     // Read in confusion it charges the hero instead. A Knight fresh from a leap took his ten for cursed ones that way, and went through the
     // Quest with one body left.
@@ -3206,7 +3206,12 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         *g.state.found.refills.entry(id).or_default() += 1;
     }
     g.state.pack.learn(|i| {
-        if i.letter == Some(wand) && matches!(i.kind, Kind::WAN_POLYMORPH | Kind::WAN_DIGGING) {
+        if i.letter == Some(wand)
+            && matches!(
+                i.kind,
+                Kind::WAN_POLYMORPH | Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION
+            )
+        {
             i.spe = if full { FULL } else { 1 };
         }
     });
@@ -3230,9 +3235,10 @@ pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Has copies count the charges of its wand of polymorph, after each time that it was filled and at its last one: they name no direction for a zap, which
-/// spends the charge on nothing, till nothing happens (`zap.c` `dozap`). Nobody tells it that number otherwise. A Valkyrie, a Knight and a
-/// Monk each stood beside the high priest with one charge by their count, and none was in the wand.
+/// Has copies count the charges of its wand of polymorph, and with the Amulet those of its wands of teleportation, after each time that one was filled
+/// and at its last one: they name no direction for a zap, which spends the charge on nothing, till nothing happens (`zap.c` `dozap`). Nobody tells it
+/// that number otherwise. A Valkyrie, a Knight and a Monk each stood beside the high priest with one charge by their count, and none was in the wand.
+/// And a Priest with ten charges that teleport stood in the Valley for a minute, as his count said none.
 pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     const COPIES: usize = 4;
     const MOST: i16 = 12;
@@ -3245,8 +3251,17 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     let counted = &s.found.counted;
     // Once more at its last one: what a line did after its save is not in the count.
     let fill = |i: &Item| (i.id, s.refilled(i), i.spe == 1);
-    let known = |i: &Item| counted.contains(&fill(i)) || i.spe == 0 && !counted.is_empty();
+    let hop = |id: u32| {
+        s.pack
+            .items
+            .iter()
+            .any(|i| i.id == id && i.kind == Kind::WAN_TELEPORTATION)
+    };
+    let some = counted.iter().any(|(id, ..)| !hop(*id));
+    let known = |i: &Item| counted.contains(&fill(i)) || i.spe == 0 && some;
+    let hops = |i: &&Item| i.kind == Kind::WAN_TELEPORTATION && !counted.contains(&fill(i));
     let next = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH && !known(i));
+    let next = next.or_else(|| s.pack.items.iter().find(hops).filter(|_| s.pack.relics().amulet));
     let Some(wand) = next.filter(|i| sees && (i.spe == 1 || s.invoked() || !s.pressed(2))) else {
         return Ok(());
     };
@@ -3285,7 +3300,7 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
             i.spe = n;
         }
     });
-    tracing::info!(held, ?told, "the charges of its wand");
+    tracing::info!(wand = %l, held, ?told, "the charges of its wand");
     Ok(())
 }
 
