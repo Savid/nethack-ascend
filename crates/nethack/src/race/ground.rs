@@ -18,7 +18,7 @@ use crate::kit::{Goal, Phase};
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{Course, WANDLESS};
+use crate::race::watch::{Course, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
@@ -297,7 +297,9 @@ impl<'a> Record<'a> {
                 }
                 if let Some(end) = &g.end {
                     let row = again.entry(point).or_default();
-                    *row = if comes_again(end) { *row + 1 } else { 0 };
+                    // Who stands beside it with a cockatrice's body in hand stands there in each life: twelve of a Priest's ended so within some seconds.
+                    let stone = brief && matches!(end, End::Restore(why) if why == STONED);
+                    *row = if stone || comes_again(end) { *row + 1 } else { 0 };
                 }
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);

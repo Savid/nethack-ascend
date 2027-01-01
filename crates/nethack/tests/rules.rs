@@ -3007,7 +3007,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
     };
     const FAR: [Goal; 4] = [Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle];
     let race = race(&NO_WISHSCUM);
-    let begins = |end: End, wishes| {
+    let after = |end: End, wishes, secs| {
         let (before, there) = (stood(&[], 8000, 0), stood(&FAR, 9000, wishes));
         let mut run = Archive {
             now: Duration::from_secs(600),
@@ -3025,7 +3025,7 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
                 after: None,
             };
             line.born = run.now;
-            run.now += Duration::from_secs(30);
+            run.now += Duration::from_secs(secs);
             line.ended = Some(run.now);
             line.end = Some(end.clone());
             run.games.insert(GameId(n), line);
@@ -3036,12 +3036,17 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
         }
         from
     };
+    let begins = |end: End, wishes| after(end, wishes, 30);
     let shut = || End::Restore("shut in for good".to_owned());
     let back = begins(shut(), 0);
     assert_eq!(back[3..], [1, 1], "{back:?}");
     assert!(!back[..3].contains(&1), "{back:?}");
     assert!(!begins(shut(), 1).contains(&1));
     assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
+    // Stone comes again where it comes at once.
+    let stone = || End::Restore("turning to stone with no cure at hand".to_owned());
+    assert!(after(stone(), 0, 2).contains(&1));
+    assert!(!after(stone(), 0, 30).contains(&1));
 }
 
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and

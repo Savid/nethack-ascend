@@ -400,6 +400,8 @@ impl Course {
 
 /// How a life ends for which nothing is left of the Castle's wand.
 pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
+/// How one ends that turns to stone.
+pub const STONED: &str = "turning to stone with no cure at hand";
 
 impl State {
     /// Whether it is stunned on a plane before the Astral one.
@@ -1042,7 +1044,7 @@ impl State {
             return Some("its Quest's leader lets it no further".to_owned());
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
-            "turning to stone with no cure at hand"
+            STONED
         } else if h.is(Conditions::SLIMED)
             && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
             && self.to_fire().is_none()
