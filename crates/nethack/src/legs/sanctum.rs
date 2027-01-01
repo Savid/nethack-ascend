@@ -689,6 +689,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const BLINKS: usize = 6;
     /// The zaps of an empty wand.
     const WRINGS: usize = 24;
+    /// A set takes some three seconds. Copies of a Ranger looked for the stairs without an end, and each set of his waited its 45 s for them: 474 s
+    /// for one way down, and then he had the Amulet by himself within five.
+    const LONG: Duration = Duration::from_secs(8);
     let s = &g.state;
     let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
     // The level that it has been on is made no more.
@@ -733,11 +736,12 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light)
     };
     let mut best = None;
-    let (began, mut sets) = (g.clock.now(), 0);
+    let (began, mut sets, mut slow) = (g.clock.now(), 0, 0);
     // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
     let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
     for n in 0..if jumps { 2 * SETS } else { SETS } {
         sets += 1;
+        let since = g.clock.now();
         let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
@@ -783,7 +787,11 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 Ok(None)
             })
         });
-        if set.better(&mut best, &mut judge).await || best.is_some() {
+        if set.within(LONG).better(&mut best, &mut judge).await || best.is_some() {
+            break;
+        }
+        slow += usize::from(g.clock.now().saturating_sub(since) >= LONG);
+        if slow > 1 {
             break;
         }
     }
