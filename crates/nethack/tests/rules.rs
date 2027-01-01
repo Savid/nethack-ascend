@@ -3088,6 +3088,38 @@ fn a_climb_is_saved_once_it_is_calm() {
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
 }
 
+/// In a maze of Gehennom a river of lava parts it from the stairs up, which wings get over and feet do not.
+#[test]
+fn lava_parts_an_arch_lich_from_the_stairs_up() {
+    let up = Square::new(10, 9);
+    let parted = |between: u8, form: Form| {
+        let row = |x: u8| if x == 15 { between } else { 19 };
+        let land: Vec<String> = (10..21)
+            .map(|x| format!("[{},{}]", Square::new(x, 9).cell(), row(x)))
+            .collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let rest = format!(
+            r#""whole":1,"hero":{{"x":20,"y":9,"dn":1,"dl":12,"dep":40}},"land":[{}],"ways":[{{"i":{},"up":1}}]"#,
+            land.join(","),
+            up.cell()
+        );
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![view(5, &rest)],
+        });
+        s.hero.form = Some(form);
+        climb::parted(&s)
+    };
+    let (rock, lava, floor) = (0, 40, 19);
+    assert!(parted(lava, Form::Lich));
+    assert!(!parted(floor, Form::Lich), "on foot as well");
+    assert!(!parted(rock, Form::Lich), "nor do wings get there");
+}
+
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
 /// 65 of 66 lines of hers ended among the eels.
 #[test]

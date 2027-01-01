@@ -143,6 +143,11 @@ pub fn body(s: &State) -> Form {
     }
 }
 
+/// Whether the stairs up are to be come to on wings alone, as over lava.
+pub fn parted(s: &State) -> bool {
+    open(s, Some(Form::Vampire)) && !open(s, None)
+}
+
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
