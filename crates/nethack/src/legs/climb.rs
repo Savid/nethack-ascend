@@ -151,6 +151,12 @@ pub fn parted(s: &State) -> bool {
     open(s, Some(Form::Vampire)) && !open(s, None)
 }
 
+/// Whether it stands so and has no wings nor any way to some: no charge, no scroll that gives one and no ink for it, no ring that changes or lifts it.
+pub fn marooned(s: &State) -> bool {
+    let crosses = s.hero.floats() || s.burrows() || s.hero.form == Some(Form::Tengu) || aloft(s, &[]).is_some();
+    !crosses && !s.alters() && !s.fills_wands() && parted(s)
+}
+
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }

@@ -3100,7 +3100,7 @@ fn a_climb_is_saved_once_it_is_calm() {
 #[test]
 fn lava_parts_an_arch_lich_from_the_stairs_up() {
     let up = Square::new(10, 9);
-    let parted = |between: u8, form: Form| {
+    let stands = |between: u8, form: Form, held: &[Item]| {
         let row = |x: u8| if x == 15 { between } else { 19 };
         let land: Vec<String> = (10..21)
             .map(|x| format!("[{},{}]", Square::new(x, 9).cell(), row(x)))
@@ -3120,12 +3120,41 @@ fn lava_parts_an_arch_lich_from_the_stairs_up() {
             rows: vec![view(5, &rest)],
         });
         s.hero.form = Some(form);
-        climb::parted(&s)
+        s.pack.items.extend_from_slice(held);
+        s
     };
+    let parted = |between: u8, form: Form| climb::parted(&stands(between, form, &[]));
     let (rock, lava, floor) = (0, 40, 19);
     assert!(parted(lava, Form::Lich));
     assert!(!parted(floor, Form::Lich), "on foot as well");
     assert!(!parted(rock, Form::Lich), "nor do wings get there");
+    // With nothing to change or lift it the last potion is the way up.
+    let one = |kind| {
+        let mut one = item(kind, 1, Bless::Uncursed);
+        one.letter = Some('a');
+        one
+    };
+    let wand = |spe| {
+        let mut wand = one(Kind::WAN_POLYMORPH);
+        wand.spe = spe;
+        wand
+    };
+    let marooned = |held: &[Item]| climb::marooned(&stands(lava, Form::Lich, held));
+    assert!(marooned(&[]) && marooned(&[wand(0)]));
+    assert!(!marooned(&[wand(1)]), "a charge");
+    assert!(!marooned(&[wand(0), one(Kind::SCR_CHARGING)]), "a scroll for one");
+    let inks = [wand(0), one(Kind::MAGIC_MARKER), one(Kind::SCR_BLANK_PAPER)];
+    assert!(!marooned(&inks), "ink and paper for that");
+    assert!(marooned(&inks[..2]), "ink alone");
+    let rings = [one(Kind::RIN_POLYMORPH_CONTROL), one(Kind::RIN_POLYMORPH)];
+    assert!(!marooned(&rings), "both rings");
+    assert!(marooned(&rings[1..]), "the one without the other");
+    assert!(!marooned(&[one(Kind::RIN_LEVITATION)]), "a ring that lifts it");
+    assert!(!climb::marooned(&stands(floor, Form::Lich, &[])), "a way on foot");
+    assert!(
+        !climb::marooned(&stands(lava, Form::Xorn, &[])),
+        "a way through the rock"
+    );
 }
 
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
