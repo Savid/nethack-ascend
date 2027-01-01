@@ -531,3 +531,141 @@ impl Harm {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use futures::executor::block_on;
+    use futures::future::{pending, ready};
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::machine::Reply;
+    use crate::state::{Bless, Worn};
+
+    struct Still;
+
+    impl Clock for Still {
+        fn now(&self) -> Duration {
+            Duration::ZERO
+        }
+
+        fn sleep(&self, _: Duration) -> BoxFuture<'static, ()> {
+            pending().boxed()
+        }
+    }
+
+    /// A game that asks for a name for whatever is typed, unless it is `mute`, and may leave copies behind as it is typed at, if it `leads`.
+    #[derive(Clone)]
+    struct Names {
+        typed: Arc<Mutex<String>>,
+        mute: bool,
+        leads: bool,
+    }
+
+    impl Names {
+        fn copy(&self) -> Fork {
+            let typed = self.typed.lock().expect("the keys").clone();
+            let copy = Names {
+                typed: Arc::new(Mutex::new(typed)),
+                ..self.clone()
+            };
+            ready(Ok(Arc::new(copy) as Arc<dyn Machine>)).boxed()
+        }
+    }
+
+    impl Machine for Names {
+        fn run(&self, steps: Vec<Step>) -> BoxFuture<'_, Result<Vec<Reply>, Lost>> {
+            let asks = if self.mute {
+                ""
+            } else {
+                "What do you want to name this dagger?"
+            };
+            let reply = |step: &Step| {
+                let asked: Value = serde_json::from_str(&step.request).expect("a request");
+                self.typed
+                    .lock()
+                    .expect("the keys")
+                    .push_str(asked["keys"].as_str().unwrap_or_default());
+                Reply {
+                    stdout: json!({"code": 0, "text": asks, "facts": {}}).to_string().into_bytes(),
+                    ..Reply::default()
+                }
+            };
+            ready(Ok(steps.iter().map(reply).collect())).boxed()
+        }
+
+        fn fork(&self, n: usize, _: &'static str) -> Vec<Fork> {
+            (0..n).map(|_| self.copy()).collect()
+        }
+
+        fn leads(&self, _: usize, _: &'static str) -> Option<Fork> {
+            self.leads.then(|| self.copy())
+        }
+
+        fn leaves(&self, _: usize) -> Fork {
+            self.copy()
+        }
+
+        fn room(&self, _: &'static str) -> usize {
+            64
+        }
+    }
+
+    /// Whoever types the slips, each copy has typed the same keys: on those hang its dice.
+    #[test]
+    fn a_copy_left_behind_has_typed_what_it_would_have() {
+        let typed = |leads: bool, mute: bool| {
+            let machine = Names {
+                typed: Arc::default(),
+                mute,
+                leads,
+            };
+            let mut state = State::default();
+            state.pack.items.push(Item {
+                id: 1,
+                letter: Some('a'),
+                kind: Kind::LONG_SWORD,
+                count: 1,
+                bless: Bless::Uncursed,
+                spe: 0,
+                eroded: 0,
+                greased: false,
+                lit: false,
+                look: String::new(),
+                artifact: None,
+                of: None,
+                worn: Worn(0),
+                name: String::new(),
+                contents: Vec::new(),
+            });
+            let g = Game::new(Arc::new(machine), Arc::new(Still), state);
+            let often = |i: usize| (i / 4 * 7) as u16;
+            let set = g.slipping(40, "a fight", often, move |i, c| {
+                Box::pin(async move {
+                    if often(i) > 0 {
+                        crate::call::slip(c, often(i)).await?;
+                    }
+                    c.keys("Fh").await
+                })
+            });
+            let keys = |t: Tried<()>| {
+                let asked = |s: &Step| serde_json::from_str::<Value>(&s.request).expect("a request");
+                let keys = t.log.iter().map(asked);
+                let keys: String = keys.filter_map(|r| Some(r["keys"].as_str()?.to_owned())).collect();
+                (t.index, keys)
+            };
+            let mut all: Vec<_> = block_on(set.map(keys).collect());
+            all.sort();
+            all
+        };
+        for mute in [false, true] {
+            let own = typed(false, mute);
+            assert_eq!(own.len(), 40);
+            assert!(
+                own.iter()
+                    .all(|(i, keys)| mute || keys.matches("VorpalBlade").count() == i / 4 * 7)
+            );
+            assert_eq!(typed(true, mute), own);
+        }
+    }
+}
