@@ -118,8 +118,14 @@ impl State {
     /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed() && !self.sears(i));
-        self.chooses() && !self.ring_bound() && items().any(sound)
+        let goes = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || self.spins_for_good(i) && !self.sears(i));
+        self.chooses() && !self.ring_bound() && items().any(goes)
+    }
+
+    /// Whether it puts that ring on though it may never come off again. With the Amulet that is all the same: in 11 of 265 games the hero took his for
+    /// cursed, left it in the pack all the way up, and had no new body by it. A Barbarian's was not even cursed, by NetHack's own bytes.
+    fn spins_for_good(&self, ring: &Item) -> bool {
+        !ring.cursed() || self.pack.relics().amulet
     }
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
@@ -1267,8 +1273,17 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.wearing(kind) {
             continue;
         }
-        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Kind::RIN_POLYMORPH_CONTROL);
-        let Some(l) = g.state.pack.find(sound).and_then(|i| i.letter) else {
+        let s = &g.state;
+        let goes = |i: &Item| i.kind == kind && (kind == Kind::RIN_POLYMORPH_CONTROL || s.spins_for_good(i));
+        // One that is not cursed comes first.
+        let Some(l) = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| goes(i))
+            .min_by_key(|i| i.cursed())
+            .and_then(|i| i.letter)
+        else {
             return Ok(false);
         };
         g.keys(format!("P{l}")).await?;
@@ -1284,9 +1299,10 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
 pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let hands = s.hero.form.is_none_or(Form::hands);
+    // A dragon has no hands, and claws that a ring goes on (`do_wear.c` `accessory_or_armor_on`).
+    let limbs = s.hero.form.is_none_or(Form::sheds_rings);
     let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    if g.copy || !shown || !hands || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
+    if g.copy || !shown || !limbs || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
         return Ok(false);
     }
     let turn = s.hero.turn;

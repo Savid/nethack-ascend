@@ -660,12 +660,7 @@ impl State {
         let ring = |i: &Item| i.kind.class() == Class::Ring && !BOTH.contains(&i.kind);
         let bars = |i: &Item| i.on() && i.cursed() && (ring(i) || i.slot() == Some(Slot::Gloves));
         let both = BOTH.into_iter().all(|k| self.pack.wearing(k));
-        let has = |kind: Kind| {
-            self.pack
-                .items
-                .iter()
-                .any(|i| i.kind == kind && (i.on() || !i.cursed()))
-        };
+        let has = |kind: Kind| self.pack.items.iter().any(|i| i.kind == kind);
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
         climbs && !both && BOTH.into_iter().all(has) && self.pack.items.iter().any(bars)
     }
