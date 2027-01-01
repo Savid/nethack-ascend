@@ -5440,7 +5440,12 @@ fn a_line_goes_back_to_before_the_plane_of_air_after_three_lives_there() {
         s.take(view(turn, &hero));
         s.hero.turn = turn;
         (s.hero.hp, s.hero.hp_max) = (80, 80);
-        s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+        // The later save holds more bodies, for which it would be gone back to again and again.
+        let wand = Item {
+            spe: if dep == EARTH { 0 } else { 15 },
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed), wand];
         s.course = Course::begun(&s, Duration::ZERO, 0);
         s
     };
