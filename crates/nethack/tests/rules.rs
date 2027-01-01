@@ -6966,3 +6966,32 @@ fn a_blast_goes_out_from_either_side_of_the_tower_where_lava_lies_on_the_best_sq
         "past one that no way leads to"
     );
 }
+
+/// A Wizard came up from the Valley in his own body onto the end of the Castle's level that the moat parts from the stairs, and lived on there for 139 s.
+#[test]
+fn nobody_lives_on_behind_the_castles_moat_with_nothing_that_crosses_it() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+    s.reached.extend([Goal::Wand, Goal::Bell, Goal::Amulet]);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let ends = |s: &State, x| {
+        let mut s = s.clone();
+        s.hero.at = Square::new(x, 11);
+        s.past_saving().is_some()
+    };
+    assert!(ends(&s, 75) && !ends(&s, 10), "by the bridge it goes on");
+    let mut xorn = s.clone();
+    xorn.hero.form = Some(Form::Xorn);
+    assert!(!ends(&xorn, 75));
+    for crosses in [Kind::WAN_COLD, Kind::WAN_POLYMORPH, Kind::POT_LEVITATION] {
+        let mut s = s.clone();
+        s.pack.items.push(Item {
+            spe: 1,
+            ..item(crosses, 1, Bless::Uncursed)
+        });
+        assert!(!ends(&s, 75), "{crosses}");
+    }
+}

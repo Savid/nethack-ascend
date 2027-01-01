@@ -167,6 +167,12 @@ impl Castle {
         (9..=53).contains(&x) && matches!(y, 0 | 16)
     }
 
+    /// Whether a square lies at the end of the level that the bridge is not at, where whoever comes up from the Valley arrives: the moat parts it from all else.
+    fn beyond(self, q: Square) -> bool {
+        let dx = i16::from(q.x) - i16::from(self.span.x);
+        SPAN.0 + if self.turned { -dx } else { dx } > 62
+    }
+
     fn inward(self) -> Dir {
         if self.turned { Dir::H } else { Dir::L }
     }
@@ -246,6 +252,11 @@ impl State {
     /// 320 seconds: the wand's towers are as far from everywhere on it.
     pub fn behind_moat(&self) -> bool {
         self.castle().is_some_and(|c| c.cuts_off(self.hero.at)) && !self.hero.floats() && !self.burrows()
+    }
+
+    /// Whether it stands at that end of the Castle's level from which only what crosses the moat leads on.
+    pub fn beyond_moat(&self) -> bool {
+        self.castle().is_some_and(|c| c.beyond(self.hero.at))
     }
 
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.

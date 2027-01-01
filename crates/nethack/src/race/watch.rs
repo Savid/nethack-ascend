@@ -981,6 +981,12 @@ impl State {
         if self.ruleset.finds_gear && behind && h.form.is_none() && self.robbed.iter().any(ring) && !ferried {
             return Some("robbed of its way over Medusa's sea".to_owned());
         }
+        // Nor do they lead off the Castle's far side, on which it comes up from the Valley: a Wizard lived on there in his own body for 139 s, and had been a
+        // xorn that wades the moat 80 turns before. An empty wand may have one more body in it.
+        let bare = h.form.is_none() && !h.polymorphed && !self.pack.holds(Kind::WAN_POLYMORPH);
+        if self.ruleset.finds_gear && r.amulet && bare && !ferried && self.beyond_moat() {
+            return Some("no way over the Castle's moat".to_owned());
+        }
         // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
         let bitten = h.lycanthrope && !self.pack.relics().amulet;
         if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
