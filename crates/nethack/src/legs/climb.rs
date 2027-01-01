@@ -130,6 +130,9 @@ pub fn body(s: &State) -> Form {
     if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
         return Form::Xorn;
     }
+    if s.goes_as_lich() {
+        return Form::Lich;
+    }
     // The last charge is for that one: it outlasts any crowd that it can leave.
     if s.remakes() > 1 && open(s, None) {
         Form::Lich
