@@ -449,15 +449,20 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     } else {
         COPIES
     };
-    let set = g.copies(count, "a brawl", |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            match bout(c, i, TURNS).await {
-                Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
-                fought => fought.map(|()| None),
-            }
-        })
-    });
+    let set = g.slipping(
+        count,
+        "a brawl",
+        |i| slips(&from, i),
+        |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                match bout(c, i, TURNS).await {
+                    Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
+                    fought => fought.map(|()| None),
+                }
+            })
+        },
+    );
     let judge = |t: &Tried<Option<Step>>| match &t.out {
         Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
         // It is as it stood before it fell. Nobody follows it down, and nothing is known of where it comes to.
@@ -494,16 +499,23 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// How often the hand of one copy slips before its bout. The first four have the dice of the moment, but in a life that begins again: there they won the
+/// fight that the last life had won, and it went on as that.
+fn slips(s: &State, index: usize) -> u16 {
+    let life = usize::from(s.course.dice % 64);
+    let own = (index >= 4 || life > 0) && s.view.prompt.is_none();
+    if own { (index / 4 + life) as u16 } else { 0 }
+}
+
 /// One copy's bout, of so many turns.
 pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
-    // The first four have the dice of the moment, but in a life that begins again: there they won the fight that the last life had won, and it went on as that.
-    let life = usize::from(c.state.course.dice % 64);
+    let (life, often) = (usize::from(c.state.course.dice % 64), slips(&c.state, index));
     let mut draw = ((index + 64 * life) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
-    let own = (index >= 4 || life > 0) && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, (index / 4 + life) as u16).await?;
+    let own = often > 0;
+    let slips = own && crate::call::slip(c, often).await?;
     let writes = c.state.scrawl(1).is_some() || !c.state.steps().is_empty();
     let shifts = own && writes && index >= COPIES / 2;
     let parted = slips || shifts && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();

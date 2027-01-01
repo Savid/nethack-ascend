@@ -35,6 +35,10 @@ pub enum Fork {
     Games,
     /// Throwaway copies. Those that a copy asks for are no set of the game's.
     Copies(Option<Share>),
+    /// The one that a whole set is made of.
+    Leads(Share),
+    /// Of that one: a copy of the game it is a copy of, which has played what it has, and the number of that in the set.
+    Leaves(usize),
 }
 
 /// A share of a set of copies: the number of its game and its own among that one's, what it is for and how many it has, and which of them

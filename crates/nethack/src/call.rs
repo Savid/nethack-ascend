@@ -522,20 +522,17 @@ pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
         return Ok(false);
     };
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
+    // A blank takes the name off again, so that the next game's question is short.
+    let bare = typed(format!(r"{open} \r\e\e"));
+    // Another copy of its set did it before it was made of that one.
+    if g.slipped > 0 && std::mem::take(&mut g.slipped) == times {
+        return g.replay(vec![bare]).await;
+    }
     // The slips to a send, of which the reader takes 256 keys at the most. Three of a slip's are written with two characters.
     let send = u16::try_from(256 / (open.len() + named.len() - 3))
         .unwrap_or(1)
         .clamp(1, 10);
-    g.replay(vec![typed(open.clone())]).await?;
-    // In the whole reply: a question that fills the terminal's line is told of as a message, and not as the prompt.
-    let view = &g.state.view;
-    let said = [
-        view.text.replace('\n', ""),
-        view.messages.concat(),
-        view.prompt.clone().unwrap_or_default(),
-    ];
-    let asked = said.iter().any(|s| s.contains("want to name this"));
-    if !asked {
+    if !asks_name(g, &open).await? {
         g.replay(vec![typed(r"\e\e".to_owned())]).await?;
         return Ok(false);
     }
@@ -545,9 +542,38 @@ pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
         let n = (times - at).min(send);
         sends.push(typed(format!("{open}{named}").repeat(n.into())));
     }
-    // A blank takes the name off again, so that the next game's question is short.
-    sends.push(typed(format!(r"{open} \r\e\e")));
+    sends.push(bare);
     g.replay(sends).await
+}
+
+/// Whether the game asks for a name for a thing. In the whole reply: a question that fills the terminal's line is told of as a message, and not as
+/// the prompt.
+async fn asks_name(g: &mut Game, open: &str) -> Result<bool, Halt> {
+    g.replay(vec![typed(open.to_owned())]).await?;
+    let view = &g.state.view;
+    let said = [
+        view.text.replace('\n', ""),
+        view.messages.concat(),
+        view.prompt.clone().unwrap_or_default(),
+    ];
+    Ok(said.iter().any(|s| s.contains("want to name this")))
+}
+
+/// Has the hand slip once more that has slipped so `often`, with the same keys as [`slip`] and the name still on. Says whether it did.
+pub(crate) async fn slip_on(g: &mut Game, often: u16) -> Result<bool, Halt> {
+    let Some((letter, name)) = g.state.slips_on() else {
+        return Ok(false);
+    };
+    let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
+    let keys = if often > 0 {
+        open + &named
+    } else if asks_name(g, &open).await? {
+        named
+    } else {
+        return Ok(false);
+    };
+    g.rested();
+    g.replay(vec![typed(keys)]).await
 }
 
 impl State {

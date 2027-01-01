@@ -51,6 +51,8 @@ pub struct Game {
     still: (Stands, u32),
     /// How many copies it has made since the call began.
     pub(crate) tries: AtomicU64,
+    /// How often its hand has slipped already for what it plays first ([`Game::slipping`]).
+    pub(crate) slipped: u16,
 }
 
 /// Why a leg cannot play on.
@@ -166,7 +168,22 @@ impl Game {
             idle: (0, 0),
             still: (Stands::default(), 0),
             tries: AtomicU64::new(0),
+            slipped: 0,
         }
+    }
+
+    /// A copy that stands as this one does and has played the same, on a machine of its own.
+    pub(crate) fn twin(&self, machine: Arc<dyn Machine>, slipped: u16) -> Game {
+        Game {
+            log: self.log.clone(),
+            slipped,
+            ..Game::new(machine, self.clock.clone(), self.state.clone())
+        }
+    }
+
+    /// Forgets how often it was asked for what changes nothing.
+    pub(crate) fn rested(&mut self) {
+        (self.idle, self.still) = ((0, 0), (Stands::default(), 0));
     }
 
     /// Sends one request, unless the rules refuse it, and takes in what it answers.

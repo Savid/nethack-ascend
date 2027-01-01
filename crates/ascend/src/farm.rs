@@ -30,6 +30,8 @@ struct Vm {
     rank: Rank,
     /// Which copy it is, for who watches.
     who: Option<Who>,
+    /// The set that it leaves the copies of behind.
+    leads: Option<u64>,
     /// How many copies were made of it since it moved.
     forked: u32,
     /// Copies of the game as it stands that nobody plays any more. The game may yet be asked for what one of them played.
@@ -228,6 +230,7 @@ impl Farm {
             past: Arc::new(Mutex::new(past)),
             rank,
             who,
+            leads: None,
             forked: 0,
             spare: Vec::new(),
         };
@@ -413,12 +416,12 @@ impl Vms for Farm {
 
     async fn fork(&self, vm: &str, count: usize, what: Fork) -> Result<Vec<Id>, VmError> {
         let slot = self.slot(vm)?;
-        let (source, rank, before) = {
+        let (source, rank, before, leads) = {
             let mut vms = held(&self.0.vms);
             let vm = vms.get_mut(vm).ok_or_else(|| gone(vm))?;
             let before = vm.forked;
             vm.forked += count as u32;
-            (vm.past.clone(), vm.rank.clone(), before)
+            (vm.past.clone(), vm.rank.clone(), before, vm.leads)
         };
         let games = self.work(move |farm| {
             // Whoever plays the game holds it: as long as this does, nothing more is asked of it.
@@ -427,11 +430,17 @@ impl Vms for Farm {
             if matches!(what, Fork::Games) {
                 games.iter_mut().for_each(Session::tell_all);
             }
-            Ok((games, held(&source).asked))
+            let past = held(&source);
+            let played = match what {
+                Fork::Leaves(_) => past.played.clone(),
+                _ => Vec::new(),
+            };
+            Ok((games, past.asked, past.of.clone(), played))
         });
-        let (games, asked) = games.await?;
+        let (games, asked, its, played) = games.await?;
         let first = match what {
-            Fork::Copies(Some(share)) => self.teller().map(|teller| teller.made(vm, &share)),
+            Fork::Copies(Some(share)) | Fork::Leads(share) => self.teller().map(|teller| teller.made(vm, &share)),
+            Fork::Leaves(i) => leads.map(|set| (set, i)),
             _ => None,
         };
         let add = |(i, game)| {
@@ -439,9 +448,21 @@ impl Vms for Farm {
             // A fork that plays on beside its line does so behind it.
             let (rank, of) = match what {
                 Fork::Games => (vec![rank[0] + nth], None),
-                Fork::Copies(_) => ([&rank[..], &[nth]].concat(), Some((vm.to_owned(), asked))),
+                Fork::Copies(_) | Fork::Leads(_) => ([&rank[..], &[nth]].concat(), Some((vm.to_owned(), asked))),
+                Fork::Leaves(_) => ([&rank[..], &[nth]].concat(), its.clone()),
             };
-            let past = Past { of, ..Past::default() };
+            let past = Past {
+                of,
+                played: played.clone(),
+                ..Past::default()
+            };
+            if matches!(what, Fork::Leads(_)) {
+                let id = self.add(game, past, rank, None);
+                if let Some(vm) = held(&self.0.vms).get_mut(&id) {
+                    vm.leads = first.map(|(set, _)| set);
+                }
+                return id;
+            }
             self.add(game, past, rank, first.map(|(set, from)| (set, from + i)))
         };
         Ok(games.into_iter().enumerate().map(add).collect())

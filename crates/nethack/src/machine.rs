@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt, ready};
 use serde::{Deserialize, Serialize};
 
 /// What the copies of a race's end are made for, stage by stage. From the climb on, the seat's game that is furthest on keeps its
@@ -23,6 +23,17 @@ pub trait Machine: Send + Sync {
     /// more is never made. A copy may land before the game is copied: play the game on only once each copy still wanted has
     /// answered a run and the rest are dropped.
     fn fork(&self, n: usize, why: &'static str) -> Vec<BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>>;
+
+    /// One copy of the game for a whole set of `n`, which plays what the copies of that begin with and leaves them behind one after another
+    /// ([`Machine::leaves`]). `None` where there is no such thing. It counts as a set of `n`, and is a copy of the game as it stands now.
+    fn leads(&self, _n: usize, _why: &'static str) -> Option<BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>> {
+        None
+    }
+
+    /// Of such a one, the copy `i` of its set: a copy of the game as the others are, that has played what this one has.
+    fn leaves(&self, _i: usize) -> BoxFuture<'static, Result<Arc<dyn Machine>, Lost>> {
+        ready(Err(Lost::Short)).boxed()
+    }
 
     /// How many copies a set for `why` may ask for now.
     fn room(&self, why: &'static str) -> usize;

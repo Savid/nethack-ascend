@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use futures::channel::oneshot;
+use futures::channel::{mpsc, oneshot};
 use futures::future::{AbortHandle, BoxFuture, FutureExt, abortable};
 use futures::stream::{FuturesUnordered, Stream, StreamExt};
 
@@ -23,6 +23,8 @@ use crate::state::{Item, Relics, State};
 use crate::text::Conditions;
 
 type Fork = BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>;
+/// A copy as it is to begin.
+type Begun = BoxFuture<'static, Result<Game, Lost>>;
 
 /// What a copy came to.
 pub struct Tried<T> {
@@ -54,6 +56,8 @@ pub struct Copies<T> {
     hurried: bool,
     longest: Duration,
     end: BoxFuture<'static, ()>,
+    /// What makes the copies as they are wanted ([`Game::slipping`]).
+    makes: Option<BoxFuture<'static, ()>>,
     /// Told to the game once the set is over.
     _fate: Fate,
 }
@@ -116,20 +120,110 @@ impl Game {
         T: Send + 'static,
         F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
     {
-        let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
+        let stands = Arc::new(self.state.clone());
+        let begins = |fork: Fork| -> Begun {
+            let (stands, clock) = (stands.clone(), self.clock.clone());
+            fork.map(move |made| made.map(|machine| Game::new(machine, clock, (*stands).clone())))
+                .boxed()
+        };
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
+        self.set(from, forks.into_iter().map(begins).collect(), leg)
+    }
+
+    /// The same for copies whose leg begins with as many slips of the hand as `slips` says ([`crate::call::slip`]), no fewer for each than for the one
+    /// before. One copy types them all and leaves another behind after each: 64 that each typed their own took a fifth of all the time in the fights
+    /// before the ritual. Each has typed the same keys as it would have by itself, and so has the same dice.
+    pub fn slipping<T, F>(&self, n: usize, why: &'static str, slips: impl Fn(usize) -> u16, leg: F) -> Copies<T>
+    where
+        T: Send + 'static,
+        F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
+    {
+        /// How many copies there are ahead of those that have played.
+        const AHEAD: usize = 12;
+        let room = self.machine().room(why);
+        let able = room > AHEAD && self.state.slips_on().is_some() && self.state.view.prompt.is_none();
+        let n = n.min(room);
+        let Some(lead) = (able && n > 0).then(|| self.machine().leads(n, why)).flatten() else {
+            return self.copies(n, why, leg);
+        };
+        let slips: Vec<u16> = (0..n).map(slips).collect();
+        let (send, forks): (Vec<_>, Vec<_>) = (0..n).map(|_| oneshot::channel()).unzip();
+        let (played, mut done) = mpsc::unbounded::<()>();
+        let (game, clock, state) = (self.machine().clone(), self.clock.clone(), self.state.clone());
+        let makes = self.machine().apart(Box::pin(async move {
+            let mut send = send.into_iter().enumerate();
+            let whole = async {
+                let mut lead = Game::new(lead.await.ok()?, clock.clone(), state.clone());
+                (lead.thrown, lead.copy) = (true, true);
+                let (mut typed, mut ahead) = (0, 0);
+                while let Some(often) = slips.get(n - send.len()) {
+                    if ahead >= AHEAD {
+                        done.next().await;
+                        ahead -= 1;
+                    }
+                    while typed < *often {
+                        if !matches!(crate::call::slip_on(&mut lead, typed).await, Ok(true)) {
+                            return None;
+                        }
+                        typed += 1;
+                    }
+                    let (i, to) = send.next()?;
+                    // Nobody waits for it any more.
+                    if to.is_canceled() {
+                        continue;
+                    }
+                    let made = lead.machine().leaves(i).await;
+                    ahead += usize::from(made.is_ok());
+                    let _ = to.send(made.map(|machine| lead.twin(machine, typed)));
+                }
+                Some(())
+            };
+            // The rest type their own, if the game doesn't ask for a name.
+            if whole.await.is_none() {
+                let forks = game.fork(send.len(), why);
+                for ((_, to), fork) in send.zip(forks) {
+                    let _ = to.send(
+                        fork.await
+                            .map(|machine| Game::new(machine, clock.clone(), state.clone())),
+                    );
+                }
+            }
+        }));
+        let begins = |made: oneshot::Receiver<Result<Game, Lost>>| -> Begun {
+            async move { made.await.unwrap_or(Err(Lost::Short)) }.boxed()
+        };
+        let set = self.set(0, forks.into_iter().map(begins).collect(), move |i, c| {
+            let (play, played) = (leg(i, c), played.clone());
+            async move {
+                let out = play.await;
+                let _ = played.unbounded_send(());
+                out
+            }
+            .boxed()
+        });
+        Copies {
+            makes: Some(makes),
+            ..set
+        }
+    }
+
+    fn set<T, F>(&self, from: usize, forks: Vec<Begun>, leg: F) -> Copies<T>
+    where
+        T: Send + 'static,
+        F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
+    {
+        let leg = Arc::new(leg);
         let mut coming = Vec::with_capacity(forks.len());
         let seen: Arc<Mutex<(usize, usize)>> = Arc::default();
-        let play = |(index, fork): (usize, Fork)| {
+        let play = |(index, fork): (usize, Begun)| {
             let (fork, stop) = abortable(fork);
             coming.push(stop);
-            let (leg, clock, stands, heard) = (leg.clone(), self.clock.clone(), stands.clone(), self.heard.clone());
+            let (leg, heard) = (leg.clone(), self.heard.clone());
             let seen = seen.clone();
             let (done, came) = oneshot::channel();
             let work = self.machine().apart(Box::pin(async move {
                 // One that never came is one try fewer.
-                let Ok(Ok(machine)) = fork.await else { return };
-                let mut game = Game::new(machine, clock, (*stands).clone());
+                let Ok(Ok(mut game)) = fork.await else { return };
                 game.thrown = true;
                 let out = leg(index, &mut game).await;
                 {
@@ -171,6 +265,7 @@ impl Game {
             hurried: false,
             longest: LONGEST,
             end: self.clock.sleep(LONGEST),
+            makes: None,
             _fate: Fate {
                 forked,
                 clock: self.clock.clone(),
@@ -186,6 +281,9 @@ impl<T> Stream for Copies<T> {
     type Item = Tried<T>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Tried<T>>> {
+        if self.makes.as_mut().is_some_and(|makes| makes.poll_unpin(cx).is_ready()) {
+            self.makes = None;
+        }
         loop {
             match self.playing.poll_next_unpin(cx) {
                 Poll::Ready(Some(tried)) => {

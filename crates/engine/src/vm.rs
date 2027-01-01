@@ -200,14 +200,10 @@ impl Vm {
     }
 
     /// Makes copies of it, one for each slot.
-    async fn copies(self: &Arc<Self>, slots: Vec<Slot>, share: Option<Share>) -> Result<Vec<Arc<Self>>, VmError> {
+    async fn copies(self: &Arc<Self>, slots: Vec<Slot>, what: Fork) -> Result<Vec<Arc<Self>>, VmError> {
         let source = self.clone();
         let copies = own(async move {
-            let ids = source
-                .fleet
-                .vms
-                .fork(&source.id, slots.len(), Fork::Copies(share))
-                .await?;
+            let ids = source.fleet.vms.fork(&source.id, slots.len(), what).await?;
             let new = |(id, slot)| {
                 Arc::new(Self {
                     id,
@@ -261,7 +257,7 @@ impl Handle {
         set: Arc<Set>,
         mut copies: Vec<Copy>,
         slots: Vec<Slot>,
-        share: Option<Share>,
+        what: Fork,
         first: bool,
     ) -> Option<usize> {
         let (fleet, n) = (&self.vm.fleet, copies.len());
@@ -278,7 +274,7 @@ impl Handle {
             place = place => place,
         };
         let made = match self.vm.asked.load(Ordering::Relaxed) == stood {
-            true => self.vm.copies(slots, share).await,
+            true => self.vm.copies(slots, what).await,
             false => Err(VmError::Refused("its game has played on".into())),
         };
         let made = match made {
@@ -361,7 +357,8 @@ impl Machine for Handle {
                 of: n,
                 from,
             });
-            self.clone().land(stood, set.clone(), copies, slots, share, first)
+            self.clone()
+                .land(stood, set.clone(), copies, slots, Fork::Copies(share), first)
         };
         let forks: Vec<_> = parts.into_iter().map(land).collect();
         // On its own, holding its source: a VM is deleted only once the forks made of it have answered, and copies nobody
@@ -384,6 +381,52 @@ impl Machine for Handle {
             .into_iter()
             .map(|copy| async move { copy.await.unwrap_or_else(|_| Err(lost())) }.boxed())
             .collect()
+    }
+
+    fn leads(&self, n: usize, why: &'static str) -> Option<BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>> {
+        let Part::Own { doing, game, tell } = &self.part else {
+            return None;
+        };
+        let fleet = &self.vm.fleet;
+        let slots = Slot::take(fleet, 1, !self.seated());
+        if slots.is_empty() {
+            return None;
+        }
+        let set = doing.forks(n, why);
+        let share = Share {
+            game: *game,
+            set: set.nth,
+            why,
+            of: n,
+            from: 0,
+        };
+        let (first, stood) = (fleet.lead.first(doing, why), self.vm.asked.load(Ordering::Relaxed));
+        let (sender, lead) = oneshot::channel();
+        let land = self
+            .clone()
+            .land(stood, set, vec![sender], slots, Fork::Leads(share), first);
+        let tell = tell.clone();
+        tokio::spawn(async move {
+            if let Some(made) = land.await {
+                let made = made * n;
+                tell(Copied { purpose: why, n, made });
+            }
+        });
+        let lost = || Lost::Unknown("the fork was dropped".into());
+        Some(async move { lead.await.unwrap_or_else(|_| Err(lost())) }.boxed())
+    }
+
+    fn leaves(&self, i: usize) -> BoxFuture<'static, Result<Arc<dyn Machine>, Lost>> {
+        let (this, slots) = (self.clone(), Slot::take(&self.vm.fleet, 1, !self.seated()));
+        async move {
+            if slots.is_empty() {
+                return Err(Lost::Short);
+            }
+            let mut made = this.vm.copies(slots, Fork::Leaves(i)).await?;
+            let vm = made.pop().ok_or(Lost::Short)?;
+            Ok(Arc::new(Self { vm, ..this }) as Arc<dyn Machine>)
+        }
+        .boxed()
     }
 
     fn apart(&self, play: BoxFuture<'static, ()>) -> BoxFuture<'static, ()> {
