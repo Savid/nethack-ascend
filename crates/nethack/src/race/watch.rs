@@ -75,7 +75,7 @@ const MOVES: u8 = 8;
 
 /// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
 const SHUT: u16 = 8;
-/// The same on the Plane of Air: in 117 recorded games three came past it after three such looks in a row, and none after four, for 400 s of their 2,795 there.
+/// The same on the Plane of Air: in 117 recorded games one life of 247 came past it after three such looks in a row, and none of 162 after four, for 450 s of 2,800 there.
 const PENNED: u16 = 4;
 
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
