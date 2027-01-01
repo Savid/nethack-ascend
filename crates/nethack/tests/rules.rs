@@ -3088,6 +3088,83 @@ fn a_climb_is_saved_once_it_is_calm() {
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
 }
 
+/// A Barbarian with both rings crept along the Valley's edge as a xorn for two minutes, 33 turns, and was up the stairs 51 turns after they had made an
+/// arch-lich of him. Inside of the rock nothing else can stand, and with no way on foot a xorn is the only one that gets there.
+#[test]
+fn a_hero_with_both_rings_goes_up_through_the_valley_as_an_arch_lich() {
+    let (closet, up) = (Square::new(77, 2), Square::new(70, 2));
+    let went = |door: u8, rings: u32, charge: bool, near: bool, at: Square, form: Form| {
+        let land: Vec<String> = (69..79)
+            .flat_map(|x| (1..4).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                let code = match (x, y) {
+                    (74, 2) => door,
+                    (70..78, 2) => 19,
+                    _ => 1,
+                };
+                format!("[{},{code}]", Square::new(x, y).cell())
+            })
+            .collect();
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":1,"dep":28}}"#, at.x, at.y);
+        let ways = format!(r#"{{"i":{},"up":1}},{{"i":{}}}"#, up.cell(), closet.cell());
+        let row = view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}],"ways":[{ways}]"#, land.join(",")),
+        );
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![row],
+        });
+        (s.hero.form, s.hero.hp, s.hero.hp_max) = (Some(form), 40, 42);
+        let item = |kind, count| item(kind, count, Bless::Uncursed);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1));
+        s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1));
+        s.pack.items.extend((0..rings).map(|_| item(Kind::RIN_POLYMORPH, 1)));
+        if charge {
+            let mut wand = item(Kind::WAN_POLYMORPH, 1);
+            wand.spe = 2;
+            s.pack.items.push(wand);
+        }
+        if near {
+            s.view.monsters.push(Monster {
+                species: Species::named("ghost"),
+                name: "ghost".to_owned(),
+                glyph: ' ',
+                at: Square::new(at.x - 1, at.y),
+                mood: Mood::Hostile,
+                still: false,
+            });
+        }
+        climb::strolls(&s)
+    };
+    let (floor, wall) = (19, 1);
+    assert!(went(floor, 1, false, false, closet, Form::Xorn), "a way on foot");
+    assert!(went(floor, 1, false, false, closet, Form::Tengu), "from any body");
+    assert!(
+        !went(floor, 0, false, false, closet, Form::Xorn),
+        "a charge for each body"
+    );
+    assert!(!went(wall, 1, false, false, closet, Form::Xorn), "shut in");
+    assert!(
+        !went(floor, 1, false, false, Square::new(78, 3), Form::Xorn),
+        "in the rock"
+    );
+    assert!(
+        went(floor, 1, false, true, closet, Form::Xorn),
+        "with no charge to lose"
+    );
+    assert!(
+        !went(floor, 1, true, true, closet, Form::Xorn),
+        "a whole one would cost a charge"
+    );
+    assert!(went(floor, 1, true, false, closet, Form::Xorn), "where it is calm");
+}
+
 /// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
 /// 65 of 66 lines of hers ended among the eels.
 #[test]

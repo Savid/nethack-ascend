@@ -138,6 +138,15 @@ pub fn body(s: &State) -> Form {
     }
 }
 
+/// Whether it goes up through the Valley as an arch-lich that its rings make of it for nothing: on its feet it knows a way to the stairs there. A xorn goes
+/// straight through the walls with a third of its HP, and the ghosts come at it in there as well. Whole as that, with somebody too near to wait for
+/// the ring, it stays one: another body would cost a charge.
+pub fn strolls(s: &State) -> bool {
+    let valley = s.pack.relics().amulet && s.dungeon.special("valley") == Some(s.hero.place);
+    let costs = s.burrows() && !s.hero.below(60) && s.shifter().is_some() && s.pressed(2);
+    valley && s.morphs() && !costs && !entombed(s) && open(s, None)
+}
+
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
