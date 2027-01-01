@@ -19,7 +19,7 @@ use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{AGROUND, Course, STONED, WANDLESS};
+use crate::race::watch::{AGROUND, CUT_OFF, Course, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
@@ -128,6 +128,8 @@ pub struct Record<'a> {
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
+    /// Whether one ended badly on that of Earth that had no way through its rock ([`State::passes_rock`]).
+    walled: bool,
     /// Whether a point is ready from after the hero came out of Gehennom with the Amulet, and not all lives from there end at once.
     out: bool,
 }
@@ -197,8 +199,9 @@ fn lack(line: &Line<State>) -> Option<&str> {
 /// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
 /// that followed did.
 fn comes_again(end: &End) -> bool {
-    const ENDS: [&str; 6] = [
+    const ENDS: [&str; 7] = [
         WANDLESS,
+        CUT_OFF,
         "shut in for good",
         "shut in a shop over a debt",
         "no way down from its level",
@@ -242,6 +245,10 @@ impl<'a> Record<'a> {
                 .games
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
+            walled: run.games.values().any(|g| {
+                let held = g.state.on_earth() && g.state.came_out() && !g.state.passes_rock();
+                held && g.end.as_ref().is_some_and(bad)
+            }),
             out: run.points.values().any(|p| lives(p) && p.state.came_out()),
         };
         // How many games in a row from a point ended for what comes again.
@@ -683,6 +690,16 @@ impl<'a> Record<'a> {
         p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
+    /// Whether a point up to the Plane of Earth has no way through the rock there, and an older one out of Gehennom has, once a game without one ended on
+    /// that plane. A nymph took a Samurai's ring of polymorph on his way up: 133 of the 134 lives that he began after that ended there, in 179 s, and none
+    /// began from a save four seconds older with both rings.
+    fn rockbound(&self, p: &State) -> bool {
+        self.walled
+            && p.depth() >= EARTH
+            && !p.passes_rock()
+            && self.leads_on(p, |q| q.passes_rock() && q.hero.turn < p.hero.turn)
+    }
+
     /// Whether a point on the Plane of Fire in whose body few HP are left is left for another, once a game has ended there. Of 29 lives that began there with
     /// fewer than 54 one came further, of 35 with more 27 did: a Tourist lost 19 in a row among the crowd that had closed about him, and came on in all
     /// seven from the save of his arrival, 30 turns before.
@@ -828,6 +845,7 @@ impl<'a> Record<'a> {
                         || self.wanting(p)
                         || self.sinks(p)
                         || self.poor_up_there(id, p)
+                        || self.rockbound(p)
                         || self.thin_on_fire(p)
                         || self.dazed(p)
                         || self.aground(id, p),
@@ -1220,6 +1238,12 @@ impl State {
     /// Nearly all poor lives held it, and with it the one that says into what.
     fn holds_body(&self) -> bool {
         self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
+    }
+
+    /// Whether it has what takes it through rock: a xorn's body or what may give it one, or something that digs.
+    fn passes_rock(&self) -> bool {
+        let digs = |i: &Item| i.kind.picks() || i.kind == Kind::WAN_DIGGING && i.spe > 0;
+        self.burrows() || self.alters() || self.holds_body() || self.pack.all().any(digs)
     }
 
     /// Whether a hero that finds its gear stands on the Plane of Earth.

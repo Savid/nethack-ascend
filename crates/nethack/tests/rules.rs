@@ -15,6 +15,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::Holder;
+use nethack::legs::book::{BEDS, reaches, vantage};
 use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
@@ -3240,6 +3241,20 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
             "{lives}"
         );
     }
+    // One with no way through Earth's rock goes after an older one that has one, once a life ended there for want of it: a nymph took a Samurai's ring of
+    // polymorph, and he began 134 lives after that.
+    let winged = |at, turn| {
+        let mut s = stood(at, turn, 120, 0);
+        s.hero.form = Some(Form::Vampire);
+        s
+    };
+    let (robbed, rock) = (winged(doom(1), 1100), winged(plane(-1), 1200));
+    assert_eq!(begins(&rock, &[&whole, &robbed, &rock]), 1);
+    assert_eq!(begins(&robbed, &[&whole, &robbed]), 2, "not before one ended there");
+    assert_eq!(begins(&rock, &[&valley, &robbed]), 2, "nor into Gehennom");
+    let mut digs = robbed.clone();
+    digs.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert_eq!(begins(&rock, &[&whole, &digs]), 2, "it digs");
     // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
     let body = |turn: i64, hp: i32| {
         let mut s = stood(plane(-3), turn, 11, 0);
@@ -3288,11 +3303,9 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     assert_eq!(begins(&gropes, &[&below, &hale, &gropes]), 2, "from Earth");
     assert_eq!(begins(&gropes, &[&whole, &gropes]), 2, "not from Dlvl 10");
     assert_eq!(begins(&gropes, &[&worn, &gropes]), 2, "nor from a poor one");
-    assert_eq!(
-        begins(&blind(Form::Air), &[&below, &blind(Form::Air)]),
-        2,
-        "it has no eyes"
-    );
+    let mut air = blind(Form::Air);
+    air.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert_eq!(begins(&air, &[&below, &air]), 2, "it has no eyes");
 }
 
 /// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
@@ -6968,4 +6981,117 @@ fn an_arch_lich_teleports_up_by_what_it_can_spare_where_it_has_no_power_of_its_o
     let mut s = with(Form::Lich, false, 3, 0);
     s.hero.conditions = Conditions::BLIND;
     assert!(!jump::vaults(&s), "it reads nothing");
+}
+
+/// A Tourist with the Amulet waded through Juiblex' swamp as a xorn where land led round the water, and four scrolls of charging turned blank.
+#[test]
+fn a_xorn_goes_round_the_swamps_water_for_the_sake_of_its_scrolls_of_charging() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    // Water all over, but for a strip of land with a bend in it.
+    let all = (1..80).flat_map(|x| (1..21).map(move |y| (x, y)));
+    let land = all.map(|(x, y)| {
+        let strip = (10..=30).contains(&x) && y == 12 || [10, 30].contains(&x) && (10..=12).contains(&y);
+        format!("[{},{}]", Square::new(x, y).cell(), if strip { FLOOR } else { 38 })
+    });
+    let land: Vec<String> = land.collect();
+    let hero = r#"{"x":10,"y":10,"dn":1,"dl":5,"dep":31}"#;
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        )],
+    });
+    assert_eq!(s.dungeon.special("juiblex"), Some(s.hero.place));
+    s.hero.form = Some(Form::Xorn);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let bathes = |s: &State, to| {
+        let level = s.level().expect("the swamp");
+        let path = route(level, s.hero.at, to, &s.way(&[])).expect("a way");
+        path.iter().any(|(_, q)| level.terrain(*q) == Terrain::Water)
+    };
+    let (over, pool) = (Square::new(30, 10), Square::new(20, 8));
+    assert!(bathes(&s, over), "with nothing to lose");
+    s.pack.items.push(item(Kind::SCR_CHARGING, 2, Bless::Uncursed));
+    assert!(!bathes(&s, over));
+    assert!(bathes(&s, pool), "where no land leads");
+}
+
+/// On a Monk's level all four squares from which two blasts reach the Wizard however it is turned were lava, and he asked for them 416 times.
+#[test]
+fn a_blast_goes_out_from_either_side_of_the_tower_where_lava_lies_on_the_best_squares() {
+    const LAVA: u8 = 40;
+    let stood = |lava: &[(u8, u8)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let strips = (30..=50).flat_map(|x| [4, 18].map(|y| (x, y)));
+        let land: Vec<String> = strips
+            .map(|(x, y)| {
+                let what = if lava.contains(&(x, y)) { LAVA } else { FLOOR };
+                format!("[{},{what}]", Square::new(x, y).cell())
+            })
+            .collect();
+        let hero = r#"{"x":30,"y":4,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    // The squares it goes to one after another, till each bed was reached.
+    let goes = |s: &State, missed: &[Square]| {
+        let (mut beds, mut been) = (BEDS.to_vec(), Vec::new());
+        while let Some(at) = vantage(s, &beds, &been, missed) {
+            beds.retain(|b| !reaches(at, *b));
+            been.push(at);
+        }
+        (been, beds.is_empty())
+    };
+    let squares = |all: &[(u8, u8)]| all.iter().map(|(x, y)| Square::new(*x, *y)).collect::<Vec<_>>();
+    let best = [(39, 4), (41, 4), (39, 18), (41, 18)];
+    assert_eq!(goes(&stood(&[]), &[]), (squares(&best[..2]), true), "two of one side");
+    let shut = stood(&best);
+    assert_eq!(shut.level().map(|l| l.terrain(Square::new(39, 4))), Some(Terrain::Lava));
+    assert_eq!(goes(&shut, &[]), (squares(&[(36, 4), (36, 18)]), true), "one of either");
+    let missed = squares(&[(36, 4), (36, 4)]);
+    assert_eq!(
+        goes(&shut, &missed).0[0],
+        Square::new(37, 4),
+        "past one that no way leads to"
+    );
+}
+
+/// A Wizard came up from the Valley in his own body onto the end of the Castle's level that the moat parts from the stairs, and lived on there for 139 s.
+#[test]
+fn nobody_lives_on_behind_the_castles_moat_with_nothing_that_crosses_it() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+    s.reached.extend([Goal::Wand, Goal::Bell, Goal::Amulet]);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    let ends = |s: &State, x| {
+        let mut s = s.clone();
+        s.hero.at = Square::new(x, 11);
+        s.past_saving().is_some()
+    };
+    assert!(ends(&s, 75) && !ends(&s, 10), "by the bridge it goes on");
+    let mut xorn = s.clone();
+    xorn.hero.form = Some(Form::Xorn);
+    assert!(!ends(&xorn, 75));
+    for crosses in [Kind::WAN_COLD, Kind::WAN_POLYMORPH, Kind::POT_LEVITATION] {
+        let mut s = s.clone();
+        s.pack.items.push(Item {
+            spe: 1,
+            ..item(crosses, 1, Bless::Uncursed)
+        });
+        assert!(!ends(&s, 75), "{crosses}");
+    }
 }
