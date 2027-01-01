@@ -1522,7 +1522,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
-    let penned = s.found.penned == Some(s.hero.place);
+    // On a floor that the rock shuts in it waits for nothing: a Valkyrie stood on one for 163 s with the last charge in her wand.
+    let pocketed = form == Form::Xorn && s.pack.relics().amulet && s.pocketed();
+    let penned = s.found.penned == Some(s.hero.place) || pocketed;
     let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40)) && !penned;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
