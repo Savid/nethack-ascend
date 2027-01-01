@@ -62,7 +62,7 @@ impl State {
     }
 
     /// Whether it has anything to teleport by there.
-    pub fn crosses(&self) -> bool {
+    pub fn transports(&self) -> bool {
         self.found.power == Some(true) || self.pack.sum(Item::blinks) > 0
     }
 

@@ -249,7 +249,8 @@ impl<'a> Record<'a> {
             out: false,
         };
         let ended = run.games.values().filter(|g| g.end.as_ref().is_some_and(bad));
-        let bare = ended.filter(|g| g.state.at_special("astral") && g.state.ruleset.finds_gear && !g.state.crosses());
+        let bare =
+            ended.filter(|g| g.state.at_special("astral") && g.state.ruleset.finds_gear && !g.state.transports());
         r.bare_aloft = bare.count() >= BARE && run.points.values().any(|p| lives(p) && p.state.carries());
         r.out = run
             .points
@@ -693,7 +694,7 @@ impl<'a> Record<'a> {
     /// a scroll, a wand, be it an empty one, or the power. A Samurai lost 78 lives there in 94 s, and his save on the plane before had a scroll. For
     /// one with something a hero goes back into Gehennom too.
     fn empty_handed(&self, p: &State) -> bool {
-        self.bare_aloft && p.pack.relics().amulet && !p.crosses()
+        self.bare_aloft && p.pack.relics().amulet && !p.transports()
     }
 
     /// Whether a point on the Plane of Fire in whose body few HP are left is left for another, once a game has ended there. Of 29 lives that began there with
@@ -1256,7 +1257,7 @@ impl State {
 
     /// Whether it holds the Amulet and something to teleport by on the Astral Plane.
     fn carries(&self) -> bool {
-        self.ruleset.finds_gear && self.pack.relics().amulet && self.crosses()
+        self.ruleset.finds_gear && self.pack.relics().amulet && self.transports()
     }
 
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
