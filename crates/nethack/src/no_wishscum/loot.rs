@@ -389,7 +389,9 @@ impl State {
                 }
             }
             Class::Tool if PLAYS.contains(&kind) => {
-                if pack.all().any(|i| PLAYS.contains(&i.kind)) {
+                let opened = self.reached.contains(&Goal::Wand);
+                let blown = self.mute() && brass(kind.info().name);
+                if opened && !blown || !opened && pack.all().any(|i| PLAYS.contains(&i.kind)) {
                     0
                 } else {
                     80
@@ -510,7 +512,10 @@ impl State {
         /// How far it goes for less than a bugle.
         const NEAR: u32 = 10;
         let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
-        if done && self.larder() > 0 && !self.wants_gear() {
+        let fed = done && self.larder() > 0 && !self.wants_gear();
+        // For Orcus' town it goes a few steps and no more.
+        let mute = self.mute();
+        if fed && !mute {
             return None;
         }
         let level = self.level()?;
@@ -520,7 +525,7 @@ impl State {
         };
         const PEOPLES: [&str; 5] = ["M2_HUMAN", "M2_DWARF", "M2_ELF", "M2_GNOME", "M2_ORC"];
         let carries = |s: Species| !s.is("M2_UNDEAD") && PEOPLES.iter().any(|p| s.is(p));
-        let silent = self.pack.find(plays).is_none();
+        let silent = mute || self.pack.find(plays).is_none();
         let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
         let here = self
             .kills
@@ -528,14 +533,28 @@ impl State {
             .filter(|k| k.at.place == self.hero.place && new(&k.at.at));
         let near = here.filter_map(|k| {
             let far = match k.species {
-                s if silent && officer(s) => FAR,
-                s if carries(s) => NEAR,
+                s if silent && officer(s) => {
+                    if mute {
+                        NEAR
+                    } else {
+                        FAR
+                    }
+                }
+                s if !fed && carries(s) => NEAR,
                 _ => return None,
             };
             let cost = ways.cost(k.at.at).filter(|c| *c <= far)?;
             Some((cost, k.at.at))
         });
-        near.min().map(|(_, at)| at)
+        let lies = self.found.things.iter().filter(|(cell, what)| {
+            let blown = of(**what).is_some_and(|k| PLAYS.contains(&k) && brass(k.info().name));
+            mute && blown && new(&Square::of_cell((**cell).into()))
+        });
+        let lies = lies.filter_map(|(cell, _)| {
+            let at = Square::of_cell((*cell).into());
+            Some((ways.cost(at).filter(|c| *c <= NEAR)?, at))
+        });
+        near.chain(lies).min().map(|(_, at)| at)
     }
 
     /// The nearest thing worth going for.
@@ -643,11 +662,16 @@ impl State {
             + i64::from(self.gold() / 40).min(30)
     }
 
+    /// Whether a name is that of an instrument that it lacks.
+    fn wants_tune(&self, name: &str) -> bool {
+        tuneful(name) && !self.plays() || self.mute() && brass(name)
+    }
+
     /// Whether a line of a list names something it wants.
     pub fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
             let paper = name.contains("scroll") && self.takes_paper();
-            return paper || name.contains(" wand") || tuneful(name) && !self.plays();
+            return paper || name.contains(" wand") || self.wants_tune(name);
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
@@ -656,7 +680,7 @@ impl State {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
         }
         // Of what looks like a horn the longest name is that of plenty, and heroes left them lying.
-        if has("scroll") && self.wants_paper() || tuneful(name) && !self.plays() {
+        if has("scroll") && self.wants_paper() || self.wants_tune(name) {
             return true;
         }
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
@@ -714,6 +738,7 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let officer = g.state.fallen() == Some(at);
+    let mute = g.state.mute();
     g.state.found.left.insert(at.cell() as u16);
     let count = |s: &State| s.pack.sum(|i| s.juggles(i.kind));
     let daggers = count(&g.state);
@@ -721,6 +746,9 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     pick_up(g).await?;
     if own.is_some_and(|what| g.state.juggled(what)) && count(&g.state) <= daggers {
         g.state.found.dropped.insert(at.cell() as u16);
+    }
+    if let Some(t) = g.state.trumpet().filter(|_| mute && !g.copy) {
+        tracing::info!(name = %t.name, text = %g.state.progress().summary, "it has something to blow in Orcus' town");
     }
     if officer {
         let plays = g.state.pack.find(plays).map(|i| i.name.clone());

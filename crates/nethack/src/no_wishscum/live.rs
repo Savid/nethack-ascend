@@ -762,7 +762,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let handy = s.gears_up() && s.hero.form.is_some_and(Form::hands) && !s.pressed(4) && !s.view.engulfed;
     let gears = (calm || handy) && s.wants_gear();
-    if (gears || calm && (s.fallen().is_some() || s.wants_paper())) && loot::gather(g).await? {
+    let blows = (calm || handy) && s.mute() && s.fallen().is_some();
+    if (gears || blows || calm && (s.fallen().is_some() || s.wants_paper())) && loot::gather(g).await? {
         return Ok(());
     }
     // Before it digs on or goes into the Castle: two heroes stood there with such scrolls and never came to read them.

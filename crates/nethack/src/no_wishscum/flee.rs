@@ -315,6 +315,11 @@ impl State {
         self.ruleset.finds_gear && (!self.pack.relics().amulet || climb::town_ahead(self))
     }
 
+    /// Whether it lacks one, with the Castle's wand in hand or used up. Before that it looks for whatever plays the tune.
+    pub fn mute(&self) -> bool {
+        self.town_to_come() && self.reached.contains(&Goal::Wand) && self.trumpet().is_none()
+    }
+
     /// Whether it keeps a thing for that crowd: that bugle or horn, and scrolls of taming with what confuses it.
     pub fn for_town(&self, i: &Item) -> bool {
         let tames = |i: &Item| i.kind == Kind::SCR_TAMING && !i.cursed();

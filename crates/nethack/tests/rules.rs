@@ -7003,3 +7003,62 @@ fn a_bugle_is_kept_for_orcus_town_and_one_of_them() {
         assert_eq!(keeps(&s), [true, false], "{place:?}");
     }
 }
+
+/// After the Castle's wand it goes for a bugle a few steps off, also with a flute in its pack, and under an officer that fell there.
+#[test]
+fn a_hero_with_the_castles_wand_goes_a_few_steps_for_a_bugle() {
+    let stands = |reached: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land: Vec<_> = (3..=40u8)
+            .map(|x| format!("[{},{FLOOR}]", Square::new(x, 10).cell()))
+            .collect();
+        let hero = r#"{"x":4,"y":10,"dn":0,"dl":26,"dep":26}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s.reached.extend(reached.then_some(Goal::Wand));
+        s.pack.items.push(Item {
+            name: "a flute".to_owned(),
+            ..item(Kind::WOODEN_FLUTE, 1, Bless::Uncursed)
+        });
+        s.pack.items.push(Item {
+            name: "3 food rations".to_owned(),
+            ..item(Kind::FOOD_RATION, 3, Bless::Uncursed)
+        });
+        s
+    };
+    let fell = |s: &mut State, x: u8| {
+        let place = s.hero.place;
+        s.kills.push(Kill {
+            species: Species::SERGEANT,
+            turn: 4,
+            at: Spot {
+                place,
+                at: Square::new(x, 10),
+            },
+        });
+    };
+    let mut s = stands(true);
+    assert!(s.mute(), "a flute frightens nobody");
+    fell(&mut s, 30);
+    assert_eq!(s.fallen(), None, "too far");
+    fell(&mut s, 9);
+    assert_eq!(s.fallen(), Some(Square::new(9, 10)));
+    let mut s = stands(true);
+    s.found
+        .things
+        .insert(Square::new(8, 10).cell() as u16, Kind::BUGLE.0.into());
+    assert_eq!(s.fallen(), Some(Square::new(8, 10)));
+    s.pack.items.push(Item {
+        id: 7,
+        letter: Some('h'),
+        name: "a bugle".to_owned(),
+        ..item(Kind::BUGLE, 1, Bless::Uncursed)
+    });
+    assert!(!s.mute(), "it has one");
+    assert!(!stands(false).mute(), "before the wand any instrument does");
+}
