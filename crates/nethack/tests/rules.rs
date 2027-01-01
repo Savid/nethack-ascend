@@ -3241,6 +3241,20 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
             "{lives}"
         );
     }
+    // One with no way through Earth's rock goes after an older one that has one, once a life ended there for want of it: a nymph took a Samurai's ring of
+    // polymorph, and he began 134 lives after that.
+    let winged = |at, turn| {
+        let mut s = stood(at, turn, 120, 0);
+        s.hero.form = Some(Form::Vampire);
+        s
+    };
+    let (robbed, rock) = (winged(doom(1), 1100), winged(plane(-1), 1200));
+    assert_eq!(begins(&rock, &[&whole, &robbed, &rock]), 1);
+    assert_eq!(begins(&robbed, &[&whole, &robbed]), 2, "not before one ended there");
+    assert_eq!(begins(&rock, &[&valley, &robbed]), 2, "nor into Gehennom");
+    let mut digs = robbed.clone();
+    digs.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert_eq!(begins(&rock, &[&whole, &digs]), 2, "it digs");
     // On Fire one with few HP in its body goes after one from there with more, and only after three lives after a good one from before that plane.
     let body = |turn: i64, hp: i32| {
         let mut s = stood(plane(-3), turn, 11, 0);
@@ -3289,11 +3303,9 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
     assert_eq!(begins(&gropes, &[&below, &hale, &gropes]), 2, "from Earth");
     assert_eq!(begins(&gropes, &[&whole, &gropes]), 2, "not from Dlvl 10");
     assert_eq!(begins(&gropes, &[&worn, &gropes]), 2, "nor from a poor one");
-    assert_eq!(
-        begins(&blind(Form::Air), &[&below, &blind(Form::Air)]),
-        2,
-        "it has no eyes"
-    );
+    let mut air = blind(Form::Air);
+    air.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert_eq!(begins(&air, &[&below, &air]), 2, "it has no eyes");
 }
 
 /// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
