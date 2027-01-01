@@ -5965,7 +5965,7 @@ fn above_the_sanctum(charges: i16) -> State {
     s
 }
 
-/// A Caveman, a Priest and a Samurai each spent the last charge there on a vampire, which teleports nowhere in the Sanctum.
+/// A Caveman and a Priest each spent the last charge there on a vampire, which teleports nowhere in the Sanctum.
 #[test]
 fn the_last_charge_above_the_sanctum_is_an_arch_lichs() {
     let body = |charges, leaps: Option<(Kind, Bless)>| {
@@ -5995,22 +5995,4 @@ fn the_last_charge_above_the_sanctum_is_an_arch_lichs() {
     s.pack.items.pop();
     s.hero.place.level -= 1;
     assert!(!s.goes_as_lich(), "on the level above");
-}
-
-/// A Samurai washed three scrolls of teleportation blank in a moat there, for one of magic mapping.
-#[test]
-fn no_bath_washes_the_scrolls_that_lead_to_the_amulet() {
-    let dry = |charges, bless| {
-        let mut s = above_the_sanctum(charges);
-        s.pack.items.push(item(Kind::SCR_TELEPORTATION, 3, bless));
-        s
-    };
-    assert!(dry(1, Bless::Uncursed).keeps_dry() && dry(0, Bless::Uncursed).keeps_dry());
-    assert!(!dry(1, Bless::Cursed).keeps_dry(), "a cursed one leads off the level");
-    let mut s = dry(1, Bless::Uncursed);
-    s.pack.items.retain(|i| i.kind != Kind::WAN_POLYMORPH);
-    assert!(!s.keeps_dry(), "nothing makes an arch-lich of it");
-    let mut s = dry(1, Bless::Uncursed);
-    s.hero.deeds.clear();
-    assert!(!s.keeps_dry(), "before the ritual");
 }

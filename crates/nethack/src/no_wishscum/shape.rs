@@ -47,8 +47,8 @@ impl State {
     }
 
     /// Whether the body that it takes above the Sanctum is an arch-lich's: that alone teleports in there (`teleport.c` `noteleport_level`), by a wand, be it
-    /// for the last charge of an empty one, or by a scroll. A Caveman, a Priest and a Samurai spent their last charge on a vampire there, and in none of six
-    /// games had they the Amulet. Where wings alone lead to the stairs down it has to have what takes it over there as it is.
+    /// for the last charge of an empty one, or by a scroll. A Caveman and a Priest spent their last charge on a vampire there, and in none of four games had
+    /// they the Amulet. Where wings alone lead to the stairs down it has to have what takes it over there as it is.
     pub fn goes_as_lich(&self) -> bool {
         let sound = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
         let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION;
@@ -56,16 +56,6 @@ impl State {
         let above = self.dungeon.vibrating() == Some(self.hero.place);
         let crosses = || !self.wants_wings() || any(&|i| sound(i) || wand(i) && i.spe > 0);
         above && self.seeks_amulet() && any(&|i| sound(i) || wand(i)) && crosses()
-    }
-
-    /// Whether no bath is to wash its scrolls blank: between the ritual and the Amulet it teleports by one of teleportation as an arch-lich, whom a wand of
-    /// polymorph makes of it even where that seems empty. A Samurai washed three of them for one of magic mapping, and had no way to the temple.
-    pub fn keeps_dry(&self) -> bool {
-        let sound = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
-        let lich = self.hero.form == Some(Form::Lich)
-            || self.alters()
-            || self.chooses() && self.pack.holds(Kind::WAN_POLYMORPH);
-        self.seeks_amulet() && lich && self.pack.items.iter().any(sound)
     }
 
     /// The wand that changes it.
