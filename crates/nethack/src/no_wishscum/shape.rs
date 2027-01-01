@@ -51,6 +51,14 @@ impl State {
         self.ruleset.own_body && !self.found.lets
     }
 
+    /// Whether a hero of its own body may lay its suit by for the way to the Amulet: nothing cursed keeps it on, and nobody is beside it in the turns that
+    /// takes.
+    pub fn lays_suit_by(&self) -> bool {
+        let stuck = |slot| self.pack.armor(slot).is_some_and(Item::cursed);
+        let suit = self.pack.armor(Slot::Suit).is_some() && !stuck(Slot::Suit) && !stuck(Slot::Cloak);
+        self.ruleset.own_body && suit && !self.pressed(1)
+    }
+
     /// Whether it teleports in the Sanctum: it is an arch-lich or can be one, and holds a wand for that, be it for the last charge of an empty one, or a
     /// scroll that isn't cursed. A Samurai with an empty wand of polymorph sent twice as many copies down there for three cursed ones.
     pub fn leaps_as_lich(&self) -> bool {
@@ -2592,7 +2600,7 @@ async fn blast(c: &mut Game, foe: Species) -> Result<Option<bool>, Halt> {
 }
 
 /// Takes off what a body too large or too small for it would burst or drop. Says whether it is off, or need not be.
-async fn undress(g: &mut Game) -> Result<bool, Halt> {
+pub async fn undress(g: &mut Game) -> Result<bool, Halt> {
     // A blow stops it. After the ritual no armor is worth what waiting for it costs, and what is left on bursts.
     let tries = if g.state.invoked() { 3 } else { 1 };
     if !g.state.bares() {

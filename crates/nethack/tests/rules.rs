@@ -5239,6 +5239,32 @@ fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
     assert!(own.reverts(), "beside the stairs");
 }
 
+/// A worm's body bursts the suit that a hero of its own body climbs in, so it goes into the pack before that where nobody is beside it.
+#[test]
+fn a_hero_of_its_own_body_lays_its_suit_by_for_the_amulet() {
+    let lays = |ruleset, suit: Bless, cloak: Bless, near: bool| {
+        let mut s = changer(ruleset);
+        let on = |kind, n, bless| Item {
+            worn: Worn(n),
+            ..item(kind, 1, bless)
+        };
+        s.pack.items.push(on(Kind::GRAY_DRAGON_SCALE_MAIL, 1, suit));
+        s.pack.items.push(on(Kind::CLOAK_OF_MAGIC_RESISTANCE, 2, cloak));
+        if !near {
+            s.view.monsters.clear();
+        }
+        s.lays_suit_by()
+    };
+    let (sound, cursed) = (Bless::Uncursed, Bless::Cursed);
+    assert!(lays(&NO_WISHSCUM_OWN, sound, sound, false));
+    assert!(
+        !lays(&NO_WISHSCUM, sound, sound, false),
+        "the others lose it on the climb"
+    );
+    assert!(!lays(&NO_WISHSCUM_OWN, sound, sound, true), "a minotaur is beside it");
+    assert!(!lays(&NO_WISHSCUM_OWN, cursed, sound, false) && !lays(&NO_WISHSCUM_OWN, sound, cursed, false));
+}
+
 /// A cursed scroll of teleportation asks who has teleport control to what level, and any other where on this one.
 #[test]
 fn a_cursed_scroll_of_teleportation_is_told_by_its_question() {

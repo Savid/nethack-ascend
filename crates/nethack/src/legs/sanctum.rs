@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, CELLS, Place, Square};
 use crate::guard::{Refusal, hurt_down};
 use crate::legs::stock;
@@ -701,9 +701,13 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
     let says = s.ruleset.own_body && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
-    // One of its own body goes up in its mail, which a worm's and a xorn's body burst.
-    let mailed = |s: &State| s.ruleset.own_body && s.pack.holds(Kind::GRAY_DRAGON_SCALE_MAIL);
-    let mail = mailed(s);
+    // One of its own body goes up in its suit, which a worm's and a dragon's body burst. So its copies go down with that in the pack: all where nobody is
+    // near, every other one where somebody is, and none with a foe beside it, as most suits take five turns.
+    const POINT: i64 = 18;
+    let suit = s.pack.armor(Slot::Suit).filter(|_| s.ruleset.own_body);
+    let suit = suit.map(|i| (i.id, i64::from(i.ac())));
+    let brings = move |s: &State| suit.is_some_and(|(id, _)| s.pack.items.iter().any(|i| i.id == id));
+    let (strips, calm) = (s.lays_suit_by(), !s.pressed(3));
     // Those of a life before count for a win and not for this set.
     let jumped = s.found.crossed + s.found.strayed;
     let mut judge = |t: &Tried<Option<Step>>| {
@@ -729,8 +733,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 "far"
             },
             s.hero.form,
-            // One that was a worm in between is a lich again by then, and its mail is gone all the same.
-            if lifts && mail && mailed(s) { " in its mail" } else { "" }
+            // One that was a worm in between is a lich again by then, and its suit is gone all the same.
+            if lifts && brings(s) { " with its suit" } else { "" }
         );
         *fates.entry(end).or_default() += 1;
         if t.died() || !lifts {
@@ -747,7 +751,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         Verdict::Worth(
             i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light
                 - ring
-                - if mail && !mailed(s) { 200 } else { 0 },
+                - suit.filter(|_| !brings(s)).map_or(0, |(_, ac)| POINT * ac),
         )
     };
     let mut best = None;
@@ -764,6 +768,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 let rich = c.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
                 if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
+                }
+                if strips && (calm || i.is_multiple_of(2)) {
+                    shape::undress(c).await?;
                 }
                 // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
                 if c.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) {

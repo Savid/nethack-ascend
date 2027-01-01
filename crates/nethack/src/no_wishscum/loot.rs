@@ -1441,6 +1441,8 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     let (relics, was) = (s.pack.relics(), s.hero.floats());
     let first = s.unclad();
     let (point, wait, coats) = match first {
+        // No suit goes on under a cloak, and one of its own body has brought its own up for the climb.
+        true if s.ruleset.own_body => (FIRST, SOON, Vec::new()),
         true => (FIRST, SOON, s.suits()),
         // Each stretch without its speed boots is a slow one.
         false if s.unlaced().is_some() => (POINT, SOON, Vec::new()),
