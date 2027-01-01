@@ -120,6 +120,9 @@ pub struct Record<'a> {
     /// before that holds.
     hunted: usize,
     fresh: u32,
+    /// The lives with each Amulet that began in Orcus' town or below it without a potion that lifts a hero over it, and ended there. By the turn that it
+    /// was taken on.
+    sunk: BTreeMap<Option<i64>, usize>,
     /// Whether some game did the ritual.
     rited: bool,
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
@@ -227,6 +230,7 @@ impl<'a> Record<'a> {
             bereft: 0,
             hunted: 0,
             fresh: 0,
+            sunk: BTreeMap::new(),
             rited: run.games.values().any(|g| g.state.invoked()),
             risen: run
                 .games
@@ -295,6 +299,10 @@ impl<'a> Record<'a> {
                         true => 2,
                         false => usize::from(g.state.in_branch(Branch::Quest)),
                     };
+                }
+                let sinks = |s: &State| s.below_town() && s.lifts_held() == 0;
+                if failed && g.state.below_town() && run.points.get(&point).is_some_and(|p| sinks(&p.state)) {
+                    *r.sunk.entry(g.state.amulet_at).or_default() += 1;
                 }
                 if let Some(end) = &g.end {
                     let row = again.entry(point).or_default();
@@ -560,6 +568,7 @@ impl<'a> Record<'a> {
         !chance && self.ready().any(holds)
     }
 
+<<<<<<< Updated upstream
     /// Whether a point lacks what some games have ended for the want of before the ritual, and an older one with the Bell and the Candelabrum holds it: the
     /// scroll that lifts the curse of a relic, or seven candles. Of 53 heroes with games that ended for that curse 25 of the 27 with one or two came to
     /// the ritual, and 11 of the 26 with more. A Barbarian's two scrolls were washed blank in a moat: 95 games ended so, and 283 of 301 began from saves
@@ -589,6 +598,38 @@ impl<'a> Record<'a> {
             || ended("it lacks seven candles") && better(State::candled)
     }
 
+||||||| Stash base
+=======
+    /// Whether a point in Orcus' town or below it holds no potion that lifts its hero over it, and lives from such ones have come to nothing, where an older
+    /// one of the same climb has one.
+    ///
+    /// In 116 recorded games heroes came past the town from the third such life on once in 490 s, 15 of them. From a save with one they did once in 21 s,
+    /// counted with all lives after it, where it lay up to three levels below the town, in 133 s up to six, in 155 s up to nine and in 170 s from deeper:
+    /// so it pays from all the way down. [`no_wishscum::lifts`] counts it for ten levels, and a dozen bodies or a fresh save outweighed that.
+    fn sinks(&self, p: &State) -> bool {
+        const LIVES: usize = 3;
+        /// The games from a save that has one after which it is no better.
+        const TRIED: usize = 6;
+        let lives = self.sunk.get(&p.amulet_at).copied().unwrap_or(0);
+        p.ruleset.finds_gear
+            && lives >= LIVES
+            && p.below_town()
+            && p.lifts_held() == 0
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                q.amulet_at == p.amulet_at
+                    && q.below_town()
+                    && q.lifts_held() > 0
+                    && q.hero.turn < p.hero.turn
+                    && q.hero.wishes >= p.hero.wishes
+                    && self.failed.get(&id).is_none_or(|n| *n < TRIED)
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+                    && !self.robbed(q)
+            })
+    }
+
+>>>>>>> Stashed changes
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
     /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
     /// or that is left for any other ([`Self::shut`]).
@@ -768,7 +809,12 @@ impl<'a> Record<'a> {
                         || self.broke(p)
                         || self.barren(id, point)
                         || self.robbed(p)
+<<<<<<< Updated upstream
                         || self.wanting(p)
+||||||| Stash base
+=======
+                        || self.sinks(p)
+>>>>>>> Stashed changes
                         || self.poor_up_there(id, p)
                         || self.thin_on_fire(p)
                         || self.dazed(p),
