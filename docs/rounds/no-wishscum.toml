@@ -6,12 +6,13 @@
 # A stretch is played on from saves, so it is never counted with the whole games.
 
 title = "No wishscum"
-says = """**Where it stands: most games are still not won.** Of 26 heroes of the newest version, 58, 20 failed to win within ten minutes. The version before it \
-played the same 26 heroes, and failed with 25. Six heroes of version 58 won, each from the first turn on. The quickest took 4 minutes and 25 seconds, and the next 4 minutes and 53 seconds. \
+says = """**Where it stands: more than half of the games are still not won.** Of 26 heroes of the newest version, 59, 14 failed to win within ten minutes. The version before it \
+played the same 26 heroes, and failed with 18. In all its games version 58 failed with 78 of 104. Twelve heroes of version 59 won, each from the first turn on. The quickest took \
+2 minutes and 33 seconds, and the next 4 minutes and 12 seconds. Version 58 won one in 3 minutes and 1 second. \
 Up to version 56 it was 3 wins in about 930 whole games, and none of them in less than two and a half hours.
 
-**What stops them now:** six of the 20 were lost on the Plane of Air, the second of the last five levels. Five never did the ritual, three never got from it to the Amulet, \
-three were stopped by the town of the demon Orcus, deep in hell, and three between that town and the way out of the dungeon.
+**What stops them now** is spread over the whole way. Three of the 14 never had the Amulet. Two had it and never got past the town of the demon Orcus, deep in hell, three were stopped \
+between that town and the way out of hell, and one on the last stretch to the top of the dungeon. Five were lost on the last five levels: one on the Plane of Air, two on the next two, and two on the last of all.
 
 There is one rule: no fishing for wishes. A hero has only the wishes that the game hands over: the Castle's wand with its one recharge, \
 Vlad's throne, a magic lamp that it finds, and the Amulet. It may still use copies of the game, and their luck, for everything else. For example, up to 512 copies \
@@ -22,26 +23,40 @@ A ritual with them opens the floor of the Amulet. Then it's all the way back up,
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
-## The six wins of version 58
+## The twelve wins of version 59
 
 | | Time | Turns | Had the Amulet after | Lives lost on the way |
 | --- | --- | --- | --- | --- |
-| A gnome Archeologist | 4:25 | 9,365 | 2:10 | 36 |
-| A human Caveman | 4:53 | 8,423 | 2:19 | 15 |
-| An orc Rogue | 5:09 | 16,051 | 2:39 | 48 |
-| An orc Rogue | 7:23 | 20,489 | 4:14 | 43 |
-| A dwarf Caveman | 7:30 | 21,940 | 2:49 | 21 |
-| A human Healer | 7:33 | 20,730 | 4:46 | 23 |
+| An orc Barbarian | 2:33 | 15,783 | 1:27 | 16 |
+| A human Caveman | 4:12 | 16,818 | 2:06 | 19 |
+| A dwarf Archeologist | 4:52 | 17,850 | 1:12 | 22 |
+| An orc Wizard | 5:12 | 17,780 | 1:33 | 12 |
+| A human Samurai | 5:45 | 12,838 | 2:08 | 27 |
+| A human Knight | 6:10 | 19,209 | 1:56 | 41 |
+| A human Monk | 6:10 | 13,341 | 2:09 | 40 |
+| A human Tourist | 6:14 | 11,481 | 2:15 | 31 |
+| A human Rogue | 6:32 | 14,468 | 4:39 | 39 |
+| An orc Barbarian | 7:12 | 18,371 | 4:20 | 136 |
+| A gnome Healer | 7:35 | 19,309 | 3:06 | 12 |
+| A gnome Caveman | 9:58 | 16,284 | 5:37 | 53 |
 
 Times are in minutes and seconds. Each was one game from its first turn to the win, and went back only to saves that it had made itself. They had four or five wishes each: two or three from the \
-Castle's wand, one from Vlad's throne and one from the Amulet.
+Castle's wand, one from the Amulet, and all but two heroes one from Vlad's throne.
 
 These wins used more of what copies and lives can do than the first three did, and the record of each win says so:
 
-- **A hero uses stairs that its earlier lives had seen.** When it goes back to a save, it knows what the lives before it saw of the levels in that save. All six did, on one to eight levels.
-- Copies wore a ring of polymorph till it gave them the body they wanted, and the game went on as one of those, some 90 to 140 times in each game.
-- From the ritual on copies went first onto new levels, and the hero followed the best of them, 5 to 19 times.
-- All six teleported as an arch-lich on the Amulet's floor, where only certain monsters can, and four of them on the last level as well.
+- **A hero uses stairs that its earlier lives had seen.** When it goes back to a save, it knows what the lives before it saw of the levels in that save. Eleven of the twelve did, on two to sixteen levels. \
+The quickest did not.
+- Copies wore a ring of polymorph till it gave them the body they wanted, and the game went on as one of those, some 80 to 180 times in each game.
+- From the ritual on copies went first onto new levels, and the hero followed the best of them, 8 to 20 times.
+- Eleven teleported as an arch-lich on the Amulet's floor, where only certain monsters can, and ten on the last level of all.
+- Ten had a teleport that happened by chance, in an arch-lich's body, on a level that bars it, and the game went on from where one came down well.
+- The Knight got Excalibur: copies dipped the sword, and the game went on as one that had it.
+
+The Knight had also picked up a second wand of wishing by chance, before it was known for one. It was never zapped, and its charge was still in it in every save.
+
+The two quickest wins of all are the Barbarian's and one of version 58, a human Monk's in 3:01. The Monk had the Amulet after 1:43 and lost six lives. It used no stairs of earlier lives either. Copies changed its body \
+by the ring 89 times and the Barbarian's 93 times, and both teleported as an arch-lich on the Amulet's floor and on the last level.
 
 ## The first three wins
 
@@ -61,19 +76,22 @@ copies waited for that. The Tourist had copies wait for it four times.
 
 A dwarf Valkyrie ascended before all of them, but several versions had played her on from save to save. So she doesn't count.
 
-## Version 57 and 58 side by side
+## Versions 57 to 59 side by side
 
-Each played the same 26 heroes, two of each class, for ten minutes. The games went on at the same time, on the same computers.
+In each round two versions played the same 26 heroes, two of each class, for ten minutes. The games went on at the same time, on the same computers.
 
 | Version | Heroes | the Book | the ritual | the Amulet | past Orcus' town | out of hell | past the Plane of Air | won | not won |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 57 | 26 | 22 | 17 | 16 | 6 | 5 | 1 | 1 | **25** |
-| 58 | 26 | 24 | 21 | 18 | 15 | 13 | 6 | 6 | **20** |
+| 58, the same heroes | 26 | 24 | 21 | 18 | 15 | 13 | 6 | 6 | **20** |
+| 58 | 26 | 23 | 18 | 18 | 15 | 13 | 8 | 8 | **18** |
+| 59, the same heroes | 26 | 25 | 24 | 23 | 21 | 18 | 16 | 12 | **14** |
+| 58, all its games | 104 | 95 | 84 | 75 | 57 | 49 | 28 | 26 | **78** |
 
-**Whoever got past the Plane of Air won.** In all its games, those of other rounds too, version 57 won 11 of 211 within ten minutes. Version 58 has played only these 26, so its share of wins may be \
-luck in part. How many it wins with more time isn't measured.
+**Twelve wins against eight of the same heroes may be luck.** Version 58 played two more rounds, which it won 5 and 7 of 26 in. Of all its heroes who got past the Plane of Air 26 of 28 won, and of those \
+of version 59 it was 12 of 16. In all its games, those of other rounds too, version 57 won 11 of 211 within ten minutes. How many they win with more time isn't measured.
 
-About a dozen versions between 56 and 58 played whole games too, and some of those won. They aren't in the tables, as they were tried and left, or went into version 58.
+More than a dozen versions between 56 and 59 played whole games too, and some of those won. They aren't in the tables, as they were tried and left, or went into the next one.
 
 ## After the first hour
 
@@ -105,7 +123,7 @@ From version 57 on it is ten minutes, and each game has one CPU. The heroes are 
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
-The newest release, 0.19.0, plays by the rules of version 58.
+The newest release, 0.20.0, plays by the rules of version 59.
 """
 
 # What the first page, docs/rounds.md, shows of these rules, for somebody who has never played NetHack. Its numbers come from the versions that no
@@ -596,9 +614,18 @@ stopped = "Orcus' town in hell, on the way back up: ten of the 25 that didn't wi
 name = "d88c1c3"
 date = 2026-12-31
 changed = """A hero wishes for speed boots, keeps a cursed potion of gain level to rise over Orcus' town with, and teleports out of crowds on its Quest. In a new life it knows the stairs that its earlier lives had seen, and it begins no life again from a save that only led to the same end. Some 270 small changes in all."""
+heroes = 104
+reached = [104, 103, 104, 104, 103, 103, 103, 102, 97, 95, 75, 26]
+stopped = "Orcus' town in hell, on the way back up: 18 of the 78 that didn't win were lost there. The Plane of Air stopped 13, and 20 didn't get as far as the ritual."
+
+[[version]]
+name = "dbbe433"
+date = 2027-01-01
+changed = """A hero that was robbed of what the ritual takes goes back to the newest save that has it, and gives up the hunt for the thief after 300 turns. With the Amulet it saves its last potion for Orcus' town, \
+never goes back into hell once it is out, and begins no life weak on the last five levels while a better save is there. Shut in by a crowd on the Plane of Air it breaks out as a dragon. Some 90 small changes in all."""
 heroes = 26
-reached = [26, 26, 26, 26, 26, 26, 26, 26, 24, 24, 18, 6]
-stopped = "The Plane of Air, the second of the last five levels: six of the 20 that didn't win were lost there. Five didn't get as far as the ritual."
+reached = [26, 26, 26, 26, 26, 26, 26, 26, 26, 25, 23, 12]
+stopped = "No one place: five of the 14 that didn't win were lost on the last five levels, five on the way out of hell with the Amulet, and three before they had it."
 
 [[stretch]]
 says = "From the ritual to the Amulet within 8 minutes, by 40 heroes saved in whole games"
