@@ -3820,6 +3820,42 @@ fn a_hero_with_ink_and_no_change_of_body_left_writes_one_above_medusas_sea() {
     assert!(!writes(&ANY, 20, &|_| {}));
 }
 
+/// What took it through Gehennom is paper for its last charge above Medusa's sea, where it has no old scroll.
+#[test]
+fn a_last_charge_goes_into_a_scroll_that_has_served_its_turn() {
+    let goes = |dl, charges, held: &[(Kind, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, dl);
+        let wand = Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed), wand];
+        s.pack.items.extend(held.iter().map(|(k, b)| item(*k, 1, *b)));
+        s.outlives()
+    };
+    let leap = (Kind::SCR_TELEPORTATION, Bless::Uncursed);
+    assert!(goes(20, 1, &[leap]));
+    assert!(!goes(20, 2, &[leap]), "not its last");
+    assert!(!goes(20, 0, &[leap]));
+    assert!(!goes(25, 1, &[leap]), "below the sea it may leap yet");
+    assert!(
+        !goes(20, 1, &[leap, (Kind::SCR_BLANK_PAPER, Bless::Uncursed)]),
+        "an old one goes first"
+    );
+    assert!(
+        !goes(20, 1, &[leap, (Kind::SCR_CHARGING, Bless::Uncursed)]),
+        "it has one"
+    );
+    for kept in [Kind::SCR_GOLD_DETECTION, Kind::SCR_CONFUSE_MONSTER] {
+        assert!(!goes(20, 1, &[(kept, Bless::Uncursed)]), "they show it the portals");
+    }
+    assert!(!goes(20, 1, &[(Kind::SCR_TELEPORTATION, Bless::Cursed)]));
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]

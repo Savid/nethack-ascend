@@ -85,6 +85,17 @@ impl Item {
         self.blank() && self.cursed()
     }
 
+    /// Whether it served the way through Gehennom, and is paper past Medusa's sea where nothing else is left for a charge.
+    fn outlived(&self) -> bool {
+        const KINDS: [Kind; 4] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_MAGIC_MAPPING,
+            Kind::SCR_TAMING,
+            Kind::SCR_REMOVE_CURSE,
+        ];
+        KINDS.contains(&self.kind) && !self.cursed() && !self.name.contains("unpaid")
+    }
+
     fn charges(&self) -> bool {
         self.kind == Kind::SCR_CHARGING && !self.cursed()
     }
@@ -836,6 +847,18 @@ impl State {
         up && poor && self.takes_charge(Kind::WAN_POLYMORPH, 1).is_some() && self.inks(Kind::SCR_CHARGING)
     }
 
+    /// Whether its last charge goes into a scroll that it has other use for, as it holds no old one: a scroll that charges is four to eight changes of body
+    /// on the Planes, where copies read it. Half of those who came to the Plane of Earth held paper of either sort on the way up and a wand for it.
+    pub fn outlives(&self) -> bool {
+        let up = self.ruleset.finds_gear && self.pack.relics().amulet && self.past_sea();
+        up && self.on_last_change() && self.pile() == 0 && self.pack.sum(Item::outlived) > 0
+    }
+
+    /// Whether one charge is all that it has for another body by the wand.
+    pub fn on_last_change(&self) -> bool {
+        self.pack.charges(Kind::WAN_POLYMORPH) == 1 && !self.charges()
+    }
+
     /// Which of the two scrolls that show it the portals of the Planes it lacks and has the ink for, once no water is left on its way up: the moat
     /// of the Castle and Medusa's sea wash three scrolls in four blank (`trap.c` `water_damage`), and of 21 heroes on the Plane of Earth two held
     /// what to read there.
@@ -971,8 +994,14 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // Once Vlad's stairs are found the map that led there is worth a charge or more: ten of eighteen heroes came down from him with one, and with
     // an empty wand.
     let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
-    let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
-    let sheets = s.pack.sum(is).saturating_sub(writes);
+    let last = s.outlives();
+    let is: Is = match () {
+        () if last => Item::outlived,
+        () if found => |i| i.sound() || i.map(),
+        () => Item::sound,
+    };
+    // Of 512 copies some seven make one of a single sheet.
+    let sheets = if last { 1 } else { s.pack.sum(is).saturating_sub(writes) };
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
