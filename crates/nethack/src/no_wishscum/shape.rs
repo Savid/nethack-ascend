@@ -217,9 +217,11 @@ impl State {
         self.hero.is(Conditions::SICK) && !self.remedies()
     }
 
-    /// Whether it holds a scroll that charges, or writes one.
+    /// Whether it holds a scroll that charges, or writes one. On the last of its way up only copies tell whether its ink is good for that
+    /// ([`scribe::ink_change`]).
     pub fn fills_wands(&self) -> bool {
-        self.charger().is_some() || self.writes(Kind::SCR_CHARGING)
+        let last = self.ruleset.finds_gear && self.pack.relics().amulet && self.past_sea();
+        self.charger().is_some() || !last && self.writes(Kind::SCR_CHARGING)
     }
 
     /// The wand that it makes scrolls of charging for and that can take one: that of polymorph, or else an empty one that digs, on the way down, or that
@@ -2926,8 +2928,6 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const COPIES: usize = 64;
     /// One scroll in forty that is not blessed fills such a wand.
     const SETS: usize = 4;
-    /// What a wand of polymorph or of digging holds then.
-    const FULL: i16 = 8;
     // Read in confusion it charges the hero instead. A Knight fresh from a leap took his ten for cursed ones that way, and went through the
     // Quest with one body left.
     if g.state.hero.is(Conditions::ASTRAY) {
@@ -3012,7 +3012,6 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return Ok(());
     }
     g.replay(best.log).await?;
-    let full = said(&g.state, "for a moment");
     if card {
         g.state.found.tired = g.state.hero.turn + RESTS;
     }
@@ -3026,16 +3025,36 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     if let Some(id) = other {
         *g.state.found.refills.entry(id).or_default() += 1;
     }
+    filled(g, wand);
+    Ok(())
+}
+
+/// Whether the scroll that was read last gave a wand a charge, and whether it is full then.
+pub fn fills_by(s: &State) -> Option<bool> {
+    let said = |what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    match () {
+        () if said("explodes") => None,
+        () if said("for a moment") => Some(true),
+        () if said(" glows briefly") => Some(false),
+        () => None,
+    }
+}
+
+/// Notes what the scroll that it read gave its wand.
+pub fn filled(g: &mut Game, wand: char) {
+    /// What a wand of polymorph or of digging holds then.
+    const FULL: i16 = 8;
+    let full = fills_by(&g.state) == Some(true);
     g.state.pack.learn(|i| {
         if i.letter == Some(wand) && matches!(i.kind, Kind::WAN_POLYMORPH | Kind::WAN_DIGGING) {
             i.spe = if full { FULL } else { 1 };
         }
     });
     tracing::info!(wand = %wand, full, said = ?g.state.view.messages, "charged a wand");
-    Ok(())
 }
 
-async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
+/// Reads a scroll that charges, or the card, at a wand.
+pub async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
     if g.state.card() == Some(scroll) {
         g.keys(format!(r"#invoke\r{scroll}")).await?;
     } else {

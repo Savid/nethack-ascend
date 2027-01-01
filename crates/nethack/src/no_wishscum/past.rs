@@ -979,6 +979,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if scribe::free(g).await? || loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
+    if scribe::ink_change(g).await? {
+        return Ok(true);
+    }
     // Before the scrolls of charging: on the cursed paper that he had a Caveman wrote two of those, which empty a wand, and had no ink left.
     if scribe::light(g).await? {
         return Ok(true);
@@ -1433,6 +1436,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let holds = s.pack.relics().amulet && (s.in_branch(Branch::Planes) || depth == 1);
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
+    }
+    if scribe::ink_change(g).await? {
+        return Ok(true);
     }
     shape::refill(g).await?;
     // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that

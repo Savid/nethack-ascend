@@ -8,6 +8,7 @@ use futures::StreamExt;
 use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::Verdict;
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, COLS, Place, Square};
@@ -16,7 +17,7 @@ use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{brawl, live, loot, quest};
+use nethack::no_wishscum::{brawl, live, loot, quest, scribe};
 use nethack::play::{Game, Halt};
 use nethack::proto::reply::{Monster, Mood, Status};
 use nethack::proto::{Request, Row};
@@ -33,6 +34,12 @@ const THRONE: u8 = 35;
 const SINK: u8 = 36;
 const FOUNTAIN: u8 = 37;
 const POTION: char = 's';
+/// What a dip into a fountain asks. Each other turn a demon comes out of the water of this game, and grants a wish.
+const DIPS: [&str; 2] = [
+    "What do you want to dip? [s or ?*]",
+    "Dip it into the fountain? [yn] (n)",
+];
+const WISH: &str = "For what do you wish?";
 
 /// Time that only a sleep moves.
 #[derive(Default)]
@@ -64,6 +71,8 @@ struct World {
     foe: Option<Square>,
     kills: usize,
     asked: Vec<String>,
+    /// What the game asks.
+    prompt: Option<&'static str>,
     /// What keeps the hero from most keys there. The jackal then neither dies nor bites.
     bars: Option<Bars>,
 }
@@ -130,6 +139,7 @@ impl World {
             foe: None,
             kills: 0,
             asked: Vec::new(),
+            prompt: None,
             bars: None,
         }
     }
@@ -187,6 +197,12 @@ impl World {
                 (self.seen, self.at, self.foe) = (15, Square::new(12, 8), None);
                 self.passes(1);
             }
+            "send" if r["keys"] == r"#dip\r" => self.prompt = Some(DIPS[0]),
+            "send" if self.prompt == Some(DIPS[0]) => self.prompt = Some(DIPS[1]),
+            "send" if self.prompt == Some(DIPS[1]) => {
+                self.passes(1);
+                self.prompt = (self.turn % 2 == 0).then_some(WISH);
+            }
             "send" => self.passes(1),
             _ => {}
         }
@@ -215,7 +231,7 @@ impl World {
             .map(|s| json!({"name": "jackal", "glyph": "d", "x": s.x - 1, "y": s.y + 1}))
             .collect();
         let facts = json!({"turn": self.turn, "hp": self.hp, "hpmax": HP, "xl": 3, "ac": 4, "pos": [self.at.x - 1, self.at.y + 1],
-            "monsters": near});
+            "monsters": near, "prompt": self.prompt});
         let code = if self.hp > 0 { 0 } else { 3 };
         let text = format!("T{} on {}", self.turn, self.at.cell() % COLS);
         Reply {
@@ -519,6 +535,57 @@ fn no_copy_fishes_where_it_may_not() {
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
         }
     }
+}
+
+/// A copy of a no-wishscum hero that dips something into a fountain, and is granted a wish by what comes out of it, ends at that dip. The game
+/// goes on as one that no demon came to.
+#[test]
+fn no_copy_that_dips_goes_on_to_a_wish() {
+    let copies = Arc::new(Mutex::new(Vec::new()));
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FOUNTAIN, NOTE)),
+        copies: Some(copies.clone()),
+        copy: false,
+    });
+    let state = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let mut g = Game::new(machine, Arc::new(Time::default()), state);
+    block_on(g.play(Request::Look)).expect("a look");
+    let set = |g: &mut Game| {
+        g.copies(4, "a dip", |i, c| {
+            Box::pin(async move {
+                for _ in 0..i {
+                    c.keys("s").await?;
+                }
+                scribe::dip(c, POTION).await?;
+                c.keys("s").await
+            })
+        })
+    };
+    let mut all = set(&mut g);
+    while let Some(t) = block_on(all.next()) {
+        // Three requests are a dip, and the last of them brought the demon.
+        let (out, played) = if t.index % 2 == 0 {
+            (Err(Halt::Refused(Refusal::Fishes)), t.index + 2)
+        } else {
+            (Ok(()), t.index + 4)
+        };
+        assert_eq!((t.out, t.log.len()), (out, played), "copy {}", t.index);
+        assert_ne!(t.state.view.prompt.as_deref(), Some(WISH));
+    }
+    drop(all);
+    // After a demon no copy sends a word: six turns waited, four dips of three requests, and one more where none came.
+    assert_eq!(copies.lock().expect("the list").len(), 6 + 4 * 3 + 2);
+    let best = block_on(set(&mut g).best(|t| match t.out {
+        Ok(()) => Verdict::Worth(-(t.index as i64)),
+        Err(_) => Verdict::Never,
+    }));
+    let best = best.expect("a copy that no demon came to");
+    assert_eq!(best.index, 1);
+    assert_eq!(block_on(g.replay(best.log)), Ok(true));
+    assert_eq!(g.state.view.prompt, None);
 }
 
 /// From the ritual on copies of a no-wishscum hero may be the first on a level of Gehennom and on the Planes, and nowhere else.
