@@ -55,15 +55,15 @@ impl State {
         !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
     }
 
-    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
-    /// 70 seconds on the average, and the 8 without in 493, or not at all. Without a body of its own choosing it may need it to come out of
-    /// Gehennom.
+    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 55 heroes there 47 had one, or the power
+    /// of their own, and 45 of them won, but 4 of the 8 with nothing. A Rogue with no ring for other bodies had wrested his in Gehennom.
     fn hoards_blink(&self) -> bool {
-        self.wants_blink() && (!self.in_gehennom() || self.morphs())
+        self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
     }
 
-    fn wants_blink(&self) -> bool {
-        self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
+    /// Whether it has anything to teleport by there.
+    pub fn crosses(&self) -> bool {
+        self.found.power == Some(true) || self.pack.sum(Item::blinks) > 0
     }
 
     /// The scroll of teleportation that it can read for a hop on the way up, as its wand does: any but the last, which is for the Astral Plane. With the
@@ -89,10 +89,10 @@ impl State {
     /// loss too, and one that its last charge was zapped from is none.
     pub fn blinks_lost(&self, from: &State) -> i64 {
         let has = |s: &State| s.pack.sum(Item::blinks) > 0;
-        match from.wants_blink() && has(from) && !has(self) {
-            true if from.hoards_blink() => 1000,
-            true => 300,
-            false => 0,
+        if from.hoards_blink() && has(from) && !has(self) {
+            1000
+        } else {
+            0
         }
     }
 

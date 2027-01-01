@@ -3011,6 +3011,25 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         2,
         "it has no eyes"
     );
+    // After four lives on the Astral Plane that ended there with nothing to teleport by, the next begins with something, be that in Gehennom.
+    let with = |mut s: State, kind, spe| {
+        s.pack.items.push(Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        });
+        s
+    };
+    let astral = stood(plane(-5), 1500, 120, 3);
+    assert!(astral.at_special("astral"));
+    let scroll = with(stood(plane(-4), 1450, 120, 0), Kind::SCR_TELEPORTATION, 0);
+    let dust = with(stood(plane(-4), 1450, 120, 0), Kind::WAN_TELEPORTATION, -1);
+    let empty = with(valley.clone(), Kind::WAN_TELEPORTATION, 0);
+    assert_eq!(after(3, &astral, &[&empty, &scroll, &astral]), 3, "three lives");
+    assert_eq!(after(4, &astral, &[&empty, &scroll, &astral]), 2, "four");
+    assert_eq!(after(4, &astral, &[&empty, &dust, &astral]), 1, "back into Gehennom");
+    assert_eq!(after(4, &astral, &[&valley, &dust, &astral]), 3, "nobody has anything");
+    let armed = with(astral.clone(), Kind::WAN_TELEPORTATION, 0);
+    assert_eq!(after(4, &armed, &[&empty, &armed]), 2, "it ended with something");
 }
 
 /// Of 99 lives on the Planes 20 began stunned, with no new body to be had till that was over.
@@ -3879,7 +3898,7 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
     for (place, ring, amulet, means, saves, lost) in [
         (above, false, true, &empty[..], true, 1000),
         (below, true, true, &empty, true, 1000),
-        (below, false, true, &empty, false, 300),
+        (below, false, true, &empty, true, 1000),
         (above, false, false, &empty, false, 0),
         (above, false, true, &two, false, 1000),
         (above, false, true, &[(leap, 0, plain)], true, 1000),

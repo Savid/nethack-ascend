@@ -39,6 +39,9 @@ const SUDDEN: Duration = Duration::from_secs(3);
 const WORN: usize = 15;
 /// Games for one lack that make a point a dead end, and those in a row from it for what comes again.
 const TWICE: usize = 2;
+/// Lives ended on the Astral Plane with nothing to teleport by, after which the next one begins with something: those who won there without had done so in
+/// their first few.
+const BARE: usize = 4;
 /// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
 const BARREN: usize = 2;
 /// The HP of its own under which a save out of Gehennom with the Amulet is poor, and those from which one is well off. Of the lives that came onto the
@@ -128,6 +131,8 @@ pub struct Record<'a> {
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
+    /// Whether enough lives ended on the Astral Plane with nothing to teleport by, and a point with the Amulet still has something.
+    bare_aloft: bool,
     /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
     out: bool,
 }
@@ -240,8 +245,16 @@ impl<'a> Record<'a> {
                 .games
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
-            out: run.points.values().any(|p| lives(p) && p.state.came_out()),
+            bare_aloft: false,
+            out: false,
         };
+        let ended = run.games.values().filter(|g| g.end.as_ref().is_some_and(bad));
+        let bare = ended.filter(|g| g.state.at_special("astral") && g.state.ruleset.finds_gear && !g.state.crosses());
+        r.bare_aloft = bare.count() >= BARE && run.points.values().any(|p| lives(p) && p.state.carries());
+        r.out = run
+            .points
+            .values()
+            .any(|p| lives(p) && p.state.came_out() && !r.empty_handed(&p.state));
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
         let mut lacked = BTreeSet::new();
@@ -404,7 +417,8 @@ impl<'a> Record<'a> {
         self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
     }
 
-    /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
+    /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that but for something to teleport by
+    /// ([`Self::empty_handed`]), whatever else is against the points
     /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
         let out = self.out;
@@ -674,6 +688,14 @@ impl<'a> Record<'a> {
         p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
+    /// Whether a point with the Amulet has nothing to teleport by, lives have ended on the Astral Plane for that, and another has. An arch-lich teleports
+    /// to its altar there, and on foot hardly anybody comes through the crowd: 2 of 256 lives from saves on the Planes with nothing won, and 39 of 258 with
+    /// a scroll, a wand, be it an empty one, or the power. A Samurai lost 78 lives there in 94 s, and his save on the plane before had a scroll. For
+    /// one with something a hero goes back into Gehennom too.
+    fn empty_handed(&self, p: &State) -> bool {
+        self.bare_aloft && p.pack.relics().amulet && !p.crosses()
+    }
+
     /// Whether a point on the Plane of Fire in whose body few HP are left is left for another, once a game has ended there. Of 29 lives that began there with
     /// fewer than 54 one came further, of 35 with more 27 did: a Tourist lost 19 in a row among the crowd that had closed about him, and came on in all
     /// seven from the save of his arrival, 30 turns before.
@@ -812,6 +834,7 @@ impl<'a> Record<'a> {
                         || self.robbed(p)
                         || self.wanting(p)
                         || self.sinks(p)
+                        || self.empty_handed(p)
                         || self.poor_up_there(id, p)
                         || self.thin_on_fire(p)
                         || self.dazed(p),
@@ -1229,6 +1252,11 @@ impl State {
     /// Whether it has many HP of its own, or another body in hand, as a save has that is one to go back to from the planes.
     fn whole_aloft(&self) -> bool {
         self.hero.own_hp().0 >= HALE || self.holds_body()
+    }
+
+    /// Whether it holds the Amulet and something to teleport by on the Astral Plane.
+    fn carries(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && self.crosses()
     }
 
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
