@@ -5136,6 +5136,26 @@ fn an_air_elemental_shut_in_on_air_becomes_a_dragon() {
     assert_eq!(on(3, -3, true), Form::Air, "on Fire");
 }
 
+/// A Samurai stood four looks long on one square of Air as a dragon, with somebody turned to dust in each, and his life was ended as one shut in.
+#[test]
+fn a_dragon_that_fights_where_it_stands_on_air_is_not_shut_in() {
+    let mut course = Course::begun(&State::default(), Duration::ZERO, 0);
+    course.shut = 3;
+    let (air, dragon) = (Some(Form::Air), Some(Form::Dragon));
+    assert_eq!(course.shut_after(true, true, (air, air), false), 4);
+    assert_eq!(course.shut_after(true, true, (None, None), false), 4, "in its own body");
+    assert_eq!(course.shut_after(true, true, (air, air), true), 0, "it killed");
+    assert_eq!(course.shut_after(true, true, (air, dragon), false), 0);
+    assert_eq!(course.shut_after(true, true, (dragon, dragon), false), 0);
+    assert_eq!(course.shut_after(true, true, (dragon, air), false), 0, "a new body");
+    assert_eq!(course.shut_after(true, false, (air, air), false), 0, "it moved");
+    assert_eq!(
+        course.shut_after(false, true, (dragon, dragon), true),
+        4,
+        "on another plane"
+    );
+}
+
 /// Whoever stands about a wall of water is not seen from in it: an arch-lich in there that does not mean to go through strikes them and climbs out
 /// before it does anything else, and is saved elsewhere.
 #[test]

@@ -387,6 +387,17 @@ impl Course {
     }
 }
 
+impl Course {
+    /// How many looks in a row for the way over a plane have left it where it `stood`, after one more in which its body went from `was` to `now`. On Air one
+    /// that stands in another body than an air elemental's, or in which somebody `fell`, is none in vain, and with a new body they begin anew: of 82 lives
+    /// that ended shut in there 65 were a dragon's, which breathes from where it stands, and half of them had just killed.
+    pub fn shut_after(&self, air: bool, stood: bool, (was, now): (Option<Form>, Option<Form>), fell: bool) -> u16 {
+        let other = now.is_some_and(|f| f != Form::Air);
+        let fights = air && (fell || other || was != now);
+        if stood && !fights { self.shut + 1 } else { 0 }
+    }
+}
+
 /// How a life ends for which nothing is left of the Castle's wand.
 pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
 
@@ -622,8 +633,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
     // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
-    // As a dragon it stands and breathes till somebody is gone from its way.
-    let looks = if after.ruleset.finds_gear && after.depth() == AIR && after.hero.form != Some(Form::Dragon) {
+    let looks = if after.ruleset.finds_gear && after.depth() == AIR {
         PENNED
     } else {
         SHUT

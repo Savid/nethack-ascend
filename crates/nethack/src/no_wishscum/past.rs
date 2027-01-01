@@ -1495,13 +1495,18 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !portal && Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
-    let (turn, at, form) = (g.state.hero.turn, g.state.hero.at, g.state.hero.form);
+    let (turn, at, form, fell) = (
+        g.state.hero.turn,
+        g.state.hero.at,
+        g.state.hero.form,
+        g.state.kills.len(),
+    );
     let went = Box::pin(cross(g)).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
-    // Whoever became a dragon there has just begun to break out.
-    let broke = g.state.hero.form == Some(Form::Dragon) && form != g.state.hero.form;
-    let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral") && !broke;
-    g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };
+    let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
+    let fell = g.state.kills.len() > fell;
+    let air = g.state.ruleset.finds_gear && depth == AIR;
+    g.state.course.shut = g.state.course.shut_after(air, stood, (form, g.state.hero.form), fell);
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
