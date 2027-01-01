@@ -640,7 +640,8 @@ pub async fn learns(g: &mut Game) -> Result<(), Halt> {
     });
     let mut told = None;
     let judge = |t: &Tried<()>| {
-        told = Some(t.out.is_ok() && t.state.found.power != Some(false));
+        // One that died at it was told nothing.
+        told = (t.state.found.power).or(t.out.is_ok().then_some(true));
         Verdict::Never
     };
     set.best(judge).await;
