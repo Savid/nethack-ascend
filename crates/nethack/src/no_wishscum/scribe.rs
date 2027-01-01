@@ -2506,13 +2506,14 @@ pub(super) async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Makes scrolls of teleportation of its old ones for the way to the temple, where no wand of it does that. Says whether it did something.
+/// Makes scrolls of teleportation of its old ones for the way to the temple, where no wand of it does that: an empty one has a last charge one time in 121.
+/// Says whether it did something.
 pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let n = s.pile();
-    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     if g.copy || !due || bodies < if lich { 1 } else { 2 } {
         return Ok(false);
     }
