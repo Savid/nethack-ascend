@@ -2741,6 +2741,16 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
             assert_eq!(after(lives, &rich, &[&rich]), 1, "no other");
         }
     }
+    // Nobody who is out of Gehennom goes back to before that, however often a poor save from after it came to nothing: neither into it nor to the Castle.
+    let mut castle = stood(doom(26), 300, 170, 20);
+    castle.pack.items.remove(0);
+    castle.reached.remove(&Goal::Amulet);
+    for last in [&worn, &earth, &air] {
+        for lives in [1, 6, 7, 12, 13, 30] {
+            assert_eq!(after(lives, last, &[&castle, &valley, last]), 3, "{lives} lives lost");
+        }
+        assert_eq!(after(1, &valley, &[&castle, &valley]), 2, "who is not out yet");
+    }
 }
 
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some

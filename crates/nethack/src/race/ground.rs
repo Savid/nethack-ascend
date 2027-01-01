@@ -123,6 +123,8 @@ pub struct Record<'a> {
     /// Whether some game stood on a plane with the Amulet and ended, and whether one did badly on that of Air.
     risen: bool,
     lost_on_air: bool,
+    /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
+    out: bool,
 }
 
 /// How good a point is, compared in order.
@@ -159,6 +161,11 @@ fn moment(s: &State) -> (Place, i64) {
 
 fn level(s: &State) -> &str {
     s.level().map_or("", |l| &l.id)
+}
+
+/// Whether a game can go on from a point. One of a hero past saving would end at once, whatever relic it holds.
+fn lives(p: &Point<State>) -> bool {
+    p.stage == Kept::Ready && p.state.dying().is_none()
 }
 
 fn bad(end: &End) -> bool {
@@ -227,6 +234,7 @@ impl<'a> Record<'a> {
                 .games
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
+            out: run.points.values().any(|p| lives(p) && p.state.came_out()),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -383,10 +391,12 @@ impl<'a> Record<'a> {
         self.shut.contains(&id) || s.hero.wishes < self.wished || gone || spent
     }
 
-    /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.
+    /// The points a game can go on from. Whoever has come out of Gehennom with the Amulet never goes back to before that, whatever is against the points
+    /// from after it: six lives lost make one count a goal less, and a poor one on Air would have given way to one in Gehennom.
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
-        let lives = |p: &Point<State>| p.stage == Kept::Ready && p.state.dying().is_none();
-        let kept = self.run.points.iter().filter(move |(_, p)| lives(p));
+        let out = self.out;
+        let may = move |p: &Point<State>| lives(p) && (!out || p.state.came_out());
+        let kept = self.run.points.iter().filter(move |(_, p)| may(p));
         kept.map(|(id, p)| (*id, p))
     }
 
@@ -527,7 +537,7 @@ impl<'a> Record<'a> {
     }
 
     /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::poor_aloft`]) up
-    /// to the Plane of Air, and any that lies in Gehennom, where nobody goes back to who was out of it. In recorded games 533 lives began from such poor
+    /// to the Plane of Air. In recorded games 533 lives began from such poor
     /// ones after the first came to a plane, 1,953 s, and none came past Air; from the better ones 5 of 169 did, in 1,095 s. A Monk began ten with 4 to 23
     /// HP of his own and had 165 on Dlvl 10, seventeen seconds before. The way back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in
     /// 8 s, from the ten levels below once in 14 and 21 s, and from the next five once in 43. Further on than Air the poor ones do as well as others.
@@ -544,12 +554,7 @@ impl<'a> Record<'a> {
             let penned = self.failed.get(&id).is_some_and(|n| *n >= LIVES);
             return self.leads_on(p, |q| q.depth() > AIR && (q.whole_aloft() || penned && !q.poor_aloft()));
         }
-        let left = match p.hero.place.branch {
-            Branch::Planes => p.depth() >= AIR && p.poor_aloft(),
-            Branch::Gehennom | Branch::Vlad => true,
-            _ => p.poor_aloft(),
-        };
-        left && self.leads_on(p, State::whole_aloft)
+        p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
     /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom that `may` be is fit to go on from.
@@ -1029,6 +1034,11 @@ impl State {
     /// Whether it has few HP of its own and no other body in hand.
     fn poor_aloft(&self) -> bool {
         self.hero.own_hp().0 < WEAK && !self.holds_body()
+    }
+
+    /// Whether a hero that finds its gear is out of Gehennom with the Amulet.
+    fn came_out(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_gehennom()
     }
 
     /// Whether it is out of Gehennom with the Amulet and fit to go on.
