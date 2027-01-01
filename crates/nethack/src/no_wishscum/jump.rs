@@ -39,11 +39,11 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && self.name.contains("Orb of Fate")
     }
 
-    /// Whether an arch-lich can teleport by it on the Astral Plane: a scroll that is not cursed, or a wand. An empty one has a last charge one
-    /// time in 121, and copies find it (`zap.c` `zappable`).
+    /// Whether an arch-lich can teleport by it on the Astral Plane: a wand alone. An empty one has a last charge one time in 121, and copies find it
+    /// (`zap.c` `zappable`): 83 of 85 heroes who came there with no other won. Of 82 who had a good scroll on the plane before none had it there, as the
+    /// Plane of Water blanks it.
     pub(super) fn blinks(&self) -> bool {
-        let scroll = self.kind == Kind::SCR_TELEPORTATION && !self.cursed();
-        scroll || self.kind == Kind::WAN_TELEPORTATION && self.spe >= 0
+        self.kind == Kind::WAN_TELEPORTATION && self.spe >= 0
     }
 }
 
@@ -71,25 +71,13 @@ impl State {
         self.found.power == Some(true) || self.pack.sum(Item::blinks) > 0
     }
 
-    /// The scroll of teleportation that it can read for a hop on the way up, as its wand does: any but the last, which is for the Astral Plane. With the
-    /// Amulet none of them leaves the level any more, and two in three still take it across.
+    /// The scroll of teleportation that it can read for a hop on the way up, as its wand does. With the Amulet none of them leaves the level any more, and
+    /// two in three still take it across.
     pub fn hopper(&self) -> Option<char> {
-        let hops = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !i.name.contains("unpaid");
+        let hops = |i: &&Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed() && !i.name.contains("unpaid");
         let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-        let spare = self.ruleset.finds_gear && self.pack.relics().amulet && self.pack.sum(hops) > 1;
-        self.pack
-            .items
-            .iter()
-            .find(|i| hops(i))
-            .filter(|_| spare && sees)?
-            .letter
-    }
-
-    /// Whether it has one wand for that and no more, which scrolls don't stand in for: a Rogue wrested his on Dlvl 37 with a scroll in hand, and that was
-    /// washed blank on the Plane of Water.
-    pub fn saves_wand(&self) -> bool {
-        let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.blinks();
-        self.hoards_blink() && self.pack.sum(wand) == 1
+        let able = self.ruleset.finds_gear && self.pack.relics().amulet && sees;
+        self.pack.items.iter().find(hops).filter(|_| able)?.letter
     }
 
     /// Whether what it has is that last one.
@@ -575,19 +563,16 @@ fn stock(s: &State) -> u32 {
     s.pack.sum(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed()) + s.pack.charges(Kind::WAN_TELEPORTATION)
 }
 
-/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed, unless
-/// that is the last thing for the Astral Plane. On its way up the scrolls go before the wand, which no curse takes, and one teleport of them all stays:
-/// each of twelve heroes that came to the Astral Plane with something to teleport by won there.
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed. On its way up the
+/// scrolls go before the wand, which neither a curse nor water takes, and which does for the Astral Plane when it is empty.
 fn slips(s: &State) -> Vec<String> {
     let power = s.wills() && s.found.power != Some(false);
     let power = power.then(|| r"#teleport\r".to_owned());
     let [wand, scroll] = things(s);
-    let reads = !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0));
+    let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
     if bars(s) {
-        let spare = scroll.filter(|_| reads).or(wand).filter(|_| stock(s) > 1);
-        return power.into_iter().chain(spare).collect();
+        return power.into_iter().chain(scroll.or(wand)).collect();
     }
-    let scroll = scroll.filter(|_| !s.saves_blink() && reads);
     power.into_iter().chain(wand).chain(scroll).collect()
 }
 

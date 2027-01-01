@@ -689,10 +689,10 @@ impl<'a> Record<'a> {
         p.depth() >= AIR && p.poor_aloft() && self.leads_on(p, State::whole_aloft)
     }
 
-    /// Whether a point with the Amulet has nothing to teleport by, lives have ended on the Astral Plane for that, and another has. An arch-lich teleports
-    /// to its altar there, and on foot hardly anybody comes through the crowd: 2 of 256 lives from saves on the Planes with nothing won, and 39 of 258 with
-    /// a scroll, a wand, be it an empty one, or the power. A Rogue lost 68 lives there in 49 s, and his save on Fire had a scroll. For
-    /// one with something a hero goes back into Gehennom too.
+    /// Whether a point with the Amulet has nothing to teleport by on the Astral Plane, lives have ended there for that, and another has. An arch-lich
+    /// teleports to its altar, and on foot hardly anybody comes through the crowd: of 21 heroes who came there with nothing 11 won, of 118 with a wand or
+    /// the power 116, and 2 of 256 lives from saves on the Planes with nothing did. A Monk lost 50 lives there in 67 s. For one with something a hero goes
+    /// back into Gehennom too.
     fn empty_handed(&self, p: &State) -> bool {
         self.bare_aloft && p.pack.relics().amulet && !p.transports()
     }

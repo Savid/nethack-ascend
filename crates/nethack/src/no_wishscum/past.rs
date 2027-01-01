@@ -1372,7 +1372,7 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
     // Nobody teleports in the Valley.
     let barred = s.barred.contains(&s.hero.place) || s.dungeon.special("valley") == Some(s.hero.place);
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
-    let able = calm && hands && !barred && !s.saves_wand();
+    let able = calm && hands && !barred && !s.saves_blink();
     let up = s.level().and_then(Level::up);
     let (Some(wand), Some(up)) = (
         wand.filter(|_| able && s.pack.charges(Kind::WAN_TELEPORTATION) == 0),

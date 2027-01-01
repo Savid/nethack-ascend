@@ -3028,13 +3028,13 @@ fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
         rows: vec![view(1500, &seen)],
     });
     assert!(astral.at_special("astral"));
-    let scroll = with(stood(plane(-4), 1450, 120, 0), Kind::SCR_TELEPORTATION, 0);
-    let dust = with(stood(plane(-4), 1450, 120, 0), Kind::WAN_TELEPORTATION, -1);
+    let wand = with(stood(plane(-3), 1450, 120, 0), Kind::WAN_TELEPORTATION, 0);
+    let paper = with(stood(plane(-3), 1450, 120, 0), Kind::SCR_TELEPORTATION, 0);
     let empty = with(valley.clone(), Kind::WAN_TELEPORTATION, 0);
-    assert_eq!(after(3, &astral, &[&empty, &scroll, &astral]), 3, "three lives");
-    assert_eq!(after(4, &astral, &[&empty, &scroll, &astral]), 2, "four");
-    assert_eq!(after(4, &astral, &[&empty, &dust, &astral]), 1, "back into Gehennom");
-    assert_eq!(after(4, &astral, &[&valley, &dust, &astral]), 3, "nobody has anything");
+    assert_eq!(after(3, &astral, &[&empty, &wand, &astral]), 3, "three lives");
+    assert_eq!(after(4, &astral, &[&empty, &wand, &astral]), 2, "four");
+    assert_eq!(after(4, &astral, &[&empty, &paper, &astral]), 1, "back into Gehennom");
+    assert_eq!(after(4, &astral, &[&valley, &paper, &astral]), 3, "nobody has anything");
     let armed = with(astral.clone(), Kind::WAN_TELEPORTATION, 0);
     assert_eq!(after(4, &armed, &[&empty, &armed]), 2, "it ended with something");
 }
@@ -3907,8 +3907,9 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
         (below, true, true, &empty, true, 1000),
         (below, false, true, &empty, false, 300),
         (above, false, false, &empty, false, 0),
-        (above, false, true, &two, false, 1000),
-        (above, false, true, &[(leap, 0, plain)], true, 1000),
+        (above, false, true, &two, true, 1000),
+        // Water blanks a scroll before he is there.
+        (above, false, true, &[(leap, 0, plain)], false, 0),
         // Neither works.
         (
             above,
@@ -3921,8 +3922,6 @@ fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
     ] {
         let s = holds(place, ring, amulet, means);
         assert_eq!(s.saves_blink(), saves, "{place:?} {ring} {means:?}");
-        let wand = means.iter().any(|(k, spe, _)| *k == wand && *spe >= 0);
-        assert_eq!(s.saves_wand(), wand && lost == 1000, "paper is no wand: {means:?}");
         assert_eq!(holds(place, ring, amulet, &[]).blinks_lost(&s), lost);
         assert_eq!(holds(place, ring, amulet, &empty).blinks_lost(&s), 0);
     }
@@ -6484,8 +6483,16 @@ fn an_arch_lich_teleports_up_by_what_it_can_spare_where_it_has_no_power_of_its_o
         (Form::Lich, false, 2, 0, true, "one of two scrolls"),
         (Form::Lich, false, 0, 2, true, "one of two charges"),
         (Form::Lich, false, 1, 1, true, "one of the two"),
-        (Form::Lich, false, 1, 0, false, "the last is for the Astral Plane"),
-        (Form::Lich, false, 0, 1, false, "the last charge too"),
+        (
+            Form::Lich,
+            false,
+            1,
+            0,
+            true,
+            "water blanks the last scroll before the Astral Plane",
+        ),
+        (Form::Lich, false, 0, 1, true, "the empty wand does for that"),
+        (Form::Lich, false, 0, 0, false, "the empty wand alone"),
         (
             Form::Xorn,
             true,
