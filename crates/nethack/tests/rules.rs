@@ -6022,6 +6022,29 @@ fn a_hero_of_its_own_body_lays_its_suit_by_for_the_amulet() {
     assert!(!lays(&NO_WISHSCUM_OWN, cursed, sound, false) && !lays(&NO_WISHSCUM_OWN, sound, cursed, false));
 }
 
+/// A Caveman's copies lifted the Amulet, and the one with hands, his suit and 2 HP went before a dragon with 150: 102 lives began from such saves.
+#[test]
+fn gear_from_the_sanctum_counts_for_who_lives_to_use_it() {
+    let climbs = |hp, charges, form, suit| {
+        let mut s = changer(&NO_WISHSCUM_OWN);
+        s.hero.hp = hp;
+        s.hero.form = form;
+        s.pack.items[0].spe = charges;
+        nethack::legs::sanctum::climbs(&s, suit)
+    };
+    let (lich, dragon) = (Some(Form::Lich), Some(Form::Dragon));
+    assert!(climbs(2, 0, lich, 9) < climbs(65, 0, dragon, 0));
+    assert!(climbs(2, 2, lich, 9) < climbs(150, 2, dragon, 0));
+    assert!(
+        climbs(60, 2, lich, 9) > climbs(150, 2, dragon, 0),
+        "with HP left it is worth more"
+    );
+    assert!(
+        climbs(60, 1, lich, 0) > climbs(60, 0, lich, 9),
+        "a charge before the suit"
+    );
+}
+
 /// That suit stays in the pack till it has hands to put it on again.
 #[test]
 fn a_hero_of_its_own_body_carries_its_suit_out_of_the_sanctum() {

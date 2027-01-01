@@ -693,7 +693,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     const BLINKS: usize = 6;
     /// The zaps of an empty wand.
     const WRINGS: usize = 24;
-    /// The sets more for a hero of its own body that would come out with no hands to put its armor on, in which no copy takes such a body.
+    /// The sets more for a hero of its own body that would come out with few HP, or with no hands to put its armor on: then no copy takes such a body.
     const DRESSED: usize = 2;
     let s = &g.state;
     let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
@@ -709,9 +709,6 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let says = s.ruleset.own_body && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
     // One of its own body goes up in its suit, which a worm's and a dragon's body burst. So its copies go down with that in the pack: all where nobody is
     // near, every other one where somebody is, and none with a foe beside it, as most suits take five turns.
-    const POINT: i64 = 18;
-    /// What hands are worth to it, with which it dresses: a Valkyrie came out as a dragon where a lich with the same pack stood beside the altar.
-    const HANDS: i64 = 200;
     let handless = |s: &State| s.hero.form.is_some_and(|f| !f.hands());
     let suit = s.pack.armor(Slot::Suit).filter(|_| s.ruleset.own_body);
     let suit = suit.map(|i| (i.id, i64::from(i.ac())));
@@ -749,25 +746,18 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         if t.died() || !lifts {
             return Verdict::Never;
         }
-        // What light armor it leaves on the floor there nobody fetches.
-        let light = shape::PIECE * loot::light(s);
-        // A dragon and a worm wear none of it and have no hands to zap or to dress with, so one of its own body goes up bare till that one ends.
-        let on = if s.ruleset.own_body {
-            shape::PIECE * loot::light_on(s) - if handless(s) { HANDS } else { 0 }
-        } else {
-            0
-        };
         // Without that ring a hero of its own body has no other one in need: a Caveman lost his there, and climbed for 465 s with five charges unused.
         let ring = if says && !s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) {
             300
         } else {
             0
         };
-        Verdict::Worth(
-            i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light + on
-                - ring
-                - suit.filter(|_| !brings(s)).map_or(0, |(_, ac)| POINT * ac),
-        )
+        if s.ruleset.own_body {
+            return Verdict::Worth(climbs(s, suit.filter(|_| brings(s)).map_or(0, |(_, ac)| ac)) - ring);
+        }
+        // What light armor it leaves on the floor there nobody fetches.
+        let light = shape::PIECE * loot::light(s);
+        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light)
     };
     let mut best: Option<(i64, Tried<Option<Step>>)> = None;
     let (began, mut sets, mut more) = (g.clock.now(), 0, 0);
@@ -775,8 +765,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let jumps = g.state.leaps_as_lich();
     let most = if jumps { 2 * SETS } else { SETS };
     for n in 0..most + DRESSED {
-        let dressed = best.is_some();
-        if !dressed && n == most {
+        let dressed = best.as_ref().is_some_and(|(_, t)| handless(&t.state));
+        if best.is_none() && n == most {
             break;
         }
         sets += 1;
@@ -835,7 +825,11 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             break;
         }
         match &best {
-            Some((_, t)) if t.state.ruleset.own_body && handless(&t.state) && more < DRESSED => more += 1,
+            Some((_, t))
+                if t.state.ruleset.own_body && (handless(&t.state) || t.state.hero.hp < FIT) && more < DRESSED =>
+            {
+                more += 1;
+            }
             Some(_) => break,
             None => {}
         }
@@ -849,6 +843,30 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let took = g.clock.now().saturating_sub(began);
     tracing::info!(went, sets, more, on = loot::light_on(&g.state), ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     Ok(went)
+}
+
+/// The HP from which on gear brings whoever has the Amulet any further.
+const FIT: i32 = 40;
+
+/// How good a place a hero of its own body begins its way up from, as it has the Amulet: what it wears and its hands help who lives to use them. `suit` is
+/// the AC of the one that it carries out.
+///
+/// From 40 such saves heroes came up 13 levels with a charge left, as far as their games went, and 6 with none; with a charge and fewer than 40 HP 11. By
+/// the levels that lives climbed within a minute of 155 saves on the three lowest levels: with fewer than 10 HP 0.4, than 20 1.7, than 40 2.6, than 70 3.0,
+/// and 5.5 with more. With a charge and 40 HP a suit brought 8.2 in place of 2.9, and nothing where either lacked. A charge wants hands to be zapped: 4.5
+/// with such and 2.7 without, and with none they were no gain.
+pub fn climbs(s: &State, suit: i64) -> i64 {
+    const WHOLE: i64 = 100;
+    let hp = i64::from(s.hero.hp);
+    let charges = i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5));
+    let hands = charges > 0 && s.hero.form.is_none_or(Form::hands);
+    let gear = 10 * suit + 5 * (loot::light(s) + loot::light_on(s));
+    let gear = if charges > 0 && s.hero.hp >= FIT {
+        gear
+    } else {
+        gear / 5
+    };
+    hp.min(WHOLE) + (hp - WHOLE).max(0) / 2 + 80 * charges.min(1) + 20 * charges + if hands { 50 } else { 0 } + gear
 }
 
 /// Where the `n`th jump to a square goes that somebody is likely to stand on: beside it. The level is made with a devil on the altar itself, and whoever
@@ -896,6 +914,11 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 } else {
                     0
                 };
+                if has > 0 && s.ruleset.own_body {
+                    let suits = |i: &&Item| i.slot() == Some(Slot::Suit);
+                    let suit = s.pack.items.iter().filter(suits).map(|i| i64::from(i.ac())).max();
+                    return Verdict::Worth(has + climbs(s, suit.unwrap_or(0)));
+                }
                 Verdict::Worth(i64::from(s.hero.hp) + hands + has + shape::PIECE * loot::light(s))
             }
             _ => Verdict::Never,
