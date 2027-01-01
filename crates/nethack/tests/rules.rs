@@ -22,7 +22,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{ink, past, shape};
+use nethack::no_wishscum::{ink, jump, past, shape};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::watch::{Bare, Course};
@@ -6729,4 +6729,72 @@ fn no_last_charge_is_wrested_into_a_floor_that_may_be_the_towers() {
         s.hero.place = Place::new(Branch::Gehennom, level);
         assert_eq!(s.wrests().is_some(), wrests, "level {level}");
     }
+}
+
+/// What covets a relic teleports where a level bars that to others (`teleport.c` `noteleport_level`), and an arch-lich covets the Book. Only a lord of
+/// demons on the level keeps it from that.
+#[test]
+fn a_hero_with_a_power_of_its_own_teleports_up_out_of_the_valley_as_an_arch_lich() {
+    let stands = |energy: u32, form: Form, rings: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let land: Vec<_> = (3..=68u8)
+            .map(|x| format!("[{},{FLOOR}]", Square::new(x, 10).cell()))
+            .collect();
+        let seen = format!(
+            r#""whole":1,"hero":{{"x":4,"y":10,"dn":1,"dl":1,"dep":26}},"land":[{}],"ways":[{{"i":{},"up":1}}]"#,
+            land.join(","),
+            Square::new(68, 10).cell()
+        );
+        let row = view(5, &seen);
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![row],
+        });
+        s.view.text = format!("St:18 Dx:9 Co:11 Pw:{energy}(95)");
+        s.hero.form = Some(form);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        s.pack
+            .items
+            .extend(both.iter().filter(|_| rings).map(|k| item(*k, 1, Bless::Uncursed)));
+        assert!(s.at_special("valley"));
+        s
+    };
+    let vaults = |s: &State| jump::vaults(s);
+    let mut s = stands(60, Form::Lich, false);
+    assert!(!vaults(&s), "nobody knows of the power");
+    s.take(says(6, "You don't know that spell."));
+    assert!(!vaults(&s) && s.found.power == Some(false), "it has none");
+    s.take(says(7, "You feel very jumpy."));
+    assert!(vaults(&s), "of the Wizard whom a worm swallowed");
+    // Each of these alone is against it.
+    for (energy, form, rings, told, why) in [
+        (29, Form::Lich, true, "", "without the energy"),
+        (60, Form::Xorn, false, "", "no lich, and no way to be one"),
+        (60, Form::Lich, true, "You feel less jumpy.", "a gremlin took the power"),
+    ] {
+        let mut s = stands(energy, form, rings);
+        s.found.power = Some(true);
+        s.take(says(8, told));
+        assert!(!vaults(&s), "{why}");
+    }
+    let mut s = stands(60, Form::Xorn, true);
+    s.found.power = Some(true);
+    assert!(vaults(&s), "with the rings it becomes one");
+    // A lord of demons kept it from that, until he is dead.
+    s.found.refused = Some(s.hero.place);
+    assert!(!vaults(&s), "it asks there no more");
+    s.take(says(9, "You kill Asmodeus!"));
+    assert!(vaults(&s), "the lord is dead");
+    let mut s = stands(60, Form::Lich, true);
+    s.found.power = Some(true);
+    s.hero.at = Square::new(60, 10);
+    assert!(!vaults(&s), "it walks the last steps");
+    s.hero.at = Square::new(4, 10);
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    assert!(!vaults(&s), "on the way down");
 }

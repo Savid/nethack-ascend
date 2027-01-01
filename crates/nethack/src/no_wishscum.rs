@@ -370,6 +370,14 @@ pub struct Notes {
     /// How often it did so in the Sanctum, by its own will.
     #[serde(default)]
     pub crossed: u32,
+    /// How often it did so on its way up with the Amulet, by a power of its own, on the other levels that bar it to others: a win tells of it.
+    #[serde(default)]
+    pub vaulted: u32,
+    /// Whether it has that power, once the game told or a copy asked for it, and the level where a lord of demons kept it from that as an arch-lich.
+    #[serde(default)]
+    pub power: Option<bool>,
+    #[serde(default)]
+    pub refused: Option<Place>,
     /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
     #[serde(default)]
     pub strayed: u32,
