@@ -505,7 +505,10 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let last = |kind: K, keep: u32| s.pack.charges(kind) <= keep && !s.hero.below(20);
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
-        (K::WAN_WISHING, _) if s.ruleset.finds_gear && s.stray(i) => Some(Refusal::StrayWand),
+        (K::WAN_WISHING, _) if s.ruleset.finds_gear && s.stray(i) => {
+            let due = s.heir().is_some_and(|w| w.id == i.id);
+            (!due).then_some(Refusal::StrayWand)
+        }
         (K::WAN_WISHING, _) => None,
         // One that nobody has named is known by its chest: a Wizard was refused the zaps that wrest its last wish 864 times.
         _ if i.kind.is_unknown() && s.granter().is_some_and(|w| w.id == i.id) => None,
@@ -682,7 +685,7 @@ fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refus
     let shed = shed || verb == Verb::Drop && (bagged || digs);
     // A keeper in his door lets out nobody who has what is his.
     let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
-    if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
+    if (kept(s, i) || i.smoky() || s.windfall(i)) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
         return Some(Refusal::Keeps(i.name.clone()));
     }
     match aim {
@@ -792,7 +795,7 @@ impl fmt::Display for Refusal {
             RelicEarly(i) => write!(f, "{i} is used only on the vibrating square"),
             BagExplodes(i) => write!(f, "putting {i} in a bag of holding blows it up with everything in it"),
             Keeps(i) => write!(f, "the line keeps {i}"),
-            StrayWand => f.write_str("no wish comes of a wand of wishing that is not the Castle's"),
+            StrayWand => f.write_str("a wand of wishing that is not the Castle's waits till that one grants no more, and is paid for and not empty"),
             HardFloor => f.write_str("this level's floor cannot be dug through: take its stairs"),
             ElberethInGehennom => f.write_str("Elbereth scares nothing in Gehennom"),
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),

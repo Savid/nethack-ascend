@@ -156,6 +156,9 @@ pub struct Notes {
     /// The wands of wishing it came to hold that are not the Castle's.
     #[serde(default)]
     pub strays: Vec<u32>,
+    /// How many wishes came of a wand that is not the Castle's: a win tells of them.
+    #[serde(default)]
+    pub windfalls: u32,
     /// The last turn on which it put out the candles in its pack.
     #[serde(default)]
     pub snuffed: i64,
@@ -706,9 +709,6 @@ pub fn rank(s: &State) -> Vec<i64> {
 
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
-    if s.declines() {
-        return None;
-    }
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const COAT: Wish = Wish::blessed(Kind::CLOAK_OF_MAGIC_RESISTANCE);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);

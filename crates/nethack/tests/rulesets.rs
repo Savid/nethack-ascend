@@ -638,9 +638,10 @@ fn no_copy_tries_the_wand_that_grants() {
 }
 
 /// A wand of wishing fell from a dying monster in one copy of a stretch, that copy was played on for what it held, and a Monk had two wishes of
-/// it. No copy is chosen for such a wand now, and nobody zaps it. Only the one out of the Castle's chest grants.
+/// it. No copy is chosen for such a wand now, and none zaps it. The hero does, once the one out of the Castle's chest grants no more, and holds on to
+/// it till then.
 #[test]
-fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
+fn a_wand_of_wishing_she_came_across_waits_for_the_castle_s_and_then_grants() {
     let wand = |id, letter, kind| Item {
         id,
         letter: Some(letter),
@@ -668,7 +669,12 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     s.pack.items.push(wand(7, 'q', Kind::WAN_WISHING));
     assert_eq!((s.gear(), s.ready_for(Part::Castle).share), (gear, ready));
     assert!(s.granter().is_none() && !s.grants());
-    assert_eq!(refuse(&s, &zap('q')), Some(Refusal::StrayWand));
+    assert_eq!(
+        refuse(&s, &zap('q')),
+        Some(Refusal::StrayWand),
+        "the Castle comes first"
+    );
+    assert!(matches!(refuse(&s, &Request::keys("dq")), Some(Refusal::Keeps(_))));
     assert!(fishes(&s, &zap('q').json(), place) && fishes(&s, &Request::keys("Eq").json(), place));
     // The other one is spent, so that copies may wrest its last wish, and still not zap this one.
     s.pack.items.push(wand(8, 'r', Kind::WAN_WISHING));
@@ -682,6 +688,25 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     }
     assert!(other.mistakes());
     assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
+    // With a wish to wrest from that one yet she leaves the other alone.
+    s.reached.insert(Goal::Wand);
+    assert_eq!(refuse(&s, &zap('q')), Some(Refusal::StrayWand));
+    let mut gone = s.clone();
+    gone.pack.items.retain(|i| i.id != 8);
+    s.found.spent = true;
+    for mut s in [s, gone] {
+        assert!(s.heir().is_some_and(|w| w.id == 7) && refuse(&s, &zap('q')).is_none());
+        assert!(!s.recharges() && fishes(&s, &zap('q').json(), place), "never a copy");
+        let own = s.pack.items.iter_mut().find(|i| i.id == 7).expect("the wand");
+        own.name = "a wand of wishing (unpaid, 500 zorkmids)".to_owned();
+        assert_eq!(refuse(&s, &zap('q')), Some(Refusal::StrayWand), "a shop's");
+        let own = s.pack.items.iter_mut().find(|i| i.id == 7).expect("the wand");
+        (own.name, own.spe) = ("a wand of wishing".to_owned(), 0);
+        assert!(
+            s.heir().is_none() && refuse(&s, &Request::keys("dq")).is_none(),
+            "empty"
+        );
+    }
 }
 
 /// A ring of polymorph gives bodies for no charge to whoever wears the one that chooses beside it. Copies wear it for the hero, who has it off again. An
@@ -1378,11 +1403,10 @@ fn a_copy_that_changes_nothing_by_all_it_asks_is_over() {
     assert!(block_on(asks(&mut g, false)).is_ok(), "the game itself");
 }
 
-/// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
-/// random, after five more questions.
+/// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for what she wants most, and a win tells how many wishes came so.
 #[test]
-fn a_wish_of_a_wand_she_did_not_know_is_declined() {
-    for (castle, declines) in [(None, true), (Some(8), true), (Some(7), false)] {
+fn a_wish_of_a_wand_she_did_not_know_is_made_and_counted() {
+    for (castle, counts) in [(None, 1), (Some(8), 1), (Some(7), 0)] {
         let machine = Arc::new(Fake {
             world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
             copies: None,
@@ -1413,12 +1437,13 @@ fn a_wish_of_a_wand_she_did_not_know_is_declined() {
         s.found.bridge.wand = castle;
         s.does(&Request::keys("zq").json());
         s.view.prompt = Some("For what do you wish?".to_owned());
-        assert_eq!(s.next_wish().is_none(), declines);
+        let wish = s.next_wish().expect("a wish");
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
         let _ = block_on(nethack::moves::steady(&mut g));
         let world = machine.world.lock().expect("the world");
         let first: Value = serde_json::from_str(world.asked.first().expect("an answer")).expect("a request");
-        assert_eq!(first["keys"].as_str() == Some(r"nothing\r"), declines, "{first}");
+        assert_eq!(first["keys"].as_str(), Some(format!(r"{wish}\r").as_str()), "{first}");
+        assert_eq!(g.state.found.windfalls, counts, "{castle:?}");
     }
 }
 

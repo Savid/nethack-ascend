@@ -302,10 +302,13 @@ impl Game {
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
+            // No game goes on as a copy whose wand turned out to be one of wishing, wherever it zapped that.
+            let stray = self.state.asked_by_stray();
             // Whoever lifts the Amulet first is granted a wish for certain, and the game itself goes on to lift it.
-            let lifts = before.invoked() && !before.pack.relics().amulet && asked(&self.state);
+            let lifts = before.invoked() && !before.pack.relics().amulet && asked(&self.state) && !stray;
             // So does who wrests the last one from the Castle's wand.
             let wrests = before.found.bridge.dry
+                && !stray
                 && self.state.view.messages.iter().any(|m| m.contains("You wrest"))
                 && asked(&self.state);
             let new = !strays && (fell || self.state.hero.place != before.hero.place) || lifts || wrests;
@@ -374,6 +377,7 @@ impl Game {
             let follows = !self.thrown && step.expect.is_some();
             let (from, known) = (self.state.hero.place, self.state.dungeon.clone());
             let off = self.state.hero.at;
+            let stray = !refused && self.state.asked_by_stray();
             if !refused {
                 self.state.does(&step.request);
             }
@@ -412,6 +416,7 @@ impl Game {
             };
             *count += u32::from(blinked);
             self.state.found.molts += u32::from(self.state.molted());
+            self.state.found.windfalls += u32::from(stray && !crate::legs::stock::asked(&self.state));
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
             let to = self.state.hero.place;

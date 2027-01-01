@@ -24,7 +24,7 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         .iter()
         .find(|i| s.stray(i) && !s.found.strays.contains(&i.id));
     if let Some(id) = stray.map(|i| i.id) {
-        tracing::info!(id, castle = ?s.found.bridge.wand, text = %s.progress().summary, "a wand of wishing it does not use: it is not the Castle's");
+        tracing::info!(id, castle = ?s.found.bridge.wand, text = %s.progress().summary, "a wand of wishing that is not the Castle's");
         g.state.found.strays.push(id);
     }
     if g.state.mistakes() && Box::pin(another(g)).await? {
@@ -94,6 +94,41 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     granted(g).await
+}
+
+/// Wishes with a wand of wishing that it came across, once the Castle's grants no more ([`State::heir`]). The game itself zaps it, as it is: no scroll
+/// charges it, and no copy wrests its last wish. This is asked before the legs, as in Gehennom and with the Amulet a hero never gets to [`wish`]. Nobody
+/// tells how many charges it has, so it is zapped till that does nothing. Says whether it did something.
+pub async fn inherit(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    // It takes one turn, for which a hero that is not hurt needs no peace.
+    let able = !g.copy && !s.view.engulfed && s.view.prompt.is_none() && s.hero.form.is_none_or(Form::hands);
+    let able = able && !(s.hurt() && s.pressed(1));
+    let Some(wand) = s.heir().filter(|_| able).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match Box::pin(unlucky(g)).await? {
+        Luck::Waits => return Ok(true),
+        Luck::Bars => return Ok(false),
+        Luck::Serves => {}
+    }
+    g.keys(format!("z{wand}")).await?;
+    if g.state
+        .view
+        .messages
+        .iter()
+        .any(|m| m.contains("Unfortunately, nothing happens"))
+    {
+        let count = g.state.luck();
+        g.state.hero.favor.fell((count + 1).max(0));
+    }
+    tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, text = %g.state.progress().summary, "a zap of a wand of wishing that is not the Castle's");
+    if stock::asked(&g.state) {
+        return granted(g).await;
+    }
+    // Under too great a load, or in a body with no hands that nobody knew of, there is no zap.
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Answers what the wand asks, and sees that it has what it was granted.

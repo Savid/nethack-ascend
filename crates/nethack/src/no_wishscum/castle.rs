@@ -201,13 +201,26 @@ impl State {
     }
 
     /// Whether a thing is a wand of wishing that is not the Castle's. One monster in some 15,000 leaves one in Gehennom as it dies (`mon.c`), and of the
-    /// copies of a stretch the one it fell to was played on: a Monk had two wishes of it. Nobody uses such a wand.
+    /// copies of a stretch the one it fell to was played on: a Monk had two wishes of it. So it counts for nothing where a copy is chosen or loot is
+    /// weighed, and no copy zaps it.
     pub fn stray(&self, i: &Item) -> bool {
         i.kind == Kind::WAN_WISHING && self.found.bridge.wand != Some(i.id)
     }
 
+    /// Whether a thing is such a wand that it may yet wish with: no shop's, and not known to be empty. It holds on to one. Of the heroes whose
+    /// saves were looked through 28 had one in the pack past the Castle, and all but one of these had taken it up before they came there.
+    pub fn windfall(&self, i: &Item) -> bool {
+        self.ruleset.finds_gear && self.stray(i) && i.spe > 0 && !i.name.contains("unpaid")
+    }
+
+    /// The wand that takes the place of the Castle's once that one grants no more. Not before: the way to the Castle stays as it is, and so does all that is
+    /// judged by whether its wand still has a wish in it.
+    pub fn heir(&self) -> Option<&Item> {
+        self.pack.find(|i| self.windfall(i)).filter(|_| self.grown_up())
+    }
+
     /// Whether a wish it is asked for comes of a zap of any wand but the Castle's, which it may not have known for what it was.
-    pub fn declines(&self) -> bool {
+    pub fn asked_by_stray(&self) -> bool {
         self.ruleset.finds_gear
             && stock::asked(self)
             && self.zapped().is_some_and(|id| self.found.bridge.wand != Some(id))
@@ -1448,6 +1461,7 @@ async fn make_room(g: &mut Game) -> Result<(), Halt> {
         let best = s.weapon().map(|w| w.id);
         let spare = |i: &&Item| {
             let kept = i.on() || i.worn.has(Worn::WIELDED) || i.kind.digs() || loot::plays(i) || Some(i.id) == best;
+            let kept = kept || s.windfall(i);
             !kept && i.kind.class() != Class::Food && i.contents.is_empty() && i.kind != Kind::UNICORN_HORN
         };
         let rank = |i: &&Item| match i.kind.class() {
