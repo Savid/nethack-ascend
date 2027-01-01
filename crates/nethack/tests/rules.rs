@@ -6311,6 +6311,8 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
     let died = || End::Died("killed by a dragon".to_owned());
     assert_ne!(from(7, 2, died()), PointId(1));
     assert_eq!(from(7, 4, died()), PointId(1));
+    // Some die on a screen that closes before the last words are read.
+    assert_eq!(from(7, 4, End::Exited("its terminal closed".to_owned())), PointId(1));
     assert_eq!(from(7, 2, lost()), PointId(1));
     assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
 }

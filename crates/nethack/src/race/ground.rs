@@ -173,8 +173,10 @@ fn lives(p: &Point<State>) -> bool {
     p.stage == Kept::Ready && p.state.dying().is_none()
 }
 
+/// Whether a game came to nothing. Who is struck many times in one turn may die on a screen that closes before the last words are read: 20 of a
+/// Samurai's lives beside Orcus ended so, and none counted against the save they began from.
 fn bad(end: &End) -> bool {
-    matches!(end, End::Died(_) | End::Restore(_))
+    matches!(end, End::Died(_) | End::Restore(_) | End::Exited(_))
 }
 
 /// What a game ended for want of, or could find no way about: no other dice mend that, as they may what killed it.
