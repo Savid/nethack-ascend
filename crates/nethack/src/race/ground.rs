@@ -702,16 +702,15 @@ impl<'a> Record<'a> {
     /// from all the way down. [`no_wishscum::lifts`] counts it for ten levels, and a dozen bodies or a fresh save outweighed that.
     fn sinks(&self, p: &State) -> bool {
         const LIVES: usize = 3;
-        /// The same for one that drank it as nothing else led on, which is further than the save before that. Of 424 lives from such saves two came
-        /// past the town, none of the 199 after the sixth, in 227 s, and from older saves with a potion one did in 33 s.
-        const DRUNK: usize = 6;
         /// The games from a save that has one after which it is no better.
         const TRIED: usize = 6;
         let lives = self.sunk.get(&p.amulet_at).copied().unwrap_or(0);
         p.ruleset.finds_gear
-            && lives >= if p.found.drunk { DRUNK } else { LIVES }
+            && lives >= LIVES
             && p.below_town()
             && p.lifts_held() == 0
+            // One that drank it as nothing else led on is further than the save before that.
+            && !p.found.drunk
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
                 q.amulet_at == p.amulet_at

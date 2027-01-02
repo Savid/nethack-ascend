@@ -2741,10 +2741,7 @@ fn a_save_below_orcus_town_without_a_potion_gives_way_to_one_that_has_it() {
     }
     let mut drank = lacks.clone();
     drank.found.drunk = true;
-    for (lives, begins) in [([0, 5], 2), ([0, 6], 1), ([6, 6], 2)] {
-        let why = "it drank it as nothing else led on";
-        assert_eq!(next(&lives, &[&has, &drank]), begins, "{why}, {lives:?}");
-    }
+    assert_eq!(next(&[0, 3], &[&has, &drank]), 2, "it drank it as nothing else led on");
     // Past the town it has no use for one, and the potion of another climb is none of its own.
     assert_eq!(next(&[0, 3], &[&has, &bodied(9, 1300)]), 2);
     let mut other = has.clone();
