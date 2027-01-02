@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 
 use super::live::{apart, search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
@@ -613,12 +614,37 @@ async fn stays(g: &mut Game, copies: usize, turns: i64) -> Option<(i64, Tried<()
     best
 }
 
+/// The sets of copies on one level, on the way up, that looked through rock for its stairs in vain, and that became a cockatrice in vain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Peered {
+    pub looks: u8,
+    pub stones: u8,
+}
+
+impl State {
+    /// What was in vain on its level.
+    fn peered(&mut self) -> &mut Peered {
+        let id = self.level().map(|l| l.id.clone()).unwrap_or_default();
+        self.found.peered.entry(id).or_default()
+    }
+
+    /// Takes in what a life before it did in vain.
+    pub fn peers_on(&mut self, before: &State) {
+        for (id, had) in &before.found.peered {
+            let all = self.found.peered.entry(id.clone()).or_default();
+            (all.looks, all.stones) = (all.looks.max(had.looks), all.stones.max(had.stones));
+        }
+    }
+}
+
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
 /// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. On the way up they go on
 /// from there for some turns, and what else it has is tried for as many: the game goes on as the best of all. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
+    /// The sets in vain on one level below the Planes after which it is no way any more: of those after them 4 in 100 came to something, in 338 games.
+    const VAIN: u8 = 2;
     const TURNS: usize = 8;
     const WAITS: usize = 12;
     const KOPS: usize = 4;
@@ -654,6 +680,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
     // The Planes let nobody go on past him.
     let weighs = climbs && !s.in_branch(Branch::Planes);
+    if weighs && g.state.peered().stones >= VAIN {
+        return Ok(false);
+    }
+    let s = &g.state;
     let (from, end) = (s.clone(), s.hero.turn + SPAN);
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
@@ -763,6 +793,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         if set.better(&mut best, &mut judge).await {
             break;
         }
+    }
+    if weighs && best.is_none() {
+        g.state.peered().stones += SETS as u8;
     }
     let Some((worth, best)) = best else {
         tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
@@ -1723,6 +1756,9 @@ async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
 async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     /// How many sets look while they find parts that were not seen.
     const SETS: usize = 2;
+    /// The sets in vain on one level after which it goes the way of one that came far at once. The first two found the stairs 49 times in 100, the sixth to
+    /// tenth 10 times and those after them 4 to 8, in 338 games.
+    const VAIN: u8 = 5;
     /// The last such sight is 45 turns ago at the most (`allmain.c`), and the way there takes as long.
     const TURNS: i64 = 150;
     // A game that was just made may have no room for copies yet.
@@ -1737,6 +1773,9 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     }
     let end = g.state.hero.turn + TURNS;
     for n in 0..SETS {
+        if g.state.peered().looks >= VAIN {
+            break;
+        }
         bare(g).await?;
         combs(&mut g.state);
         if g.state.level().is_some_and(|l| l.up().is_some()) {
@@ -1771,6 +1810,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         if up.is_some() {
             return Ok(true);
         }
+        g.state.peered().looks += 1;
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
     combs(&mut g.state);
