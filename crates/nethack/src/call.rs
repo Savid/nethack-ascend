@@ -497,7 +497,15 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
         }
         return crate::dice::fidget(g, moves.into()).await;
     }
-    let came = match slip(g, owed).await {
+    // The copies of its first set slip up to 64 times more, at no time, after the ritual (`live.rs` `parted`). With four for each life 43 of 64 stood on the
+    // dice of copies of the life before, and the same one was the best again. So no two of five lives in a row share any, and one in twenty stands where a
+    // copy of an older life did: to part them all a thirtieth life would slip for half a second. It goes by the number of lives alone: nobody sees the
+    // dice or foretells them.
+    const SET: u16 = 64;
+    const ROW: u16 = 5;
+    let nth = owed.div_ceil(4);
+    let slips = if deep { nth % ROW * SET + nth / ROW * 4 } else { owed };
+    let came = match slip(g, slips).await {
         Ok(false) => g.replay(vec![typed(opening(&g.state, owed))]).await,
         came => came,
     };
