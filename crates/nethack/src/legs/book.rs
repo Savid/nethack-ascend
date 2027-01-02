@@ -12,7 +12,9 @@ use crate::legs::{Holder, pursue, sought};
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, published};
-use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
+use crate::moves::{
+    clear_head, cross, drink_to, land, mend, pick_up, put_on, rest, see, take_out, walk_to, walk_until,
+};
 use crate::no_wishscum::{shape, trap, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::state::{Form, Item, Sighting, State};
@@ -188,6 +190,8 @@ fn listed(s: &State, key: &str) -> Vec<Square> {
 /// Goes to where a blast reaches him if this is his level, and has copies send them out. The three levels of his tower look alike from
 /// outside, so it does that on each that may be the first, the nearest one down before any above.
 async fn draw_out(g: &mut Game) -> Result<(), Halt> {
+    /// The turns after which copies look for a body by the ring once more.
+    const WAITS: u8 = 15;
     const TOWER: &str = "the Wizard's Tower";
     leave_tower(g, DEEPEST).await?;
     if g.state.wants_trap() {
@@ -271,8 +275,18 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         if !g.state.alters() {
             shape::wrest(g, Form::Flayer).await?;
         }
-        // Without the body nothing told whether he is here, and the level passed for another's.
-        if !g.state.alters() && g.state.hero.form != Some(Form::Flayer) {
+        // The copies take that body by the wand alone. With an empty one and the ring an Archeologist sent none in 206 tries, for 153 s.
+        if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) && g.state.morphs() {
+            shape::turn(g, Form::Flayer).await?;
+            if g.state.hero.form != Some(Form::Flayer) {
+                rest(g, WAITS, 3).await?;
+                return Err(Stop::Alone.into());
+            }
+        }
+        // Without the body nothing told whether he is here, and the level passed for another's. A zap makes no such thing of a vampire that has no say
+        // (`polyself.c` `polyself`): a Priest in that body tried it 96 times, for 91 s.
+        let bat = g.state.hero.form == Some(Form::Vampire) && !g.state.chooses();
+        if (!g.state.alters() || bat) && g.state.hero.form != Some(Form::Flayer) {
             // A drum wakes him as well, for one that has no body left: a hero with one stood on his level in good health until the time was up.
             if g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0 && drum_square(&g.state, true).is_some() {
                 return wake(g).await;
