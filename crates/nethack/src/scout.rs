@@ -118,7 +118,7 @@ const ASCENDED: i64 = 1 << 20;
 
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
-        let dice = 13 * usize::from(before.course.dice % 64);
+        let dice = 13 * usize::from(before.course.dice % 64) + before.course.spun() / 4;
         // Without armor many are dead, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air played what
         // another did, two thirds on Water, and 24 of 32 in the Sanctum.
         let soon = before.swore(Conduct::Nudist) && before.invoked();

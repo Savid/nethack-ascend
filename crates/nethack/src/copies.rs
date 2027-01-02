@@ -116,7 +116,16 @@ impl Game {
         T: Send + 'static,
         F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
     {
-        let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
+        let mut stands = self.state.clone();
+        if stands.ruleset.finds_gear {
+            let mut spun = self.spun.lock().unwrap_or_else(PoisonError::into_inner);
+            let made = if spun.0 == stands.hero.turn { spun.1 } else { 0 };
+            // The caller has counted on from the last part of this set itself.
+            let (from, n) = (from as u32, n as u32);
+            stands.course.spun = made.saturating_sub(from);
+            *spun = (stands.hero.turn, stands.course.spun + from + n);
+        }
+        let (leg, stands) = (Arc::new(leg), Arc::new(stands));
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
         let mut coming = Vec::with_capacity(forks.len());
         let seen: Arc<Mutex<(usize, usize)>> = Arc::default();

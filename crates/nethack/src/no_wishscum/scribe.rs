@@ -3426,7 +3426,9 @@ async fn dusted(c: &mut Game, i: usize) -> Result<(), Halt> {
     if c.state.invoked() || !c.state.pressed(1) {
         return shifted(c, i).await;
     }
-    let mut left = (APART * i + 13 * usize::from(c.state.course.dice % 64)) % (LINES * dice::LINE);
+    // A letter more for each set of this moment before it: three apart, these fall between theirs.
+    let life = 13 * usize::from(c.state.course.dice % 64) + c.state.course.spun() / 64;
+    let mut left = (APART * i + life) % (LINES * dice::LINE);
     while left > 0 {
         let n = left.min(dice::LINE);
         left -= n;
