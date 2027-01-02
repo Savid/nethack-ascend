@@ -557,7 +557,7 @@ async fn wrote(c: &mut Game, n: usize) -> Result<bool, Halt> {
 
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
-    let i = i + 13 * usize::from(c.state.course.dice % 64);
+    let i = i + 13 * usize::from(c.state.course.dice % 64) + c.state.course.spun();
     if parted(c, i).await? {
         return Ok(());
     }
@@ -586,7 +586,7 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
 /// Gives a copy dice of its own at no time, where something stands about it that would use that and the hero holds what its hand slips at
 /// naming. Orcus took 97 HP from a lich in the turns that it wrote in the dust.
 pub async fn apart(c: &mut Game, i: usize) -> Result<(), Halt> {
-    let n = i + 13 * usize::from(c.state.course.dice % 8);
+    let n = i + 13 * usize::from(c.state.course.dice % 8) + c.state.course.spun();
     // Ten names to a send: more than some sends took a set of copies a minute.
     const MOST: usize = 128;
     if n == 0 || n <= MOST && c.state.pressed(3) && crate::call::slip(c, n as u16).await? {

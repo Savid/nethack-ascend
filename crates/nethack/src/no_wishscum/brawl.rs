@@ -388,7 +388,7 @@ const APART: usize = 3;
 /// the dice is used by then, and copies that are close by soon use as much. At 17 kills 384 copies that wrote lines of ten letters came to six
 /// different finds each in 1,680 ms, and 128 of these to four in 640. The last line and the blow go in one request.
 async fn strew(c: &mut Game, dir: Dir, i: usize) -> Result<(), Halt> {
-    let mut left = APART * i + 13 * usize::from(c.state.course.dice % 64);
+    let mut left = APART * i + 13 * usize::from(c.state.course.dice % 64) + c.state.course.spun() / 64;
     while left > dice::LINE {
         left -= dice::LINE;
         let Some(keys) = c.state.strewn(dice::LINE) else {
@@ -499,11 +499,12 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
     // The first four have the dice of the moment, but in a life that begins again: there they won the fight that the last life had won, and it went on as that.
     let life = usize::from(c.state.course.dice % 64);
-    let mut draw = ((index + 64 * life) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let spun = c.state.course.spun();
+    let mut draw = ((index + 64 * life + spun) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
-    let own = (index >= 4 || life > 0) && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, (index / 4 + life) as u16).await?;
+    let own = (index >= 4 || life > 0 || spun > 0) && c.state.view.prompt.is_none();
+    let slips = own && crate::call::slip(c, (index / 4 + life + spun / 4 % 64) as u16).await?;
     let writes = c.state.scrawl(1).is_some() || !c.state.steps().is_empty();
     let shifts = own && writes && index >= COPIES / 2;
     let parted = slips || shifts && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();

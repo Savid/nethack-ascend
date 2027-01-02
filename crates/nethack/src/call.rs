@@ -296,7 +296,9 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     }
     let sets = std::mem::take(&mut *g.sets.lock().unwrap_or_else(PoisonError::into_inner));
     let (shared, tries) = (g.machine().hosts() > 1, g.tries.into_inner());
+    let spun = *g.spun.lock().unwrap_or_else(PoisonError::into_inner);
     let mut after = g.state;
+    (after.course.spun_on, after.course.spun) = spun;
     after.course.tries += tries;
     after.course.shared = shared;
     match &came {
@@ -617,7 +619,12 @@ fn opening(s: &State, owed: u16) -> String {
             .find(|(_, at)| fits(*at) && s.monster_at(*at).is_none())
             .map(|(d, _)| d.key())
     };
-    let writes = !s.hero.floats() && !s.view.engulfed;
+    // On wings it writes too ([`State::engraves`]). A Valkyrie who flew as a vampire only waited, and lived one life eight times.
+    let writes = if s.ruleset.finds_gear {
+        s.engraves()
+    } else {
+        !s.hero.floats() && !s.view.engulfed
+    };
     // A line takes no more of them, and from the 20th game of a moment on all would write the same.
     const LINE: u16 = 77;
     let letters = ":".repeat(if owed > LINE { owed % LINE } else { owed }.into());

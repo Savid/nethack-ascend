@@ -53,6 +53,10 @@ pub struct Game {
     crowd: usize,
     /// How many copies it has made since the call began.
     pub(crate) tries: AtomicU64,
+    /// The last turn on which it made copies, and how many on that one ([`Course::spun`]).
+    ///
+    /// [`Course::spun`]: crate::race::watch::Course::spun
+    pub(crate) spun: Mutex<(i64, u32)>,
 }
 
 /// Why a leg cannot play on.
@@ -150,6 +154,7 @@ impl Stands {
 
 impl Game {
     pub fn new(machine: Arc<dyn Machine>, clock: Arc<dyn Clock>, state: State) -> Game {
+        let spun = Mutex::new((state.course.spun_on, state.course.spun));
         Game {
             machine,
             clock,
@@ -169,6 +174,7 @@ impl Game {
             idle: (0, 0),
             still: (Stands::default(), 0),
             tries: AtomicU64::new(0),
+            spun,
         }
     }
 

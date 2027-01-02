@@ -97,6 +97,12 @@ pub struct Course {
     /// How many dice more its copies pass first, in a game restored among foes that would be on it by the time it had slipped itself.
     #[serde(default)]
     pub dice: u16,
+    /// The copies that it made since a turn last passed, and that turn. Those of the next set begin with the dice after theirs: a Samurai asked four times for
+    /// one scroll, and each time the same copies came to the same ends. It is a count, and tells nothing of what the dice hold.
+    #[serde(default)]
+    pub spun: u32,
+    #[serde(default)]
+    pub spun_on: i64,
     /// Which of the games restored from one moment it is, for copies that come to other dice at the cost of a move or none: a body that names
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
@@ -336,6 +342,12 @@ impl Course {
         };
     }
 
+    /// The dice more that a copy passes for the sets before its own, by the number of their copies. As many lines in the dust as a thousand take go on no
+    /// further.
+    pub fn spun(&self) -> usize {
+        self.spun as usize % 1024
+    }
+
     /// Counts on from `tries` copies.
     pub fn goes_on(&mut self, tries: u64) {
         (self.tries, self.begun_tries, self.gained_tries) = (tries, tries, tries);
@@ -346,6 +358,8 @@ impl Course {
         Course {
             vary,
             dice: 0,
+            spun: 0,
+            spun_on: 0,
             nth: 0,
             begun: now,
             tries: state.course.tries,

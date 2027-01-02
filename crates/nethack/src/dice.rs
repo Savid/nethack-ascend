@@ -58,7 +58,7 @@ impl State {
         let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
         let struck = self.pressed(1);
         // Copies of a life that begins again pass up to 800 dice more, which in long lines are more keys than a request holds.
-        let short = struck || self.invoked() || self.course.dice > 0;
+        let short = struck || self.invoked() || self.course.dice > 0 || self.course.spun > 0;
         let lines: String = if self.ruleset.finds_gear && short {
             quick(n, struck).map(line).collect()
         } else {
