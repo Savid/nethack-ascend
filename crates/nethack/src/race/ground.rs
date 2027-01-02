@@ -952,6 +952,9 @@ impl<'a> Record<'a> {
             let games = self.run.games.values();
             let told: BTreeSet<Place> = games.flat_map(|g| dungeon.recall(&g.state.dungeon)).collect();
             state.found.recalled += told.len() as u32;
+            for g in self.run.games.values() {
+                state.peers_on(&g.state);
+            }
             if told.contains(&state.hero.place) && state.level().is_some_and(|l| l.up().is_some()) {
                 state.found.walled = None;
             }

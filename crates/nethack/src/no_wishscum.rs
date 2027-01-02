@@ -114,6 +114,10 @@ pub struct Notes {
     /// The depths it has looked over in vain, by what it looked for.
     #[serde(default)]
     pub vain: BTreeMap<String, Vec<i16>>,
+    /// How many sets of copies looked through rock in vain on each level for its stairs up, and how many as a cockatrice, by its [`crate::map::Level::id`]
+    /// and in all lives ([`past::Peered`]).
+    #[serde(default)]
+    pub peered: BTreeMap<String, past::Peered>,
     /// What it looked for in vain on all levels that may have it: no map rules one of them out from then on.
     #[serde(default)]
     pub missed: Vec<String>,
