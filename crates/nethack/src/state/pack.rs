@@ -501,7 +501,10 @@ impl Pack {
             let old = self.all().chain(back).find(|i| i.id == o.n);
             // What comes as it is asked for is that, whatever its look was taken for. A scroll found in a chest was taken for a wish
             // that was still to come, and a Wizard then wished for scrolls of that look 60 times over and counted none.
-            let is = |w: &&Wished| w.is(o, if w.now { o.kind } else { told });
+            // One that fell to the floor is still to come, but under the look that its kind is known by. A Samurai took each unknown scroll for the one of
+            // teleportation that his full pack had let fall, remove curse too: 247 sets of copies made that and never read it.
+            let other = |w: &Wished| !w.now && told.is_none() && looks.values().any(|k| Some(*k) == w.kind);
+            let is = |w: &&Wished| w.is(o, if w.now { o.kind } else { told }) && !other(w);
             let kind = |w: &Wished| {
                 if w.now {
                     o.kind.or(w.kind).or(told)

@@ -1255,8 +1255,12 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert!(ten.is(gain, Bless::Cursed));
     assert_eq!(found("", 2, 1, "smoky").kind, gain);
     assert!(found("", 3, 1, "milky").kind.is_unknown());
+    // One that a full pack let fall is still to come, and nothing of another look is that. A Samurai took every scroll he made for it.
+    found(r"cursed potion of gain level\r", 3, 1, "milky");
+    assert!(found("", 4, 1, "yellow").kind.is_unknown());
+    assert!(found("", 5, 1, "smoky").is(gain, Bless::Cursed));
     // Out of a pool it has no look till it is seen again.
-    assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
+    assert_eq!(found("", 5, 1, "").kind, Kind::POT_WATER);
 }
 
 /// The ground under a thing is told as floor. Stairs that a hero's copies had found were forgotten as it saw what lay on them.
