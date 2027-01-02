@@ -1913,6 +1913,8 @@ async fn writable(g: &mut Game) -> Result<(), Halt> {
 
 /// Lays so many of what `is` at its feet and changes them.
 async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+    /// So many copies whose wand bursts, and none whose wand glows, tell that it takes no more. At the sixth charge two in three burst.
+    const BURST: usize = 8;
     // Vlad's throne turns one in dragon scales into that dragon, which zaps nothing: 512 copies of a hero found that out every ten seconds.
     let hands = g.state.hero.form.is_some_and(Form::hands) || !g.state.hero.polymorphed;
     g.state.found.paws &= !hands;
@@ -1979,7 +1981,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     // copies of a Rogue made the remove curse that he lacked and never read it, for 59 s.
     let kept = |i: &Item| i.count - sheets.iter().find(|(id, _)| *id == i.id).map_or(0, |(_, few)| *few);
     let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, kept(i))).collect();
-    let (mut empty, mut spoiled) = (false, Vec::new());
+    let (mut empty, mut spoiled, mut bursts) = (false, Vec::new(), 0);
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let died = AtomicUsize::new(0);
     // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
@@ -1992,6 +1994,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
+            bursts += usize::from(made.burst);
             hexed.fetch_or(made.spoiled.contains(&laid), Ordering::Relaxed);
             let blind = t.state.hero.is(Conditions::BLIND) || !t.state.hero.reaches_floor();
             // One stack in eight vanishes under a zap, and one in three that is cursed.
@@ -2080,6 +2083,12 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                     i.spe = 0;
                 }
             });
+        }
+        // Seven charges burst a wand for certain. A Valkyrie's count of hers was one short: her copies made the scroll in 137 sets, for 91 s, and
+        // every one burst the wand with it.
+        let full = bursts >= BURST && spoiled.is_empty();
+        if full && let Some(id) = g.state.chargeable().and_then(|l| g.state.pack.letter(l)).map(|i| i.id) {
+            g.state.found.refills.insert(id, shape::BURSTS);
         }
         // Another turn has other dice.
         return g.play(Request::search(1)).await.map(|()| true);
@@ -3386,6 +3395,8 @@ struct Made {
     spoiled: Vec<u32>,
     /// Those that do their work with a curse on them.
     cursed: Vec<char>,
+    /// Whether its wand burst as one charged it.
+    burst: bool,
 }
 
 fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
@@ -3481,6 +3492,7 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
         let right = if to == Kind::SCR_CHARGING && (kind == to || kind.is_unknown()) {
             let takes = c.state.chargeable().unwrap_or(wand);
             let gives = charges(c, l, takes).await?;
+            made.burst |= gives.is_none() && c.state.view.messages.iter().any(|m| m.contains("explodes"));
             if gives == Some(false) {
                 made.spoiled.push(count);
             }

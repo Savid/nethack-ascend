@@ -27,7 +27,7 @@ const COPIES: usize = 12;
 /// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
 const BLIND: usize = 4;
 /// The charges after which the next one always bursts a wand.
-const BURSTS: u8 = 7;
+pub const BURSTS: u8 = 7;
 /// Charges it keeps for when it is in need: one becomes the mind flayer that wakes the Wizard.
 const KEPT: u32 = 2;
 /// Sickness does nothing to this one, and to become it ends one that is there already.
