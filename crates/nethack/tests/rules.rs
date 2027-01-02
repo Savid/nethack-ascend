@@ -2660,6 +2660,69 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(first(&[&rich, &old, &bare, &able]), 4, "a body and a teleport");
 }
 
+/// Heroes who had been at it for 10 s took the Amulet twice as often from their first save with the Bell as from where they stood.
+#[test]
+fn who_is_slow_to_the_candelabrum_begins_again_from_the_first_save_with_the_bell() {
+    const MADE: u64 = 7_000;
+    let stood = |turn: i64, wishes: u32, bell: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.take(view(turn, r#""hero":{"x":20,"y":8,"dn":1,"dl":3,"dep":30}"#));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.wishes) = (100, 100, 20, wishes);
+        s.reached.insert(Goal::Wand);
+        if bell {
+            s.reached.insert(Goal::Bell);
+            s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+        }
+        s
+    };
+    // Each save with the game that made it, of which the first is the slow one.
+    let next = |saves: &[(u32, &State)], why: &str| {
+        let line = |s: &State| {
+            let mut line = game(s.clone(), 1, 2);
+            line.end = Some(End::Restore(why.to_owned()));
+            Arc::make_mut(&mut line.state).course.tries = MADE;
+            line
+        };
+        let point = |(made, s): &(u32, &State)| Point {
+            game: GameId(*made),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new((*s).clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: [(GameId(1), line(saves.last().expect("a save").1))].into(),
+            points: (1..).map(PointId).zip(saves.iter().map(point)).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save")
+    };
+    let slow = "it was too slow to the Candelabrum";
+    let (before, first, later) = (stood(1000, 3, false), stood(1100, 3, true), stood(1900, 3, true));
+    let mut richer = later.clone();
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 12;
+    richer.pack.items.push(wand);
+    let saves = [(1, &before), (1, &first), (1, &later), (1, &richer)];
+    assert_eq!(next(&saves, "anything else").point.0, 4);
+    let again = next(&saves, slow);
+    assert_eq!(again.point.0, 2, "the first with the Bell");
+    let course = &again.state.course;
+    assert_eq!((course.belled, course.anew), (Some(MADE), 1), "its time begins anew");
+    // What lives after that one have made is as good as any.
+    assert_eq!(next(&[(1, &first), (1, &later), (2, &richer)], slow).point.0, 3);
+    // No life has a wish back.
+    let wished = stood(1500, 4, true);
+    assert_eq!(next(&[(1, &first), (1, &wished), (1, &wished)], slow).point.0, 2);
+}
+
 /// A Monk began 17 lives in Orcus' town and right below it from saves without the potion that lifts one over it, 415 s, with three that had it ten levels
 /// below. None came past.
 #[test]

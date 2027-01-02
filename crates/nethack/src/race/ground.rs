@@ -19,7 +19,7 @@ use crate::legs::Holder;
 use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::{CUT_OFF, Course, STONED, WANDLESS};
+use crate::race::watch::{CUT_OFF, Course, SLOW, STONED, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Form, Item, Relics, Sighting, State};
 use crate::text::Conditions;
@@ -131,6 +131,9 @@ pub struct Record<'a> {
     lost_on_air: bool,
     /// Whether a point is ready from after the hero came out of Gehennom with the Amulet.
     out: bool,
+    /// The last game that was too slow to the Candelabrum, and the points left for the first with the Bell.
+    slow: Option<GameId>,
+    behind: BTreeSet<PointId>,
 }
 
 /// How good a point is, compared in order.
@@ -248,7 +251,10 @@ impl<'a> Record<'a> {
                 .values()
                 .any(|g| g.end.as_ref().is_some_and(bad) && g.state.on_air()),
             out: run.points.values().any(|p| lives(p) && p.state.came_out()),
+            slow: None,
+            behind: BTreeSet::new(),
         };
+        r.leave_slow();
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
         let mut lacked = BTreeSet::new();
@@ -396,6 +402,22 @@ impl<'a> Record<'a> {
         r
     }
 
+    /// Finds the points that a game too slow to the Candelabrum, and those before it, have made, but for the first one with the Bell. That is one with as
+    /// many wishes granted: no life has one back.
+    fn leave_slow(&mut self) {
+        let slow = |g: &Line<State>| matches!(&g.end, Some(End::Restore(why)) if why == SLOW);
+        let Some((id, game)) = self.run.games.iter().rfind(|(_, g)| slow(g)) else {
+            return;
+        };
+        self.slow = Some(*id);
+        let wishes = game.state.hero.wishes;
+        let first = |p: &Point<State>| lives(p) && p.state.pack.relics().bell && p.state.hero.wishes >= wishes;
+        let made = || self.run.points.iter().filter(|(_, p)| p.game <= *id);
+        if let Some((first, _)) = made().find(|(_, p)| first(p)) {
+            self.behind = made().map(|(id, _)| *id).filter(|id| id != first).collect();
+        }
+    }
+
     /// Whether a point is left for any other: it leads to nothing but an end that comes again, or would give back a wish that such a one had been granted. An
     /// Archeologist came up into a part of a maze that lava shuts off, and began 136 lives from saves of that, none from the levels above, for 330 s.
     ///
@@ -416,7 +438,8 @@ impl<'a> Record<'a> {
     fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
         let out = self.out;
         let may = move |p: &Point<State>| lives(p) && (!out || p.state.came_out());
-        let kept = self.run.points.iter().filter(move |(_, p)| may(p));
+        let kept = self.run.points.iter();
+        let kept = kept.filter(move |(id, p)| may(p) && !self.behind.contains(id));
         kept.map(|(id, p)| (*id, p))
     }
 
@@ -939,6 +962,13 @@ impl<'a> Record<'a> {
         state.course.vary = vary;
         // What the lines before it tried counts on, as the clock does.
         state.course.goes_on(tries(self.run));
+        // A save from before the last one that was too slow has its time to the Candelabrum anew.
+        if let Some(slow) = self.slow.filter(|id| p.game <= *id)
+            && let Some(game) = self.run.games.get(&slow)
+            && state.seeks_candelabrum()
+        {
+            (state.course.belled, state.course.anew) = (Some(game.state.course.tries), game.state.course.anew + 1);
+        }
         // And what they saw of the levels that it knows, which are the same ones: in 177 recorded games half of the time of the looks for stairs up
         // went by at depths where a line before had found them.
         if state.ruleset.finds_gear {
@@ -1001,9 +1031,10 @@ pub fn again(was: &State, now: Duration) -> State {
 /// What the seat of a game that ended plays on from.
 pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let mut record = Record::of(run);
+    let slow = record.slow == Some(ended);
     let ended = run.games.get(&ended)?;
     // Where each line dies within seconds none lives till it is moved.
-    if let Some((restore, why)) = record.trip(ended) {
+    if !slow && let Some((restore, why)) = record.trip(ended) {
         tracing::info!(why, "the line moves");
         return Some(restore);
     }

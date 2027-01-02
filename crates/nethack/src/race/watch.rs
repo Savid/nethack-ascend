@@ -110,6 +110,11 @@ pub struct Course {
     pub begun_tries: u64,
     #[serde(default)]
     gained_tries: u64,
+    /// The copies that were made by when it had the Bell, or had given up what it did after that, and how often it has. Till it has the Candelabrum.
+    #[serde(default)]
+    pub belled: Option<u64>,
+    #[serde(default)]
+    pub anew: u8,
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
@@ -351,6 +356,8 @@ impl Course {
             tries: state.course.tries,
             begun_tries: state.course.tries,
             gained_tries: state.course.tries,
+            belled: state.course.belled,
+            anew: state.course.anew,
             shut: 0,
             slips: false,
             best: state.rank(),
@@ -409,6 +416,23 @@ impl State {
         self.reels() && self.in_branch(Branch::Planes) && !self.at_special("astral")
     }
 
+    /// Whether a hero that finds its gear has the Bell and has yet to have the Candelabrum.
+    pub fn seeks_candelabrum(&self) -> bool {
+        let had = |g| self.reached.contains(&g);
+        self.ruleset.finds_gear && had(Goal::Bell) && !had(Goal::Candelabrum) && !self.pack.relics().candelabrum
+    }
+
+    /// Whether it does so for too long. Of 51 heroes who had been at it for 10 s, two plays each, 44 of 102 took the Amulet within 200 s from their first save
+    /// with the Bell, and 22 of 102 from where they stood.
+    fn dallies(&self) -> bool {
+        /// The copies that a whole game makes in those 10 s.
+        const COPIES: u64 = 6_500;
+        const TIMES: u8 = 1;
+        let c = &self.course;
+        let long = c.belled.is_some_and(|had| c.tries.saturating_sub(had) > COPIES);
+        self.seeks_candelabrum() && long && c.anew < TIMES
+    }
+
     /// Whether three lives in a row began on its level and got no further.
     pub fn balked(&self) -> bool {
         const LIVES: usize = 3;
@@ -425,6 +449,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
         after.course.gained_tries = after.course.tries;
     }
+    let seeks = after.seeks_candelabrum();
+    after.course.belled = seeks.then(|| after.course.belled.unwrap_or(after.course.tries));
     // Another body's HP are not its own.
     if after.hero.form.is_none() {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
@@ -589,6 +615,9 @@ pub fn moment(s: &State, kind: &str) -> Offer {
     }
 }
 
+/// Why one ends that has the Bell and not the Candelabrum soon after: it begins again from its first save with the Bell ([`State::dallies`]).
+pub const SLOW: &str = "it was too slow to the Candelabrum";
+
 /// Why a life ends that comes to no square from which a blast reaches the Wizard.
 pub const CUT_OFF: &str = "no way to where the Wizard sleeps";
 
@@ -644,6 +673,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         SHUT
     };
     let ringed = || (after.course.shut >= looks).then(|| "it is shut in on a plane".to_owned());
+    let slow = || after.dallies().then(|| SLOW.to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
@@ -651,6 +681,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         .or_else(late)
         .or_else(ringed)
         .or_else(stalled)
+        .or_else(slow)
         .or_else(crowded)
         .or_else(failed)
         .or_else(unready)
