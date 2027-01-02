@@ -829,7 +829,13 @@ impl<'a> Record<'a> {
                 } else {
                     0
                 };
-                rank[1] + bodies - worn - (4 * spent * spent + there) as i64
+                // On the climb one life in vain is worth two levels: after that a save without one that lay one to three levels lower brought the game on
+                // 2.4 s sooner, and before it 2.5 s later, in the 274 recorded games that had the Amulet.
+                let vain = match p.pack.relics().amulet && p.in_gehennom() {
+                    true => 20 * spent,
+                    false => 4 * spent * spent,
+                };
+                rank[1] + bodies - worn - (vain + there) as i64
             };
             return Worth {
                 vain: Reverse(

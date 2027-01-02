@@ -2720,11 +2720,11 @@ fn a_save_below_orcus_town_without_a_potion_gives_way_to_one_that_has_it() {
         };
         race(&NO_WISHSCUM).restore(&run, last).expect("a save").point.0
     };
-    // The one in the town has a dozen bodies, which count for more than the three lives lost from it.
+    // The one in the town has twenty bodies, which count for more than the three lives lost from it.
     let bodied = |level, turn| {
         let mut s = stood(level, turn, 0);
         let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
-        wand.spe = 12;
+        wand.spe = 20;
         s.pack.items.push(wand);
         s
     };
@@ -2747,6 +2747,62 @@ fn a_save_below_orcus_town_without_a_potion_gives_way_to_one_that_has_it() {
     let mut other = has.clone();
     other.amulet_at = Some(500);
     assert_eq!(next(&[0, 3], &[&other, &lacks]), 2);
+}
+
+/// From the second life on a fresh save up to three levels lower brought heroes on sooner than the highest one did.
+#[test]
+fn a_save_on_the_climb_is_worth_two_levels_less_for_each_life_in_vain() {
+    let stood = |level: u8| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let depth = 27 + level;
+        s.take(view(
+            1000 - i64::from(level),
+            &format!(r#""hero":{{"x":20,"y":8,"dn":1,"dl":{level},"dep":{depth}}}"#),
+        ));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (100, 100, 20);
+        s.reached
+            .extend([Goal::Wand, Goal::Bell, Goal::Valley, Goal::Candelabrum, Goal::Book]);
+        s.amulet_at = Some(500);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    // Which of two saves the next life begins from after so many from the higher one.
+    let next = |lower: &State, higher: &State, lives: u32| {
+        let line = |_| {
+            let mut line = game(higher.clone(), 1, 1);
+            (line.origin, line.ended) = (
+                Origin::Restored {
+                    point: PointId(2),
+                    after: None,
+                },
+                Some(Duration::from_secs(30)),
+            );
+            line
+        };
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(|n| (GameId(n), line(n))).collect(),
+            points: [(PointId(1), point(lower)), (PointId(2), point(higher))].into(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let higher = stood(15);
+    assert_eq!([17, 18].map(|level| next(&stood(level), &higher, 1)), [1, 2]);
+    assert_eq!([19, 20].map(|level| next(&stood(level), &higher, 2)), [1, 2]);
 }
 
 /// A Barbarian with the Book began 29 lives from saves that had been robbed of his relics, with 30 that held all three.
