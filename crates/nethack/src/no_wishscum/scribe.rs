@@ -1975,7 +1975,10 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             });
         }
     }
-    let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
+    // Without what it lays down. An unknown scroll that the wand made of one that looks like it is given that one's number ([`State::knows_again`]): 264
+    // copies of a Rogue made the remove curse that he lacked and never read it, for 59 s.
+    let kept = |i: &Item| i.count - sheets.iter().find(|(id, _)| *id == i.id).map_or(0, |(_, few)| *few);
+    let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, kept(i))).collect();
     let (mut empty, mut spoiled) = (false, Vec::new());
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let died = AtomicUsize::new(0);
