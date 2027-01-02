@@ -39,7 +39,8 @@ it's won, the end is yours to read. If you press Ctrl-C, your game goes on from 
 
 NetHack takes its dice from one long row, and copies of one moment all stand at the same place in it. So each copy first uses up a few: it
 writes in the dust, or it wishes for "5 wet wet wet blessed smoky potions". Speedrunners call that luck manipulation. No copy sees the dice,
-only what comes of them.
+only what comes of them. A hero that goes on from a save uses up more each time, so that its first copies don't try over again what those of the
+life before did. It only counts the lives: nothing in the program reads the dice, or works out what they will be.
 
 ## Without weapons, armor or meat
 
